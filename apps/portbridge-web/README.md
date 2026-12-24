@@ -4,7 +4,7 @@ tags: [USB, Tauri, desktop]
 project: USB-IP
 category: app
 created: 2026-12-20
-updated: 2026-12-24
+updated: 2026-12-25
 source_repo: USB-IP
 ---
 
@@ -35,12 +35,31 @@ powershell.exe -NoProfile -File ..\..\packaging\windows\Verify.ps1
 
 本地调试用 `npm run tauri:dev`。开发窗口也会操作真实设备，勿在管理员权限下加载不可信的开发代码。`npm run dev` 仅启动 `127.0.0.1:5173` 的网页，浏览器会提示打开桌面版。
 
+### 桌面交互回归
+
+运行 `npm run build` 后，在本目录执行以下命令。Playwright 只用于此项可选测试。用独立的临时依赖目录即可保持应用依赖不变。
+
+```powershell
+<# 浏览器只加载本地 dist 资源。测试通过受控 IPC 模拟拔插、网络失败和写入确认。 #>
+$tools = Join-Path $env:TEMP "portbridge-playwright-1.60.0"
+npm.cmd install --prefix $tools --no-save --package-lock=false playwright@1.60.0
+$env:NODE_PATH = Join-Path $tools "node_modules"
+& (Join-Path $env:NODE_PATH ".bin\playwright.cmd") install chromium
+node tests/desktop-live.cjs
+```
+
+此测试检查快速切页、过期响应、设备移除、确认期间暂停刷新、断网恢复、单次接入、历史删除与窄窗口布局。实际驱动兼容性、局域网广播和 TCP 连通性另按[双机快速开始](../../docs/ui/quickstart-flow.md)检查。
+
 ## 代码入口
+
+0.2.0 的[局域网发现与诊断](../../docs/api/desktop-0.2.md)复用本地 IPC v1。主窗口在找到共享工具时启动 UDP 43240 发现应答。自动刷新、查找设备与运行诊断都不会接入或断开设备。
 
 | 路径 | 职责 |
 | --- | --- |
 | `src/App.tsx`、`src/components/QuickStartView.tsx` | 共享、接入、端口管理、运行状态、确认与错误反馈 |
 | `src/services/desktopAgent.ts`、`src/services/tauriClient.ts` | 类型化请求和 Tauri 调用 |
+| `src/services/desktopV2.ts`、`src/services/DesktopProbes.tsx` | 发现候选主机、本机诊断与失败反馈 |
+| `src/services/useLiveSnapshots.ts`、`src/services/liveSync.ts`、`src/services/deviceMemory.ts` | 可见页面的只读刷新、选择失效与本机设备记录 |
 | `src-tauri/src/lib.rs` | 主窗口网关、并发控制及子进程入口 |
 | `src-tauri/src/agent/` | 请求校验、USB/IP 发现、系统命令、身份核对和状态回读 |
 | `src-tauri/tests/agent_stdio.rs` | 使用实际可执行文件验证 IPC 边界 |

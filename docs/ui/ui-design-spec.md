@@ -9,25 +9,29 @@ tags:
 project: USB-IP
 category: ui
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-24
 source_repo: USB-IP
 ---
 
 # USB-IP 跨平台桌面应用 UI 设计规范
 
-> 产品代号：**PortBridge**（对应架构基线 **USB Bridge**，数据面兼容 USB/IP `v1.1.1`，控制面对齐 `control-plane-v0.md`）<br/>
-> 目标平台：**macOS**、**Linux**、**Windows**（桌面端工作台，兼顾窄屏诊断视图）<br/>
-> 视觉方向：**macOS 原生半透明极简风**（磨砂半透明侧栏 + Inset Grouped 卡片 + Sheet 形态审计抽屉）
+> 产品代号：**PortBridge**（对应架构基线 **USB Bridge**，桌面正式版 v0.1.3+ 面向原生 USB/IP `v1.1.1` 双机直连，控制面 v1 演进规划对齐 `control-plane-v0.md`）<br/>
+> 目标平台：**Windows**、**Linux**、**macOS**（桌面端工作台，兼顾窄屏视图）<br/>
+> 视觉方向：**macOS 原生半透明极简风**（磨砂半透明侧栏 + Inset Grouped 卡片 + 原生模态确认/Sheet）<br/>
+> 现状审计与改进依据：参见 [PortBridge 桌面端 UX 现状走查与可用性审计报告](./ux-audit-report.md)
 
 ## 1. 设计目标与视觉方向
 
-USB-IP 桌面控制端属于高信息密度的系统与硬件工程工具，核心用户为嵌入式工程师、测试实验室人员与运维人员。界面的首要任务是让用户**快速识别设备归属、确认模式兼容性、安全完成独占租约操作，并在异常断连时清晰判断恢复路径**。
+USB-IP 桌面控制端属于高确定性的系统与硬件工程工具，核心用户为开发者、测试工程师与跨机共享外设的桌面用户。界面的首要任务是让用户**快速区分当前本机角色（共享端 / 接入端）、精准识别设备与接口归属、明确感知风险与状态语义，并在操作异常时第一时间获得可执行的恢复路径**。
 
 ### 1.1 美学基调：macOS 原生半透明极简风
-- **跳过营销式首屏**：打开即进入 live 设备工作台，不设 Hero Banner、口号或装饰统计条。
-- **材质层次**：模拟 Tauri v2 `window-vibrancy`（macOS `NSVisualEffectMaterial::Sidebar` / Windows `Mica` / Linux 实体低饱和底色降级），左侧栏与顶部工具栏采用真实 `backdrop-filter` 半透明磨砂，主区使用纯净柔和的 `Inset Grouped` 卡片与 `0.5px` 发丝描边。
-- **去装饰噪声**：不使用预标题 eyebrow/kicker、无交互胶囊或 `01/02` 编号前缀，仅在数据表语义状态列与交互控件中使用柔和语义色块。
-- **诚实表达能力边界**：如实呈现跨平台驱动差异（macOS 透明模式需 DriverKit 签名验证）、默认阻止的高危设备、**不做虚假“仅限只读”过滤**（首版接口审计采用 `允许 / 隔离阻止` 二态），以及断连后不自动重放 OUT 请求。
+- **跳过营销式首屏**：打开即进入真实系统状态工作台，不设 Hero Banner、口号、演示数据回退或装饰性统计条。
+- **材质层次**：衔接 Tauri v2 `window-vibrancy`（macOS `NSVisualEffectMaterial::Sidebar` / Windows `Mica` / Linux 低饱和实体底色），左侧栏与顶部工具栏采用真实 `backdrop-filter` 半透明磨砂，主区使用柔和的 `Inset Grouped` 卡片与 `0.5px` 发丝描边。
+- **去装饰噪声**：不使用预标题 eyebrow/kicker、无交互胶囊或 `01/02` 编号前缀，仅在语义状态徽章、活跃计数与交互控件中使用克制的语义色块。
+- **诚实表达能力边界**：
+  - 所有列表与状态必须来自本机 Agent 实时回读，不做前端乐观更新；写操作失败清空旧快照并引导刷新核对，绝不自动重放写操作。
+  - 原生 USB/IP 无端到端加密与单机授权，且共享按整台物理设备进行；界面须在摘要卡、确认弹窗与运行状态页持续明示边界。
+  - **全类型开放 + 情境风险提示**：0.1.2+ 不按设备类别、厂商或型号硬拦截，而是在不禁用操作的前提下，按设备特征（键鼠/无线接收器、存储卷、音视频、复合设备）提供精准的操作前核对清单。
 
 ### 1.2 Design Tokens（全部文字与按钮对比度 >= 4.5:1 WCAG AA）
 
@@ -63,13 +67,111 @@ USB-IP 桌面控制端属于高信息密度的系统与硬件工程工具，核�
 - **等宽字体适用边界**：仅用于 `VID:PID`、`BusID`、端点地址、指纹哈希、`allow_mask` 及 USB/IP 协议消息流。
 - **动效规范**：统一使用 `150ms` `cubic-bezier(0.22, 1, 0.36, 1)`，仅对 `background-color`、`border-color`、`color`、`opacity`、`transform` 做显式过渡，禁止 `transition: all`，并支持 `@media (prefers-reduced-motion: reduce)`。
 
-## 2. 信息架构与导航结构
+## 2. 信息架构与导航结构（正式桌面版 v0.1.3+）
 
-桌面端（`>= 768px`）采用左侧 `220px` 半透明磨砂侧栏 + 右侧工作区；窄屏（`<= 767px`）自动折叠为底部 5 项固定导航栏。
+桌面端（`>= 768px`）采用左侧 `220px` 半透明磨砂侧栏 + 右侧工作区；窄屏（`<= 767px`）自动折叠为底部固定导航栏。正式桌面版聚焦原生 USB/IP 四项高频任务，并在侧栏展示实时活跃数量或环境异常徽标，降低“关闭窗口或切换页面后遗忘后台共享/挂载”的风险。
 
 ```mermaid
 flowchart LR
-    App["PortBridge 桌面端"] --> Devices["设备工作台 (默认首屏)"]
+    App["PortBridge 桌面端 (v0.1.3+)"] --> Share["共享本机设备 (默认首屏)"]
+    App --> Connect["接入远程设备"]
+    App --> Ports["已接入设备"]
+    App --> Status["运行状态"]
+
+    Share --> ShareList["设备检索与状态筛选列表"]
+    Share --> SharePanel["操作摘要 + 情境风险提醒 + 本机 IP 一键复制"]
+    Share --> Confirm["结构化分级确认弹窗"]
+
+    Connect --> HostSearch["私网 IPv4 即时校验 + 最近主机快捷填入"]
+    Connect --> RemoteList["远端共享设备列表"]
+    Connect --> RemotePanel["来源确认 + 情境风险提醒 + 接入按钮"]
+
+    Ports --> PortRows["虚拟端口与来源归属清单"]
+    Ports --> Disconnect["三元组校验断开确认"]
+
+    Status --> Readiness["共享端 / 接入端分角色就绪评估"]
+    Status --> EnvDetail["Agent 版本、局域网地址复制与工具探测"]
+```
+
+### 2.1 设备状态语义色分层规范
+
+为避免“空闲可共享”“已共享”“正在被使用”全部显示绿色导致扫视困难，正式桌面版严格执行五级状态语义色：
+
+| 设备状态 | 标签文案 | 视觉语义 | 对应 Token |
+|---|---|---|---|
+| `attached` | 正在使用 | 绿色活跃态（正在被远端占用） | `--state-ok` / `--state-ok-bg` |
+| `shared` | 已共享 | 主题蓝强调态（已开放等待接入） | `--accent` / `--accent-surface` |
+| `available` / `remote`（且 `allowed=true`） | 可共享 / 可接入 | 浅中性可操作态（或清晰就绪态） | `--state-neutral` / `--state-neutral-bg` |
+| `offline` / `forced` | 已拔出 · 保留共享 / 需检查驱动 | 琥珀警告态（需人工核对或清理） | `--state-warn` / `--state-warn-bg` |
+| `unavailable` / `!allowed` | 驱动未就绪 / 仅查看 | 低对比中性态（只读不可新建操作） | `--state-neutral` / `--state-neutral-bg` |
+
+### 2.2 结构化确认弹窗与情境风险分级
+
+所有写操作（开始共享、停止共享、取消离线共享、接入到本机、断开连接）均弹出原生 `<dialog>` 模态确认框，包含四段清晰层级：
+1. **标题与操作性质**：明确动词（如“确认开始共享”“确认断开连接”）。
+2. **目标属性摘要卡**：结构化展示设备名、`VID:PID`、接口编号或本机虚拟端口、来源主机，便于二次核对同名设备。
+3. **通用安全边界 + 情境风险清单**：当设备名称/类型命中键鼠、无线/网卡、存储卷、音视频或复合设备特征时，前置展示针对性的 1-2 条操作前检查项（仅提醒，不拦截）。
+4. **分级主操作按钮**：建立连接（`开始共享` / `接入到本机`）使用主题主按钮（高危提醒时伴随警告提示盒）；终止/清理连接（`停止共享` / `取消离线共享` / `断开连接`）使用高辨识度警告/危险按钮，并默认将初始焦点置于安全的「取消」按钮。
+
+### 2.3 错误恢复引导映射（对齐 `desktop-agent.md`）
+
+发生 `ControlPlaneError` 时，禁止只展示裸错误码。错误提示条必须包含：可读原因、按错误码映射的**下一步操作建议**、就地**重新刷新核对**按钮以及**复制诊断编号（`detailId`）**按钮：
+
+```mermaid
+flowchart TD
+    Err["捕获 ControlPlaneError"] --> Clear["清空旧设备/端口快照 (防基于脏数据误操作)"]
+    Clear --> Map{"按 error.code 映射恢复建议"}
+    Map -->|"TRANSFER_FAILED / TRANSPORT_UNAVAILABLE"| Hint1["命令可能已生效：先刷新核对，勿直接重试写入"]
+    Map -->|"PERMISSION_DENIED"| Hint2["权限或签名受限：核对管理员权限与工具安装位置"]
+    Map -->|"DEVICE_GONE"| Hint3["设备身份或端口已变化：刷新后重新选择目标"]
+    Map -->|"DRIVER_BUSY / ALREADY_CLAIMED"| Hint4["驱动忙或已被占用：关闭占用程序后刷新"]
+    Map -->|"INVALID_ARGUMENT / UNSUPPORTED"| Hint5["核对私网 IPv4、系统平台与对应驱动"]
+    Map -->|"其他 / INTERNAL"| Hint6["保留 detailId 供排查并刷新重试"]
+```
+
+### 2.4 正式版键盘快捷键与主题记忆
+
+- **列表导航**：设备列表支持 `↑ / ↓ / Home / End` 键盘快速切换选中设备。
+- **全局快捷键**（仅在无模态确认框且焦点不在输入框内时生效）：
+  - `1` ~ `4`：依次切换「共享本机设备 / 接入远程设备 / 已接入设备 / 运行状态」
+  - `Ctrl / Cmd + K`：聚焦当前页搜索框或远端地址输入框
+  - `F5` 或 `Ctrl / Cmd + R`：执行受单请求锁保护的安全刷新
+- **主题偏好**：默认优先读取 `localStorage` 中用户保存的外观，首次启动跟随系统 `prefers-color-scheme`，切换按钮提供明确 `aria-label`。
+
+### 2.5 PortBridge 0.2.0 扩展组件挂载与防竞态 UX 契约
+
+面向 `0.2.0` 的只读扩展（[desktop-0.2.md](../api/desktop-0.2.md)）新增 4 项协作能力，采用**最小侵入插槽契约**与 UI 设计师独立组件对接：
+
+```mermaid
+flowchart LR
+    App["App.tsx 宿主壳"] --> SyncSlot["syncStatusSlot (.topbar 下方)<br/>SyncStatusBar 静默刷新/断网细条"]
+    App --> Connect["QuickStartView (connect)"]
+    App --> Status["运行状态页顶部"]
+
+    Connect --> DiscoverySlot["discoverySlot (表单下方)<br/>HostDiscoveryPanel 局域网发现"]
+    Connect --> RecentSlot["recentSlot<br/>RecentDevicesList 最近设备与别名"]
+    Status --> DiagSlot["diagnosticsSlot<br/>DiagnosticsPanel 一键环境诊断"]
+```
+
+- **挂载与去重约束**：
+  - 已接入设备的来源地址在最近设备列表中显示。最近主机只保留未在设备历史中出现的地址。
+  - 当 `discoverySlot` 或 `recentSlot` 存在时，自动收起大块静态入门引导卡片，确保首屏信息密度紧凑；
+  - 支持可选 `getDeviceDisplayAlias(device)` 回调：展示用户本地别名时，副标题与右侧检查器同步保留设备原名、`VID:PID` 与接口编号，绝不隐藏真实硬件身份。
+- **静默刷新 vs 写操作分层约束**：
+  - `SyncStatusBar` 接入后，顶部工具栏的静态“已同步时间”自动让位，避免重复；
+  - 静默刷新期间保留当前列表、不锁死侧栏导航、不抢夺键盘焦点；一旦用户切换页面、修改远端地址或打开写操作确认弹窗，必须立刻丢弃过期回包，且报错不得冒充空列表或自动重放任何写操作。
+- **跨组件校验与错误口径统一**：
+  - 发现候选和历史记录复用 [liveUx.ts](../../apps/portbridge-web/src/utils/liveUx.ts) 中的 `validatePrivateIpv4` 和 `describeControlError`。一键诊断只检查本机，不使用地址栏中的远程目标。
+
+---
+
+## 3. 控制面 v1 协议工作台演进规划（多节点 / 租约 / 接口审计）
+
+以下架构与状态机对应未来接入跨 Agent mTLS 控制面（[control-plane-v0.md](../api/control-plane-v0.md)）后的 5 栏专家模式规划（相关原型与协议验证代码留存于 `DevicesView`、`DeviceInspector`、`InterfaceAuditDrawer`、`SecondaryViews` 中，当前正式桌面入口不启用 Mock 回退）：
+
+```mermaid
+flowchart LR
+    App["PortBridge 控制面 v1 规划"] --> Devices["设备工作台"]
     App --> Nodes["节点与拓扑"]
     App --> Diag["传输诊断"]
     App --> Security["策略与审计"]
@@ -90,8 +192,6 @@ flowchart LR
     Security --> Policy["类别准入与安全开关 (含二次确认)"]
     Security --> Audit["审计日志表"]
 ```
-
-## 3. 核心交互流程与状态机
 
 ### 3.1 对齐后端契约的设备状态机
 

@@ -2,6 +2,8 @@
  * 本地 USB/IP Agent。网页只提交设备摘要标识，操作目标与工具参数由最新枚举重建。
  * 不保存租约或伪造驱动状态，每个写操作最多执行一次，成功必须有独立回读。
  */
+pub(crate) mod diagnostics;
+pub(crate) mod discovery;
 mod inventory;
 #[cfg(test)]
 mod tests;
@@ -33,6 +35,10 @@ type Result<T> = std::result::Result<T, IpcErrorPayload>;
 )]
 enum Request {
     Status {},
+    DiscoverHosts {},
+    Diagnose {
+        host: Option<Ipv4Addr>,
+    },
     DeviceList {},
     RemoteList {
         host: Ipv4Addr,
@@ -58,6 +64,10 @@ enum Request {
 /** 封装只读发现和固定工具调用，便于在无驱动机器上复现热插拔。 */
 trait Backend {
     fn windows(&self) -> bool;
+    /** 测试后端不读取运行机器的程序登记。 */
+    fn has_host_tool(&self) -> bool {
+        false
+    }
     /** 测试后端默认使用独立网络，真实后端返回本机地址。 */
     fn addresses(&self) -> Vec<Ipv4Addr> {
         Vec::new()
@@ -88,6 +98,8 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
     if !matches!(
         command,
         "STATUS"
+            | "DIAGNOSE"
+            | "DISCOVER_HOSTS"
             | "DEVICE_LIST"
             | "REMOTE_LIST"
             | "PORT_LIST"
@@ -99,10 +111,15 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
         return Err(fail("UNSUPPORTED", "不支持该操作。"));
     }
     let invalid = || fail("INVALID_ARGUMENT", "请检查设备选择和局域网 IPv4 地址。");
+    /* 可选 host 仅在字段缺省时取本机诊断模式，避免显式 null 静默改变用户目标。 */
+    if !payload.is_object() || payload.get("host").is_some_and(|host| !host.is_string()) {
+        return Err(invalid());
+    }
     let request: Request = serde_json::from_value(json!({"command":command,"payload":payload}))
         .map_err(|_| invalid())?;
     match &request {
-        Request::RemoteList { host }
+        Request::Diagnose { host: Some(host) }
+        | Request::RemoteList { host }
         | Request::Claim { host, .. }
         | Request::Release { host, .. }
             if !host.is_private() =>
@@ -268,7 +285,15 @@ fn release(sys: &impl Backend, target: Port) -> Result<Value> {
 
 /** 命令边界负责数据校验和状态机调度，STATUS 只报告进程与本地工具探测结果。 */
 fn dispatch(sys: &impl Backend, command: &str, payload: Value) -> Result<Value> {
-    match parse(command, payload)? {
+    let request = parse(command, payload)?;
+    if let Request::RemoteList { host } | Request::Diagnose { host: Some(host) } = &request {
+        if sys.addresses().contains(host) {
+            return Err(fail("INVALID_ARGUMENT", "请填写另一台电脑的 IP 地址。"));
+        }
+    }
+    match request {
+        Request::DiscoverHosts {} => output(discovery::discover()?),
+        Request::Diagnose { host } => output(diagnostics::checks(sys, host)),
         Request::Status {} => Ok(json!({
             "connected":true,"protocolVersion":1,"endpoint":transport::ENDPOINT,
             "platform":crate::contract_platform_name(),"addresses":sys.addresses(),

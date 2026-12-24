@@ -146,6 +146,11 @@ impl Native {
 
 /** 将系统命令失败分类，驱动冲突只给提示，不自动采用 force。 */
 impl Backend for Native {
+    /** 检查本机是否存在共享工具，避免缺少角色时诊断无关的环回服务。 */
+    fn has_host_tool(&self) -> bool {
+        Self::tool(true).is_some()
+    }
+
     fn windows(&self) -> bool {
         cfg!(windows)
     }
@@ -252,7 +257,13 @@ pub(crate) fn call(command: String, payload: Value) -> Result<Value> {
     let mut cmd = Command::new(std::env::current_exe().map_err(|_| failed())?);
     cmd.arg("--usbbridge-agent");
     /* 最长接入路径包含网络发现、写前端口表、一次写命令和最多四次只读复核。 */
-    let (ok, out, _) = execute(cmd, Some(bytes), 60)?;
+    let seconds = match frame.command.as_str() {
+        "DISCOVER_HOSTS" => 5,
+        "REMOTE_LIST" | "DEVICE_LIST" | "PORT_LIST" | "STATUS" => 12,
+        "DIAGNOSE" => 35,
+        _ => 60,
+    };
+    let (ok, out, _) = execute(cmd, Some(bytes), seconds)?;
     if !ok {
         return Err(failed());
     }

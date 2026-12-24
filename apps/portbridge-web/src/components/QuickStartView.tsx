@@ -1,12 +1,26 @@
 /**
- * 从系统快照渲染共享和接入两条路径。所有变更先显示明确的目标，再由上层确认。
+ * PortBridge 双机共享与远程接入主视图
+ * 从本机 Agent 实时快照渲染设备列表与操作摘要，提供检索筛选、五级状态语义、
+ * 私网地址即时校验、最近主机快捷填入、情境风险提醒与局域网地址一键复制。
+ * 预留 0.2.0 局域网发现（discoverySlot）、最近设备（recentSlot）与本地别名展示扩展点，
+ * 所有写操作均交由上层 App 经原生确认框与 Agent 执行，本组件不做本地乐观更新或类别拦截。
  */
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { UsbDevice } from "../services/desktopAgent";
 import type { TauriAgentIpcStatus } from "../services/tauriClient";
-import { UsbDeviceGlyph } from "./Icons";
+import {
+  filterAndSortLiveDevices,
+  getDeviceActionLabel,
+  getDeviceRiskHints,
+  getDeviceStatusPresentation,
+  validatePrivateIpv4,
+  type LiveDeviceFilter
+} from "../utils/liveUx";
+import { CheckIcon, CloseIcon, CopyIcon, SearchIcon, UsbDeviceGlyph } from "./Icons";
 
-/** source 只在响应与最近一次查询地址一致时存在，防止修改地址后误接入。 */
-interface QuickStartViewProps {
+/** source 仅在响应与最近一次查询地址一致时存在，防止修改地址后误接入。 */
+export interface QuickStartViewProps {
   role: "share" | "connect";
   devices: UsbDevice[] | null;
   selectedId: string;
@@ -19,38 +33,118 @@ interface QuickStartViewProps {
   onRequest: (device: UsbDevice) => void;
   onAddress: (value: string) => void;
   onSearch: () => void;
+  recentHosts?: string[];
+  onPickRecentHost?: (host: string) => void;
+  onRemoveRecentHost?: (host: string) => void;
+  lastSyncedAt?: string;
+  copiedValue?: string;
+  onCopyText?: (value: string, label?: string) => void;
+  focusInputRef?: RefObject<HTMLInputElement | null>;
+  /** 0.2.0 局域网自动发现组件插槽，挂载在接入页地址输入框下方 */
+  discoverySlot?: ReactNode;
+  /** 最近使用设备区域。父组件只传入尚未在设备历史中出现的主机。 */
+  recentSlot?: ReactNode;
+  /** 可选本地别名解析器（仅用于展示，不改变真实设备身份与 VID:PID 展示） */
+  getDeviceDisplayAlias?: (device: UsbDevice) => string;
 }
 
-/** 状态与可用操作分开呈现，离线登记不能被当作可接入设备。 */
-function describe(device: UsbDevice) {
-  if (device.state === "unavailable") return "驱动未就绪";
-  if (device.forced) return "需检查驱动";
-  if (device.state === "offline") return "已拔出 · 保留共享";
-  if (device.state === "attached") return "正在使用";
-  if (device.state === "shared") return "已共享";
-  if (!device.allowed) return "仅查看";
-  return device.state === "remote" ? "可接入" : "可共享";
-}
-
-/** 除取消登记外，只有原生端确认放行的设备才提供操作。 */
-function action(device: UsbDevice | undefined) {
-  if (!device || device.forced) return "";
-  if (device.state === "offline") return "取消离线共享";
-  if (device.state === "shared") return "停止共享";
-  if (!device.allowed) return "";
-  if (device.state === "remote") return "接入到本机";
-  return device.state === "available" ? "开始共享" : "";
-}
-
-/** 普通用户只需选择设备。共享方直接展示本机地址，不暗示共享仅向某台电脑开放。 */
+/** 渲染共享本机设备与接入远程设备两条主路径的工作区 */
 export function QuickStartView({
-  role, devices, selectedId, disabled, status, address, source, noClient,
-  onSelect, onRequest, onAddress, onSearch
+  role,
+  devices,
+  selectedId,
+  disabled,
+  status,
+  address,
+  source,
+  noClient,
+  onSelect,
+  onRequest,
+  onAddress,
+  onSearch,
+  recentHosts = [],
+  onPickRecentHost,
+  onRemoveRecentHost,
+  lastSyncedAt = "",
+  copiedValue = "",
+  onCopyText,
+  focusInputRef,
+  discoverySlot,
+  recentSlot,
+  getDeviceDisplayAlias
 }: QuickStartViewProps) {
   const local = role === "share";
-  const selected = devices?.find(device => device.id === selectedId);
-  const label = local && !status.hostTool ? "" : action(selected);
-  const ordered = [...(devices ?? [])].sort((a, b) => Number(Boolean(action(b))) - Number(Boolean(action(a))));
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<LiveDeviceFilter>("all");
+  const rowRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  /* 切换角色或远端主机来源时重置局部筛选，防止旧关键词隐藏新列表 */
+  useEffect(() => {
+    setQuery("");
+    setFilter("all");
+  }, [role, source]);
+
+  const canShare = local ? status.hostTool : true;
+  const selected = devices?.find((device) => device.id === selectedId);
+  const selectedAlias = selected && getDeviceDisplayAlias ? getDeviceDisplayAlias(selected).trim() : "";
+  const label = getDeviceActionLabel(selected, canShare);
+  const selectedPresentation = selected ? getDeviceStatusPresentation(selected) : null;
+  const riskHints = useMemo(
+    () => (selected ? getDeviceRiskHints(selected, role) : []),
+    [selected, role]
+  );
+
+  const addressCheck = useMemo(
+    () => validatePrivateIpv4(address, status.addresses),
+    [address, status.addresses]
+  );
+  const hasAddressError = Boolean(address.trim() && !addressCheck.valid);
+
+  const onlineCount = useMemo(
+    () => (devices ? devices.filter((d) => d.state !== "offline").length : 0),
+    [devices]
+  );
+  const activeShareCount = useMemo(
+    () => (devices ? devices.filter((d) => d.state === "shared" || d.state === "attached").length : 0),
+    [devices]
+  );
+  const offlineCount = useMemo(
+    () => (devices ? devices.filter((d) => d.state === "offline").length : 0),
+    [devices]
+  );
+
+  const ordered = useMemo(
+    () => filterAndSortLiveDevices(devices ?? [], query, filter, canShare),
+    [devices, query, filter, canShare]
+  );
+
+  /** 支持设备列表使用上下方向键及 Home/End 快捷导航并同步焦点 */
+  const handleRowKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let targetIndex = -1;
+    if (event.key === "ArrowDown") {
+      targetIndex = Math.min(index + 1, ordered.length - 1);
+    } else if (event.key === "ArrowUp") {
+      targetIndex = Math.max(index - 1, 0);
+    } else if (event.key === "Home") {
+      targetIndex = 0;
+    } else if (event.key === "End") {
+      targetIndex = ordered.length - 1;
+    }
+    if (targetIndex >= 0 && targetIndex !== index) {
+      event.preventDefault();
+      const targetDevice = ordered[targetIndex];
+      if (targetDevice) {
+        onSelect(targetDevice.id);
+        rowRefs.current[targetIndex]?.focus();
+      }
+    }
+  };
+
+  const showShareFilterBar = local && devices && devices.length > 0;
+  const showConnectFilterBar = !local && devices && devices.length > 1;
+  const isDestructiveAction = selected?.state === "offline" || selected?.state === "shared";
+  const hasConnectExtSlots = Boolean(discoverySlot || recentSlot);
+
   return (
     <div className="quickstart-layout">
       <section className="quickstart-flow" aria-label="USB 设备选择">
@@ -58,71 +152,405 @@ export function QuickStartView({
           <div className="quickstart-section-heading">
             <div>
               <h3>{local ? "选择插在这台电脑上的设备" : "查找共享电脑"}</h3>
-              <p>{local ? "插入 USB 设备后点“刷新”。同名设备可按接口编号区分。" : "输入另一台电脑在“共享本机设备”中显示的局域网地址。"}</p>
+              <p>
+                {local
+                  ? "插拔设备后列表会自动更新。同名设备可按接口编号与 VID:PID 区分。"
+                  : "选择同一局域网的电脑，或输入共享电脑的 IPv4 地址。"}
+              </p>
             </div>
-            {devices && <span className="quickstart-count">{devices.filter(d => d.state !== "offline").length} 台在线</span>}
+            {devices && (
+              <div className="quickstart-meta-stack">
+                <span className="quickstart-count">
+                  {onlineCount} 台在线
+                  {local && activeShareCount > 0 ? ` · ${activeShareCount} 台共享中` : ""}
+                </span>
+                {lastSyncedAt && <span className="quickstart-sync-time">同步于 {lastSyncedAt}</span>}
+              </div>
+            )}
           </div>
+
           {!local && (
-            <form className="live-search" onSubmit={event => { event.preventDefault(); if (address.trim() && !disabled) onSearch(); }}>
-              <input type="text" aria-label="共享电脑的局域网 IPv4 地址" required autoComplete="off"
-                placeholder="例如 192.168.1.20" className="field-input" value={address} maxLength={15}
-                disabled={disabled} onChange={event => onAddress(event.currentTarget.value)} />
-              <button className="btn btn-primary" type="submit" disabled={disabled || !address.trim()}>查找设备</button>
-            </form>
+            <>
+              <form
+                className="live-search"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (addressCheck.valid && !disabled) onSearch();
+                }}
+              >
+                <input
+                  ref={focusInputRef}
+                  type="text"
+                  aria-label="共享电脑的局域网 IPv4 地址"
+                  aria-invalid={hasAddressError}
+                  aria-describedby={hasAddressError ? "connect-address-hint" : undefined}
+                  required
+                  autoComplete="off"
+                  inputMode="decimal"
+                  placeholder="例如 192.168.1.20"
+                  className="field-input mono"
+                  value={address}
+                  maxLength={32}
+                  disabled={disabled}
+                  onChange={(event) => onAddress(event.currentTarget.value)}
+                />
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={disabled || !addressCheck.valid}
+                >
+                  查找设备
+                </button>
+              </form>
+
+              {hasAddressError && (
+                <div id="connect-address-hint" className="field-hint field-hint-danger" role="status">
+                  {addressCheck.message}
+                </div>
+              )}
+
+              {/* 已接入设备的主机由历史面板展示，此处只保留其余成功查找记录。 */}
+              {!source && recentHosts.length > 0 && (
+                <div className="recent-hosts" aria-label="最近查找的主机">
+                  <span className="recent-hosts-label">最近使用</span>
+                  <div className="recent-hosts-list">
+                    {recentHosts.map((host) => (
+                      <span className="recent-host-chip" key={host}>
+                        <button
+                          type="button"
+                          className="recent-host-pick mono"
+                          disabled={disabled}
+                          onClick={() => {
+                            if (onPickRecentHost) {
+                              onPickRecentHost(host);
+                            } else {
+                              onAddress(host);
+                            }
+                          }}
+                        >
+                          {host}
+                        </button>
+                        {onRemoveRecentHost && (
+                          <button
+                            type="button"
+                            className="recent-host-remove"
+                            aria-label={`移除历史主机 ${host}`}
+                            disabled={disabled}
+                            onClick={() => onRemoveRecentHost(host)}
+                          >
+                            <CloseIcon />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
           )}
-          {!local && noClient && <div className="notice-box notice-warn">{noClient} 仍可查找共享设备。</div>}
-          {local && !status.hostTool && <div className="notice-box notice-warn">
-            {status.platform === "WINDOWS" ? "请安装 usbipd-win 并启动服务，然后刷新。"
-              : status.platform === "LINUX" ? "请安装 usbip 工具，加载 usbip-host 并启动 usbipd。当前只能查看设备。"
-              : "当前系统暂不支持本机 USB 共享。"}
-          </div>}
-          {local && devices && !devices.some(d => d.state !== "offline") &&
-            <div className="quickstart-empty" role="status"><strong>没有检测到在线 USB 设备</strong>
+
+          {!local && noClient && (
+            <div className="notice-box notice-warn">{noClient} 仍可查找共享设备。</div>
+          )}
+
+          {local && !status.hostTool && (
+            <div className="notice-box notice-warn">
+              {status.platform === "WINDOWS"
+                ? "请安装 usbipd-win 并启动服务，然后刷新。"
+                : status.platform === "LINUX"
+                  ? "请安装 usbip 工具，加载 usbip-host 并启动 usbipd。当前只能查看设备。"
+                  : "当前系统暂不支持本机 USB 共享。"}
+            </div>
+          )}
+
+          {(showShareFilterBar || showConnectFilterBar) && (
+            <div className="live-toolbar">
+              <div className="search-wrap live-filter-search">
+                <SearchIcon />
+                <input
+                  ref={local ? focusInputRef : undefined}
+                  type="search"
+                  className="search-input"
+                  value={query}
+                  placeholder="搜索设备名、VID:PID 或接口编号"
+                  aria-label="筛选 USB 设备"
+                  disabled={disabled}
+                  onChange={(event) => setQuery(event.currentTarget.value)}
+                />
+              </div>
+
+              {showShareFilterBar && (
+                <div className="segmented" role="group" aria-label="按状态筛选本机设备">
+                  <button
+                    type="button"
+                    className="seg-option"
+                    aria-pressed={filter === "all"}
+                    onClick={() => setFilter("all")}
+                  >
+                    全部
+                  </button>
+                  <button
+                    type="button"
+                    className="seg-option"
+                    aria-pressed={filter === "active"}
+                    onClick={() => setFilter("active")}
+                  >
+                    共享中{activeShareCount > 0 ? ` (${activeShareCount})` : ""}
+                  </button>
+                  <button
+                    type="button"
+                    className="seg-option"
+                    aria-pressed={filter === "ready"}
+                    onClick={() => setFilter("ready")}
+                  >
+                    可共享
+                  </button>
+                  {offlineCount > 0 && (
+                    <button
+                      type="button"
+                      className="seg-option"
+                      aria-pressed={filter === "offline"}
+                      onClick={() => setFilter("offline")}
+                    >
+                      离线登记 ({offlineCount})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {local && devices && !devices.some((d) => d.state !== "offline") && (
+            <div className="quickstart-empty" role="status">
+              <strong>没有检测到在线 USB 设备</strong>
               <span>请检查设备连接和系统驱动，然后点“刷新”。</span>
-            </div>}
-          {!local && devices?.length === 0 && <div className="quickstart-empty" role="status">
-            <strong>{source} 没有可接入的设备</strong><span>请确认设备已插好、已开启共享，并且没有被其他电脑占用。</span>
-          </div>}
+            </div>
+          )}
+
+          {!local && !source && devices === null && !hasConnectExtSlots && (
+            <div className="quickstart-empty connect-guide" role="note">
+              <strong>如何接入另一台电脑的 USB 设备</strong>
+              <ol className="connect-steps">
+                <li>在插有 USB 设备的电脑上打开 PortBridge，进入「共享本机设备」并开启共享。</li>
+                <li>复制该电脑显示的局域网 IPv4 地址（与本机处于同一局域网）。</li>
+                <li>填入上方输入框并点击「查找设备」，核对设备名与接口编号后接入。</li>
+              </ol>
+            </div>
+          )}
+
+          {!local && devices?.length === 0 && (
+            <div className="quickstart-empty" role="status">
+              <strong>{source} 没有可接入的设备</strong>
+              <span>请确认设备已插好、已开启共享，并且没有被其他电脑占用。</span>
+            </div>
+          )}
+
+          {devices && devices.length > 0 && ordered.length === 0 && (
+            <div className="quickstart-empty" role="status">
+              <strong>没有匹配当前筛选条件的设备</strong>
+              <span>当前筛选隐藏了 {devices.length} 台设备。</span>
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => {
+                  setQuery("");
+                  setFilter("all");
+                }}
+              >
+                清除搜索与筛选条件
+              </button>
+            </div>
+          )}
         </div>
-        {ordered.length > 0 && <div className="live-list" role="group" aria-label="选择 USB 设备">
-          {ordered.map(device => (
-            <button key={device.id} type="button" aria-pressed={device.id === selectedId} disabled={disabled}
-              className="live-row" onClick={() => onSelect(device.id)}>
-              <span className="device-glyph"><UsbDeviceGlyph name={device.name} /></span>
-              <span className="quickstart-device-main">
-                <strong>{device.name}</strong>
-                <span className="quickstart-device-meta">{device.vidPid || "未知型号"} · {device.busid ? "接口 " + device.busid : "离线记录"}</span>
-              </span>
-              <span className={"status-cell " + (device.state === "offline" ? "status-warn" : action(device) || device.state === "attached" ? "status-ok" : "status-neutral")}>
-                {describe(device)}
-              </span>
-            </button>
-          ))}
-        </div>}
+
+        {/* 0.2.0 局域网自动发现与最近使用扩展插槽：采用无嵌套发丝分割区块 */}
+        {!local && discoverySlot && (
+          <div className="v2-slot-section">{discoverySlot}</div>
+        )}
+        {!local && recentSlot && (
+          <div className="v2-slot-section">{recentSlot}</div>
+        )}
+
+        {ordered.length > 0 && (
+          <div className="live-list" role="group" aria-label="选择 USB 设备">
+            {ordered.map((device, index) => {
+              const presentation = getDeviceStatusPresentation(device);
+              const alias = getDeviceDisplayAlias ? getDeviceDisplayAlias(device).trim() : "";
+              const displayTitle = alias || device.name;
+              return (
+                <button
+                  key={device.id}
+                  ref={(el) => {
+                    rowRefs.current[index] = el;
+                  }}
+                  type="button"
+                  aria-pressed={device.id === selectedId}
+                  disabled={disabled}
+                  className="live-row"
+                  onClick={() => onSelect(device.id)}
+                  onKeyDown={(event) => handleRowKeyDown(event, index)}
+                >
+                  <span className="device-glyph">
+                    <UsbDeviceGlyph name={device.name} />
+                  </span>
+                  <span className="quickstart-device-main">
+                    <strong>{displayTitle}</strong>
+                    <span className="quickstart-device-meta">
+                      {alias && alias !== device.name && (
+                        <span className="device-alias-orig">{device.name} · </span>
+                      )}
+                      <span className="mono">{device.vidPid || "未知型号"}</span>
+                      {" · "}
+                      {device.busid ? "接口 " + device.busid : "离线记录"}
+                      {device.state === "attached" && device.client ? ` · 由 ${device.client} 使用` : ""}
+                    </span>
+                  </span>
+                  <span className={`status-cell status-${presentation.tone}`}>
+                    {presentation.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
+
       <aside className="quickstart-summary" aria-label="确认操作">
         {/* 标题与设备信息保持为一组，和左栏标题、说明使用相同的行间距。 */}
-        <div>
-          <h3>{selected ? selected.name : "操作提示"}</h3>
-          {selected && <p>{describe(selected)} · {selected.vidPid}{selected.busid && " · " + selected.busid}</p>}
-        </div>
-        {selected?.state === "attached" && <p>请先在 {selected.client || "接入端"} 断开此设备。</p>}
-        {selected?.state === "offline" && <p>设备已拔出，共享登记仍在。取消后下次插入需要重新共享。</p>}
-        {selected?.forced && <p>请使用系统 USB/IP 工具检查强制绑定的驱动。</p>}
-        {selected?.state === "unavailable" && <p>请等待系统加载设备驱动后刷新。</p>}
-        {selected && !action(selected) && !selected.forced && !["attached", "unavailable"].includes(selected.state) && <p>设备信息不完整，请在共享电脑上检查设备并刷新。</p>}
-        {selected?.state === "available" && label && <p>共享的是整台设备。另一台电脑接入后，本机将暂时无法使用它的所有功能。</p>}
-        {selected?.state === "remote" && label && <p>接入会把整台设备交给本机使用。请核对接口编号，并确认来源可信。</p>}
-        {label && selected && <button type="button" className={"btn quickstart-start " + (selected.state === "offline" || selected.state === "shared" ? "btn-secondary" : "btn-primary")}
-          disabled={disabled || (!local && (!source || Boolean(noClient)))} onClick={() => onRequest(selected)}>{label}</button>}
-        {local ? <>
-          <div className="live-address">
-            <strong>本机局域网地址</strong>
-            {status.addresses.length ? status.addresses.map(ip => <span className="mono" key={ip}>{ip}</span>) : <span>未找到私网 IPv4，请检查网络。</span>}
+        <div className="summary-head-block">
+          <div className="summary-title-row">
+            <h3>{selected ? selectedAlias || selected.name : "操作提示"}</h3>
+            {selectedPresentation && (
+              <span className={`status-cell status-${selectedPresentation.tone}`}>
+                {selectedPresentation.label}
+              </span>
+            )}
           </div>
-          <p>共享后，在另一台电脑选择“接入远程设备”，输入与它同一网络的地址。</p>
-        </> : <p>{source ? "设备来自 " + source + "。接入后可在“已接入设备”中断开。" : "请先在插有设备的电脑上开启共享，再查找设备。"}</p>}
-        <div className="notice-box notice-warn">仅限可信网络。原生 USB/IP 未加密，其他可访问共享服务的电脑也可能接入。</div>
+          {selected && selectedAlias && selectedAlias !== selected.name && (
+            <p className="device-alias-orig">设备原名：{selected.name}</p>
+          )}
+          {selected && (
+            <p className="mono">
+              {selected.vidPid || "未知型号"}
+              {selected.busid ? ` · 接口 ${selected.busid}` : " · 离线登记"}
+            </p>
+          )}
+        </div>
+
+        {!selected && (
+          <p>
+            {local
+              ? "在左侧选择一台本机 USB 设备，即可查看操作说明并开始或停止共享。"
+              : source
+                ? "在左侧选择一台远端共享设备，核对接口编号后即可接入到本机。"
+                : "先在插有设备的电脑上开启共享，再从局域网发现、最近使用或地址栏查找设备。"}
+          </p>
+        )}
+
+        {selected?.state === "attached" && (
+          <p>
+            设备正由 <strong>{selected.client || "接入端"}</strong> 使用。请先在接入端「已接入设备」中断开，再回到此处停止共享。
+          </p>
+        )}
+        {selected?.state === "offline" && (
+          <p>设备已拔出，但系统仍保留共享登记。取消后下次插入如需共享请重新开启。</p>
+        )}
+        {selected?.forced && (
+          <p>设备处于强制绑定状态，请使用系统 USB/IP 工具检查驱动后再刷新。</p>
+        )}
+        {selected?.state === "unavailable" && (
+          <p>系统尚未就绪该设备的驱动，请等待驱动加载完成后刷新。</p>
+        )}
+        {selected &&
+          !label &&
+          !selected.forced &&
+          !["attached", "unavailable"].includes(selected.state) &&
+          !(local && !status.hostTool) && (
+            <p>设备信息不完整，请在共享电脑上检查连接状态并刷新。</p>
+          )}
+        {selected?.state === "available" && label && (
+          <p>共享的是整台设备。另一台电脑接入后，本机将暂时无法使用它的所有功能。</p>
+        )}
+        {selected?.state === "shared" && label && (
+          <p>设备当前正在等待局域网内接入。若不再需要共享，可立即停止共享以恢复本机使用。</p>
+        )}
+        {selected?.state === "remote" && label && (
+          <p>接入会把整台设备交给本机使用。请核对接口编号，并确认来源主机可信。</p>
+        )}
+
+        {selected && riskHints.length > 0 && (selected.state === "available" || selected.state === "remote") && (
+          <div className="risk-checklist" aria-label="操作前安全检查">
+            {riskHints.map((hint) => (
+              <div
+                key={hint.title}
+                className={`notice-box ${hint.severity === "warn" ? "notice-warn" : "notice-info"}`}
+              >
+                <strong className="notice-title">{hint.title}</strong>
+                <span>{hint.detail}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {label && selected && (
+          <button
+            type="button"
+            className={`btn quickstart-start ${isDestructiveAction ? "btn-danger" : "btn-primary"}`}
+            disabled={disabled || (!local && (!source || Boolean(noClient)))}
+            onClick={() => onRequest(selected)}
+          >
+            {label}
+          </button>
+        )}
+
+        {local ? (
+          <>
+            <div className="live-address">
+              <div className="live-address-head">
+                <strong>本机局域网地址</strong>
+                {status.addresses.length > 1 && (
+                  <span className="live-address-tip">选同网段地址</span>
+                )}
+              </div>
+              {status.addresses.length ? (
+                <div className="live-ip-list">
+                  {status.addresses.map((ip) => {
+                    const isCopied = copiedValue === ip;
+                    return (
+                      <div className="live-ip-row" key={ip}>
+                        <span className="mono">{ip}</span>
+                        {onCopyText && (
+                          <button
+                            type="button"
+                            className={`btn-copy ${isCopied ? "is-copied" : ""}`}
+                            aria-label={`复制局域网地址 ${ip}`}
+                            onClick={() => onCopyText(ip, `地址 ${ip}`)}
+                          >
+                            {isCopied ? <CheckIcon /> : <CopyIcon />}
+                            <span>{isCopied ? "已复制" : "复制"}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span>未找到私网 IPv4，请检查网络连接。</span>
+              )}
+            </div>
+            <p>共享后，可在另一台电脑的“接入远程设备”中通过局域网发现或地址查找。</p>
+          </>
+        ) : source ? (
+          <p>
+            {`当前设备来自 ${source}。接入后可在“已接入设备”中查看虚拟端口并随时断开。`}
+          </p>
+        ) : null}
+
+        <div className="notice-box notice-warn">
+          {local
+            ? "仅限可信局域网。原生 USB/IP 未加密，能访问本机 TCP 3240 端口的电脑也可能接入。"
+            : "仅限可信局域网。原生 USB/IP 未加密，能访问共享电脑 TCP 3240 端口的电脑也可能接入；请仅接入来源可信的设备。"}
+        </div>
       </aside>
     </div>
   );

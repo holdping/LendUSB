@@ -1,0 +1,510 @@
+/* =====================================================================
+ * PortBridge 0.2.0 新增独立组件样式
+ * 全部选择器使用 pbv2- 独立前缀，复用 tokens.css 语义变量，
+ * 支持浅色/深色主题、键盘焦点环、900x620 / 1220x760 与窄屏自适应。
+ * ===================================================================== */
+
+.pbv2-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pbv2-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pbv2-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pbv2-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.pbv2-title-lg {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.pbv2-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.pbv2-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.pbv2-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------
+ * 通用轻量按钮（避免嵌套边框卡片笼与按钮墙）
+ * --------------------------------------------------------------------- */
+.pbv2-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease), opacity 150ms var(--ease);
+}
+
+.pbv2-btn:hover:not(:disabled) {
+  background-color: var(--bg-inset);
+  border-color: var(--border-strong);
+}
+
+.pbv2-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbv2-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pbv2-btn-primary {
+  padding: 6px 14px;
+  border-color: transparent;
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  font-size: var(--text-body);
+}
+
+.pbv2-btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+  border-color: transparent;
+}
+
+html[data-theme="dark"] .pbv2-btn-primary {
+  background-color: #0062CC;
+  color: #FFFFFF;
+}
+
+html[data-theme="dark"] .pbv2-btn-primary:hover:not(:disabled) {
+  background-color: #0072EB;
+}
+
+.pbv2-btn-link {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--accent-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), opacity 150ms var(--ease);
+}
+
+.pbv2-btn-link:hover:not(:disabled) {
+  background-color: var(--accent-surface);
+}
+
+.pbv2-btn-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbv2-btn-link:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pbv2-btn-danger-link {
+  color: var(--state-danger);
+}
+
+.pbv2-btn-danger-link:hover:not(:disabled) {
+  background-color: var(--state-danger-bg);
+}
+
+/* ---------------------------------------------------------------------
+ * 轻量提示条与错误块
+ * --------------------------------------------------------------------- */
+.pbv2-alert {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  background-color: var(--state-danger-bg);
+  color: var(--state-danger);
+}
+
+.pbv2-alert-hint {
+  color: var(--text-primary);
+}
+
+.pbv2-empty {
+  margin: 0;
+  padding: 6px 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------------------
+ * 局域网自动发现面板（紧凑限高，不挤占实际设备列表）
+ * --------------------------------------------------------------------- */
+.pbv2-host-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 148px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pbv2-host-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  background-color: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), opacity 150ms var(--ease);
+}
+
+.pbv2-host-row:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.pbv2-host-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.pbv2-host-row:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pbv2-host-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pbv2-host-ip {
+  flex-shrink: 0;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------
+ * 最近使用的设备列表（默认最多显示 2 项，支持内联重命名与折叠）
+ * --------------------------------------------------------------------- */
+.pbv2-recent-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pbv2-recent-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.pbv2-recent-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), opacity 150ms var(--ease);
+}
+
+.pbv2-recent-pick:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+}
+
+.pbv2-recent-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pbv2-recent-pick:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pbv2-recent-name {
+  max-width: 100%;
+  font-size: var(--text-body);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+/* 来源地址与接口编号允许换行且不省略，确保窄窗口可区分同型号设备。 */
+.pbv2-recent-primary-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 6px;
+  max-width: 100%;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.pbv2-recent-token {
+  white-space: nowrap;
+}
+
+.pbv2-recent-sub-meta {
+  max-width: 100%;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.pbv2-recent-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 2px;
+  flex-shrink: 0;
+}
+
+.pbv2-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.pbv2-rename-input {
+  flex: 1;
+  min-width: 140px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+}
+
+.pbv2-rename-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pbv2-recent-toggle-row {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 2px;
+}
+
+/* ---------------------------------------------------------------------
+ * 本机环境诊断面板（运行状态页）
+ * --------------------------------------------------------------------- */
+.pbv2-diag-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+}
+
+.pbv2-diag-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pbv2-diag-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.pbv2-diag-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.pbv2-diag-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pbv2-diag-label {
+  font-size: var(--text-body);
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.pbv2-diag-detail {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.pbv2-diag-state {
+  display: inline-block;
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pbv2-diag-state-ok {
+  background-color: var(--state-ok-bg);
+  color: var(--state-ok);
+}
+
+.pbv2-diag-state-warn {
+  background-color: var(--state-warn-bg);
+  color: var(--state-warn);
+}
+
+.pbv2-diag-state-error {
+  background-color: var(--state-danger-bg);
+  color: var(--state-danger);
+}
+
+/* ---------------------------------------------------------------------
+ * 静默刷新 / 异常状态条（空消息不渲染）
+ * --------------------------------------------------------------------- */
+.pbv2-sync-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.pbv2-sync-info {
+  background-color: var(--bg-inset);
+  color: var(--text-secondary);
+}
+
+.pbv2-sync-stale {
+  background-color: var(--state-warn-bg);
+  color: var(--state-warn);
+}
+
+.pbv2-sync-message {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------------
+ * 响应式适配：900x620 紧凑桌面与窄屏
+ * --------------------------------------------------------------------- */
+@media (max-width: 960px) {
+  .pbv2-host-list {
+    max-height: 128px;
+  }
+
+  .pbv2-diag-panel {
+    padding: 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .pbv2-host-row,
+  .pbv2-recent-row,
+  .pbv2-diag-row,
+  .pbv2-sync-bar {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .pbv2-recent-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pbv2-btn,
+  .pbv2-btn-link,
+  .pbv2-host-row,
+  .pbv2-recent-pick {
+    transition-duration: 0.01ms !important;
+  }
+}

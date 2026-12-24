@@ -31,7 +31,16 @@ pub struct RuntimeInfo {
 }
 
 /** 同一桌面进程内只允许一项硬件事务，防止重复点击并发修改同一端口。 */
-static AGENT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static AGENT_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+/** 后台刷新、发现与诊断各有独立的只读通道。硬件写入始终独占且不排队。 */
+static READ_SLOTS: [std::sync::Mutex<()>; 3] = [
+    std::sync::Mutex::new(()),
+    std::sync::Mutex::new(()),
+    std::sync::Mutex::new(()),
+];
+static DISCOVERY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static DIAGNOSTIC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /** 生成用于排障关联的轻量 detail_id（不包含敏感业务载荷） */
 fn make_detail_id(tag: &str) -> String {
@@ -66,16 +75,60 @@ fn get_runtime_info() -> RuntimeInfo {
     }
 }
 
+/** 设备枚举和诊断允许并读。写操作不入队，独占从预检到最终回读的整个子进程周期。 */
+fn with_device_access<T>(
+    command: &str,
+    action: impl FnOnce() -> Result<T, IpcErrorPayload>,
+) -> Result<T, IpcErrorPayload> {
+    let busy = || agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。");
+    let _slot = match command {
+        "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" => {
+            READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok())
+        }
+        "DISCOVER_HOSTS" => DISCOVERY_LOCK.try_lock().ok(),
+        "DIAGNOSE" => DIAGNOSTIC_LOCK.try_lock().ok(),
+        _ => {
+            let _write = AGENT_LOCK.try_write().map_err(|_| busy())?;
+            return action();
+        }
+    }
+    .ok_or_else(busy)?;
+    /* 网络发现、工具路径检查和远端列表均不访问本机硬件。 */
+    let _read = if matches!(command, "DIAGNOSE" | "DEVICE_LIST" | "PORT_LIST") {
+        Some(AGENT_LOCK.try_read().map_err(|_| busy())?)
+    } else {
+        None
+    };
+    action()
+}
+
+/** 用嵌套调用验证锁的真实持有范围，禁止在测试中启动系统工具。 */
+#[test]
+fn prevent_writes_during_inventory_or_diagnostics() {
+    for read in ["DIAGNOSE", "DEVICE_LIST", "PORT_LIST"] {
+        let nested = with_device_access(read, || with_device_access("CLAIM", || Ok(())));
+        assert_eq!(nested.unwrap_err().code, "DRIVER_BUSY");
+        let nested = with_device_access("RELEASE", || with_device_access(read, || Ok(())));
+        assert_eq!(nested.unwrap_err().code, "DRIVER_BUSY");
+    }
+    assert!(with_device_access("DIAGNOSE", || with_device_access("PORT_LIST", || Ok(()))).is_ok());
+    assert!(
+        with_device_access("CLAIM", || with_device_access("DISCOVER_HOSTS", || Ok(()))).is_ok()
+    );
+}
+
 /** 将 I/O 放到阻塞线程池，不占用 WebView 线程，写操作不排队重放。 */
 async fn invoke_agent(
     command: String,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, IpcErrorPayload> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = AGENT_LOCK
-            .try_lock()
-            .map_err(|_| agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。"))?;
-        agent::call(command, payload)
+        let diagnose = command == "DIAGNOSE";
+        let mut result = with_device_access(&command, || agent::call(command.clone(), payload))?;
+        if diagnose {
+            agent::diagnostics::append_discovery(&mut result);
+        }
+        Ok(result)
     })
     .await
     .map_err(|_| agent::fail("INTERNAL", "本地 Agent 调度失败。"))?
@@ -132,6 +185,7 @@ pub fn run() {
     }
     let builder = tauri::Builder::default()
         .setup(|app| {
+            agent::discovery::start();
             if let Some(window) = app.get_webview_window("main") {
                 configure_native_vibrancy(&window);
             }

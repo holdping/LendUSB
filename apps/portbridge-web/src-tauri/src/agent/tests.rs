@@ -6,6 +6,53 @@ use super::*;
 use serde_json::json;
 use std::cell::RefCell;
 
+/** 省略诊断目标才表示仅检查本机；显式空值或非字符串应当作为输入错误拒绝。 */
+#[test]
+fn diagnosis_requires_a_text_address_if_provided() {
+    for host in [json!(null), json!([192, 168, 88, 21]), json!("")] {
+        assert!(
+            matches!(parse("DIAGNOSE", json!({"host":host})), Err(e) if e.code == "INVALID_ARGUMENT")
+        );
+    }
+    assert!(parse("DIAGNOSE", json!({})).is_ok());
+}
+
+/** 网络检查只读设备列表，某一角色未就绪时保留其他结果。 */
+#[test]
+fn diagnostics_do_not_change_devices() {
+    let sys = Fake::default();
+    let report = dispatch(&sys, "DIAGNOSE", json!({"host":"192.168.88.21"})).unwrap();
+    let checks = report.as_array().unwrap();
+    /* 测试后端没有安装共享服务，不能把运行测试的本机环境混入结果。 */
+    assert!(!checks.iter().any(|c| c["id"] == "service"));
+    assert!(checks
+        .iter()
+        .any(|c| c["id"] == "host" && c["state"] != "ok"));
+    assert!(checks
+        .iter()
+        .any(|c| c["id"] == "remote" && c["state"] == "ok"));
+    assert!(sys.calls.borrow().is_empty());
+    assert!(!report.to_string().contains("7-2"));
+}
+
+/** 本机地址不得被当成远端发起查找、诊断或接入。 */
+#[test]
+fn reject_self_as_remote_target() {
+    let sys = Fake {
+        own_ip: true,
+        ..Fake::default()
+    };
+    for command in ["REMOTE_LIST", "DIAGNOSE"] {
+        assert_eq!(
+            dispatch(&sys, command, json!({"host":"192.168.88.21"}))
+                .unwrap_err()
+                .code,
+            "INVALID_ARGUMENT"
+        );
+    }
+    assert!(sys.calls.borrow().is_empty());
+}
+
 const LOCAL: &str = r#"{"Devices":[{"BusId":"7-2","Description":"CH343","InstanceId":"USB\\VID_1A86&PID_55D3\\board1","PersistedGuid":null},{"BusId":"1-3","InstanceId":"USB\\VID_2717&PID_5010\\keyboard"},{"BusId":null,"PersistedGuid":"deadbeef-1234-1234-1234-123456789abc","InstanceId":"USB\\VID_1A86&PID_55D3\\board0"}]}"#;
 const PORT:&str="Imported USB devices\n====================\nPort 01: device in use at full speed\n       USB Serial (1a86:55d3)\n         -> usbip://192.168.88.21:3240/7-2\n         -> remote bus/dev: 007/002";
 
@@ -18,10 +65,19 @@ struct Fake {
     calls: RefCell<Vec<String>>,
     no_change: bool,
     linux: bool,
+    own_ip: bool,
 }
 
 /** 模拟 Windows 本机，不信任网页传入的状态。 */
 impl Backend for Fake {
+    /** 只在自连接测试中返回本机地址。 */
+    fn addresses(&self) -> Vec<Ipv4Addr> {
+        if self.own_ip {
+            vec![Ipv4Addr::new(192, 168, 88, 21)]
+        } else {
+            vec![]
+        }
+    }
     fn windows(&self) -> bool {
         !self.linux
     }

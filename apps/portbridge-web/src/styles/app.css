@@ -872,6 +872,12 @@ table.data-table {
 }
 
 .status-ok { background-color: var(--state-ok-bg); color: var(--state-ok); }
+.status-accent { background-color: var(--accent-surface); color: var(--accent-text); }
+.status-ready {
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
 .status-warn { background-color: var(--state-warn-bg); color: var(--state-warn); }
 .status-danger { background-color: var(--state-danger-bg); color: var(--state-danger); }
 .status-neutral { background-color: var(--state-neutral-bg); color: var(--state-neutral); }
@@ -978,6 +984,20 @@ table.data-table {
 .notice-warn { background-color: var(--state-warn-bg); color: var(--state-warn); }
 .notice-danger { background-color: var(--state-danger-bg); color: var(--state-danger); }
 .notice-info { background-color: var(--accent-surface); color: var(--text-primary); }
+.notice-success { background-color: var(--state-ok-bg); color: var(--state-ok); }
+.notice-loading {
+  background-color: var(--bg-inset);
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.notice-title {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
 
 .ep-row {
   display: flex;
@@ -1460,8 +1480,437 @@ table.data-table {
   padding: 28px;
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
-.live-browser h1 { font-size: 20px; }
+.live-browser h1 { font-size: 20px; margin: 0; }
+.live-browser p { margin: 0; color: var(--text-secondary); }
+
+/* ---------------------------------------------------------------------
+ * 正式桌面端（Live UX）增强样式：导航徽标、同步时间、错误恢复、
+ * 检索筛选条、一键复制 IP、最近主机、结构化确认框与分角色就绪卡
+ * --------------------------------------------------------------------- */
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--accent-surface);
+  color: var(--accent-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.nav-alert-dot {
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background-color: var(--state-warn);
+  flex-shrink: 0;
+}
+
+.sidebar-status-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.status-dot.is-ok { background-color: var(--state-ok); }
+.status-dot.is-warn { background-color: var(--state-warn); }
+.status-dot.is-danger { background-color: var(--state-danger); }
+
+.topbar-left {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.topbar-sync {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.error-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.error-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.error-code-line {
+  opacity: 0.85;
+  margin-top: 2px;
+}
+
+.error-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.notice-dismissible {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.notice-success-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.notice-close-btn {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.78;
+  transition: opacity 150ms var(--ease), background-color 150ms var(--ease);
+}
+
+.notice-close-btn:hover {
+  opacity: 1;
+  background-color: var(--bg-hover);
+}
+
+@keyframes portbridge-spin {
+  to { transform: rotate(360deg); }
+}
+
+.loading-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  animation: portbridge-spin 700ms linear infinite;
+  flex-shrink: 0;
+}
+
+.quickstart-meta-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.quickstart-sync-time {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.field-hint {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.field-hint-danger {
+  color: var(--state-danger);
+}
+
+.recent-hosts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.recent-hosts-label {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.recent-hosts-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.recent-host-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+  border: 1px solid var(--border-hairline);
+  overflow: hidden;
+}
+
+.recent-host-pick {
+  border: 0;
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--text-primary);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.recent-host-pick:hover:not(:disabled) {
+  background-color: var(--accent-surface);
+  color: var(--accent-text);
+}
+
+.recent-host-remove {
+  border: 0;
+  border-left: 1px solid var(--border-hairline);
+  background: transparent;
+  padding: 4px 6px;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.recent-host-remove svg {
+  width: 12px;
+  height: 12px;
+}
+
+.recent-host-remove:hover:not(:disabled) {
+  background-color: var(--state-danger-bg);
+  color: var(--state-danger);
+}
+
+.live-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.live-filter-search {
+  max-width: none;
+  min-width: 180px;
+}
+
+.connect-guide {
+  gap: 8px;
+}
+
+.connect-steps {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.summary-head-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.summary-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.risk-checklist,
+.confirm-risk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.live-address-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.live-address-tip {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.live-ip-list,
+.status-ip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.live-ip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-inset);
+}
+
+.btn-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  padding: 3px 8px;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.btn-copy:hover {
+  background-color: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+.btn-copy.is-copied {
+  background-color: var(--state-ok-bg);
+  color: var(--state-ok);
+  border-color: transparent;
+}
+
+.confirm-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+}
+
+.confirm-meta-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.confirm-meta-item strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.confirm-warning {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.port-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.port-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.status-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.readiness-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.readiness-card {
+  gap: 8px;
+}
+
+.readiness-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.readiness-head h2 {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 600;
+}
+
+.policy-row-top {
+  align-items: flex-start;
+}
+
+/* 0.2.0 扩展组件零嵌套插槽承载区与别名原名样式 */
+.v2-sync-slot {
+  padding: 0 var(--page-gutter);
+  border-bottom: 1px solid var(--border-hairline);
+  background-color: var(--bg-toolbar);
+}
+
+.v2-slot-section {
+  padding: var(--card-inset);
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v2-slot-section:last-child {
+  border-bottom: 0;
+}
+
+.device-alias-orig {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
 
 @media (max-width: 1080px) {
   /* 小窗口为设备名和接口编号留出空间，标题和内容仍共用相同的边距。 */
@@ -1487,7 +1936,8 @@ table.data-table {
 
 /* 桌面窗口最窄为 900px。更窄时恢复自然文档流，避免单栏中嵌套滚动。 */
 @media (max-width: 899px) {
-  .quickstart-layout {
+  .quickstart-layout,
+  .readiness-grid {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
   }
@@ -1524,8 +1974,15 @@ table.data-table {
 
   .brand,
   .sidebar-footer,
-  .nav-count {
+  .nav-count,
+  .nav-badge,
+  .nav-alert-dot,
+  .topbar-sync {
     display: none;
+  }
+
+  .confirm-meta-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .nav-list {

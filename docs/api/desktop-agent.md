@@ -4,7 +4,7 @@ tags: [USB, desktop, IPC]
 project: USB-IP
 category: api
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 source_repo: USB-IP
 ---
 
@@ -16,7 +16,7 @@ source_repo: USB-IP
 
 - 默认读取操作系统状态。浏览器和缺失工具显示具体限制，不产生示例设备。
 - 桌面写操作必须先由用户确认，Agent 按实际身份、状态和设备准入规则再检查。禁止强制抢占，禁止 Windows 端口 0 及整批断开。
-- 原生工具返回后再次枚举。状态不符时报告失败，不自动重发写操作。远程发现仅连接用户给出的私网 IPv4 的 TCP 3240。
+- 原生工具返回后再次枚举。状态不符时报告失败，不自动重发写操作。设备列表仅向用户选定的私网 IPv4 的 TCP 3240 查询。0.2.0 新增的[电脑发现与诊断](desktop-0.2.md)独立于 USB/IP 设备查询。
 - 在 `apps/portbridge-web` 执行 `npm test`、`npm run build`、`cargo test --manifest-path src-tauri/Cargo.toml` 及 `npm run tauri:build -- --no-bundle`，都应返回 0。对发布程序执行只读本机枚举和远端发现，与实际系统状态核对。
 
 ## 调用与信任边界
@@ -47,7 +47,7 @@ sequenceDiagram
     G-->>UI: 更新列表或提示先刷新
 ```
 
-桌面程序通过 `--usbbridge-agent` 启动自身的独立子进程。每次调用一对匿名管道，`stdio://usbbridge-agent` 只是逻辑端点。进程不监听管理端口。网关只接受 `main` 窗口的控制请求，同一桌面进程内有一项操作时拒绝第二项。工具路径由原生端确定，不接收 shell 命令。系统用户权限决定可执行的操作。
+桌面程序通过 `--usbbridge-agent` 启动自身的独立子进程。每次调用一对匿名管道，`stdio://usbbridge-agent` 是逻辑端点。子进程不监听管理端口。网关只接受 `main` 窗口的控制请求，同一桌面进程同时只接受一个写操作，第二个写操作直接拒绝。0.2.0 的只读枚举最多并发三项，发现和诊断各限一项。工具路径由原生端确定，不接收 shell 命令。系统用户权限决定可执行的操作。
 
 确认框属于桌面交互。能直接运行程序的本地用户也能调用子进程，权限与直接调用原生工具相同。进程间无全局锁。工具调用前重读可以发现多数设备变化，但无法原子锁定系统总线，执行期间请避免拔插或在别的工具中操作。
 
@@ -63,8 +63,10 @@ sequenceDiagram
 | command | payload | 成功返回与约束 |
 | --- | --- | --- |
 | `STATUS` | `{}` | `Status` |
+| `DISCOVER_HOSTS` | `{}` | `LanHost[]`，同网段候选，不代表设备已共享 |
+| `DIAGNOSE` | `{}` 或 `{host}` | `DiagnosticCheck[]`，可选目标须为另一台电脑的私网 IPv4 |
 | `DEVICE_LIST` | `{}` | `Device[]`，包含 Windows 离线登记 |
-| `REMOTE_LIST` | `{host}` | `Device[]`，最多 256 台，空列表有效 |
+| `REMOTE_LIST` | `{host}` | `Device[]`，最多 256 台，空列表有效，0.2.0 起拒绝本机地址 |
 | `PORT_LIST` | `{}` | `Port[]`，读取 `usbip port` |
 | `EXPORT_DEVICE` | `{id}` | `Device[]`，新状态为 `shared` 或 `attached` |
 | `UNEXPORT_DEVICE` | `{id}` | `Device[]`，仅停止空闲共享或撤销单条离线登记 |
