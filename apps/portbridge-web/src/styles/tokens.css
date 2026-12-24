@@ -1,0 +1,122 @@
+/* =====================================================================
+ * PortBridge macOS 原生半透明极简风 Design Tokens
+ * 全部正文、按钮与状态文字对比度均满足 WCAG AA (>= 4.5:1)
+ * 字号严格锁定 16 / 14 / 13px 三档（品牌字标 17px 豁免）
+ * ===================================================================== */
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+  --text-brand: 17px;
+  --text-heading: 16px;
+  --text-body: 14px;
+  --text-sm: 13px;
+
+  --radius-sm: 5px;
+  --radius-md: 7px;
+  --radius-lg: 10px;
+  --radius-sheet: 12px;
+
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --wallpaper:
+    radial-gradient(circle at 12% 16%, rgba(125, 179, 255, 0.34), transparent 44%),
+    radial-gradient(circle at 86% 24%, rgba(162, 224, 212, 0.30), transparent 44%),
+    radial-gradient(circle at 52% 88%, rgba(196, 199, 255, 0.28), transparent 48%),
+    linear-gradient(145deg, #DDE6F2 0%, #ECEFF4 50%, #DDE7EC 100%);
+
+  --bg-sidebar: rgba(245, 246, 249, 0.62);
+  --bg-toolbar: rgba(255, 255, 255, 0.72);
+  --bg-canvas: #F5F5F7;
+  --bg-surface: rgba(255, 255, 255, 0.94);
+  --bg-surface-solid: #FFFFFF;
+  --bg-inset: rgba(120, 120, 128, 0.09);
+  --bg-hover: rgba(120, 120, 128, 0.06);
+  --seg-thumb: #FFFFFF;
+  --seg-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+
+  --border-hairline: rgba(60, 60, 67, 0.12);
+  --border-strong: rgba(60, 60, 67, 0.22);
+  --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 0.5px rgba(60, 60, 67, 0.12);
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+
+  --text-primary: #1D1D1F;
+  --text-secondary: #4E4E56;
+  --text-muted: #63636B;
+
+  /* 浅色与深色主按钮统一选用 >= 5.8:1 对比度的深蓝与绯红底色 */
+  --accent: #0062CC;
+  --accent-hover: #0051A8;
+  --accent-contrast: #FFFFFF;
+  --accent-surface: rgba(0, 98, 204, 0.11);
+
+  --state-ok: #1B7F37;
+  --state-ok-bg: rgba(36, 138, 61, 0.12);
+  --state-warn: #9A5506;
+  --state-warn-bg: rgba(255, 149, 0, 0.15);
+  --state-danger: #B42318;
+  --state-danger-bg: rgba(255, 59, 48, 0.12);
+  --danger-btn-bg: #C5192D;
+  --danger-btn-hover: #A61526;
+  --state-neutral: #4E4E56;
+  --state-neutral-bg: rgba(120, 120, 128, 0.13);
+
+  --shadow-modal: 0 24px 64px rgba(15, 23, 42, 0.22), 0 0 0 0.5px rgba(60, 60, 67, 0.16);
+  --backdrop: rgba(15, 23, 42, 0.30);
+}
+
+html[data-theme="dark"] {
+  --wallpaper:
+    radial-gradient(circle at 16% 18%, rgba(44, 108, 194, 0.36), transparent 46%),
+    radial-gradient(circle at 84% 26%, rgba(35, 118, 116, 0.28), transparent 44%),
+    radial-gradient(circle at 52% 88%, rgba(76, 68, 148, 0.26), transparent 48%),
+    linear-gradient(145deg, #10151E 0%, #161922 52%, #0F141A 100%);
+
+  --bg-sidebar: rgba(30, 32, 38, 0.60);
+  --bg-toolbar: rgba(36, 38, 45, 0.72);
+  --bg-canvas: #18191D;
+  --bg-surface: rgba(40, 42, 49, 0.90);
+  --bg-surface-solid: #282A31;
+  --bg-inset: rgba(255, 255, 255, 0.09);
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --seg-thumb: rgba(255, 255, 255, 0.18);
+  --seg-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
+
+  --border-hairline: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+  --inner-highlight: inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
+
+  --text-primary: #F5F5F7;
+  --text-secondary: #C0C0C8;
+  --text-muted: #9A9AA3;
+
+  --accent: #0A84FF;
+  --accent-hover: #3399FF;
+  --accent-contrast: #FFFFFF;
+  --accent-surface: rgba(10, 132, 255, 0.22);
+
+  --state-ok: #32D74B;
+  --state-ok-bg: rgba(50, 215, 75, 0.16);
+  --state-warn: #FFD60A;
+  --state-warn-bg: rgba(255, 214, 10, 0.16);
+  --state-danger: #FF6961;
+  --state-danger-bg: rgba(255, 69, 58, 0.18);
+  --danger-btn-bg: #C81E1E;
+  --danger-btn-hover: #B91C1C;
+  --state-neutral: #D4D4DC;
+  --state-neutral-bg: rgba(255, 255, 255, 0.12);
+
+  --shadow-modal: 0 28px 72px rgba(0, 0, 0, 0.58), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+  --backdrop: rgba(0, 0, 0, 0.48);
+}
+
+/* 暗色主按钮采用 #0062CC 底色配白字，确保对比度 >= 6.0:1 */
+html[data-theme="dark"] .btn-primary {
+  background-color: #0062CC;
+  color: #FFFFFF;
+}
+
+html[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+  background-color: #0072EB;
+}

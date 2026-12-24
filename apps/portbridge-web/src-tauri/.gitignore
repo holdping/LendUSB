@@ -1,0 +1,4 @@
+# Tauri Rust 构建产物与自动生成 Schema
+/target
+/gen/schemas
+Cargo.lock

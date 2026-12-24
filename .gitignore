@@ -1,0 +1,18 @@
+# 前端依赖和本地构建输出
+# 保留源码、图标和协议兼容性样本。
+node_modules/
+/apps/portbridge-web/dist/
+target/
+/build/
+/.ci_generated*/
+/.tmp_*
+/sdk/embedded/tests/*.exe
+
+# Python 缓存、虚拟环境与本机配置
+# 环境变量样例可随项目一同提交。
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+!.env.example

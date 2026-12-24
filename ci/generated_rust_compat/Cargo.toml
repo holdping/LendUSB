@@ -1,0 +1,13 @@
+[package]
+name = "usb-bridge-generated-rust-compat"
+version = "0.1.0"
+edition = "2021"
+publish = false
+build = "build.rs"
+
+[dependencies]
+prost = "0.13"
+usb-bridge-control-codec = { path = "../../sdk/rust/control_plane_codec" }
+
+[build-dependencies]
+prost-build = "0.13"

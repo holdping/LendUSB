@@ -1,0 +1,1310 @@
+<!DOCTYPE html>
+<!-- PortBridge macOS 原生半透明极简风视觉升级稿（可交互完整桌面窗口原型） -->
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PortBridge macOS 原生半透明极简风原型</title>
+  <style>
+    /* =====================================================================
+     * Apple HIG / macOS Sequoia 半透明材质 Design Tokens
+     * 侧栏采用真实 backdrop-filter 磨砂透底，模拟 Tauri window-vibrancy
+     * ===================================================================== */
+    :root {
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", sans-serif;
+      --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
+
+      --text-title: 16px;
+      --text-body: 14px;
+      --text-sm: 13px;
+
+      --r-window: 14px;
+      --r-card: 10px;
+      --r-ctrl: 7px;
+      --r-pill: 999px;
+
+      --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+
+      /* 亮色桌面雾化底与窗口材质 */
+      --wallpaper:
+        radial-gradient(circle at 16% 18%, rgba(125, 179, 255, 0.42), transparent 44%),
+        radial-gradient(circle at 82% 24%, rgba(162, 224, 212, 0.36), transparent 42%),
+        radial-gradient(circle at 60% 85%, rgba(196, 199, 255, 0.34), transparent 48%),
+        linear-gradient(145deg, #DDE6F2 0%, #E9EEF5 48%, #DCE6EC 100%);
+
+      --win-shadow: 0 28px 80px rgba(15, 23, 42, 0.18), 0 0 0 0.5px rgba(15, 23, 42, 0.12);
+      --sidebar-bg: rgba(245, 246, 249, 0.62);
+      --toolbar-bg: rgba(255, 255, 255, 0.72);
+      --canvas-bg: #F6F6F8;
+      --surface-bg: rgba(255, 255, 255, 0.92);
+      --surface-solid: #FFFFFF;
+      --surface-inset: rgba(120, 120, 128, 0.08);
+      --surface-hover: rgba(120, 120, 128, 0.06);
+      --hairline: rgba(60, 60, 67, 0.12);
+      --hairline-strong: rgba(60, 60, 67, 0.22);
+      --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+      --card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 0 0 0.5px rgba(60, 60, 67, 0.12);
+      --seg-thumb-bg: #FFFFFF;
+      --seg-thumb-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+
+      --text-1: #1D1D1F;
+      --text-2: #52525B;
+      --text-3: #686870;
+
+      --accent: #0062CC;
+      --accent-hover: #0051A8;
+      --accent-soft: rgba(0, 98, 204, 0.11);
+      --accent-text: #FFFFFF;
+
+      --ok: #1B7F37;
+      --ok-soft: rgba(36, 138, 61, 0.12);
+      --warn: #A14A00;
+      --warn-soft: rgba(255, 149, 0, 0.14);
+      --danger: #B42318;
+      --danger-soft: rgba(255, 59, 48, 0.12);
+      --danger-btn: #C5192D;
+      --neutral-soft: rgba(120, 120, 128, 0.12);
+    }
+
+    html[data-theme="dark"] {
+      --wallpaper:
+        radial-gradient(circle at 18% 20%, rgba(44, 108, 194, 0.38), transparent 44%),
+        radial-gradient(circle at 80% 28%, rgba(35, 118, 116, 0.30), transparent 42%),
+        radial-gradient(circle at 52% 84%, rgba(76, 68, 148, 0.28), transparent 48%),
+        linear-gradient(145deg, #10151E 0%, #161922 50%, #0F141A 100%);
+
+      --win-shadow: 0 32px 90px rgba(0, 0, 0, 0.62), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
+      --sidebar-bg: rgba(32, 34, 40, 0.60);
+      --toolbar-bg: rgba(38, 40, 46, 0.72);
+      --canvas-bg: #1B1C20;
+      --surface-bg: rgba(44, 46, 52, 0.88);
+      --surface-solid: #2C2E34;
+      --surface-inset: rgba(255, 255, 255, 0.08);
+      --surface-hover: rgba(255, 255, 255, 0.05);
+      --hairline: rgba(255, 255, 255, 0.10);
+      --hairline-strong: rgba(255, 255, 255, 0.18);
+      --inner-highlight: inset 0 0.5px 0 rgba(255, 255, 255, 0.10);
+      --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.32), 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+      --seg-thumb-bg: rgba(255, 255, 255, 0.16);
+      --seg-thumb-shadow: 0 1px 2px rgba(0, 0, 0, 0.36);
+
+      --text-1: #F5F5F7;
+      --text-2: #B4B4BC;
+      --text-3: #92929A;
+
+      --accent: #0062CC;
+      --accent-hover: #0072EB;
+      --accent-soft: rgba(10, 132, 255, 0.22);
+      --accent-text: #FFFFFF;
+
+      --ok: #32D74B;
+      --ok-soft: rgba(50, 215, 75, 0.16);
+      --warn: #FFD60A;
+      --warn-soft: rgba(255, 214, 10, 0.16);
+      --danger: #FF6961;
+      --danger-soft: rgba(255, 69, 58, 0.18);
+      --danger-btn: #C81E1E;
+      --neutral-soft: rgba(255, 255, 255, 0.10);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      font-family: var(--font-sans);
+      font-size: var(--text-body);
+      line-height: 1.48;
+      color: var(--text-1);
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+      background: var(--wallpaper);
+      background-attachment: fixed;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      white-space: nowrap;
+    }
+
+    /* 外层桌面留白（让半透明窗口材质真实呈现） */
+    .stage {
+      min-height: 100vh;
+      padding: 28px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .mac-window {
+      width: 100%;
+      max-width: 1220px;
+      min-height: 700px;
+      border-radius: var(--r-window);
+      box-shadow: var(--win-shadow);
+      display: grid;
+      grid-template-columns: 224px minmax(0, 1fr);
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* -------------------------------------------------------------------
+     * macOS 半透明磨砂侧栏（Vibrancy Sidebar）
+     * ------------------------------------------------------------------- */
+    .sidebar {
+      background-color: var(--sidebar-bg);
+      -webkit-backdrop-filter: blur(32px) saturate(165%);
+      backdrop-filter: blur(32px) saturate(165%);
+      border-right: 1px solid var(--hairline);
+      box-shadow: var(--inner-highlight);
+      padding: 14px 12px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .traffic-lights {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 2px 6px 6px 6px;
+    }
+
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.14);
+    }
+
+    .dot-close { background-color: #FF5F57; }
+    .dot-min { background-color: #FEBC2E; }
+    .dot-max { background-color: #28C840; }
+
+    .sidebar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px 10px 8px;
+    }
+
+    .app-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(180deg, #2E95FF 0%, #0066E6 100%);
+      color: #FFFFFF;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 2px 6px rgba(0, 102, 230, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .brand-sub {
+      font-size: var(--text-sm);
+      color: var(--text-3);
+      line-height: 1.2;
+      margin-top: 2px;
+    }
+
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1;
+    }
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      padding: 7px 10px;
+      border: 0;
+      border-radius: var(--r-ctrl);
+      background-color: transparent;
+      color: var(--text-2);
+      font-weight: 500;
+      text-align: left;
+      transition: background-color 140ms var(--ease-spring), color 140ms var(--ease-spring);
+    }
+
+    .nav-btn:hover {
+      background-color: var(--surface-hover);
+      color: var(--text-1);
+    }
+
+    .nav-btn[aria-current="page"] {
+      background-color: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .nav-count {
+      margin-left: auto;
+      font-size: var(--text-sm);
+      color: var(--text-3);
+    }
+
+    .nav-btn[aria-current="page"] .nav-count {
+      color: var(--accent);
+    }
+
+    .sidebar-node {
+      margin-top: auto;
+      padding: 10px;
+      border-radius: var(--r-card);
+      background-color: var(--surface-inset);
+      font-size: var(--text-sm);
+    }
+
+    .sidebar-node-title {
+      font-weight: 600;
+      color: var(--text-1);
+    }
+
+    .sidebar-node-sub {
+      color: var(--text-3);
+      margin-top: 2px;
+    }
+
+    /* -------------------------------------------------------------------
+     * 主内容区 + 半透明一体化工具栏
+     * ------------------------------------------------------------------- */
+    .content-pane {
+      background-color: var(--canvas-bg);
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 54px;
+      padding: 0 20px;
+      background-color: var(--toolbar-bg);
+      -webkit-backdrop-filter: blur(24px) saturate(150%);
+      backdrop-filter: blur(24px) saturate(150%);
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .toolbar-title {
+      margin: 0;
+      font-size: var(--text-title);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    /* Apple 风格 Segmented Control */
+    .mac-seg {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--surface-inset);
+      border-radius: var(--r-ctrl);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .mac-seg button {
+      border: 0;
+      background-color: transparent;
+      color: var(--text-2);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 5px;
+      white-space: nowrap;
+      transition: background-color 150ms var(--ease-spring), color 150ms var(--ease-spring), box-shadow 150ms var(--ease-spring);
+    }
+
+    .mac-seg button[aria-pressed="true"] {
+      background-color: var(--seg-thumb-bg);
+      color: var(--text-1);
+      font-weight: 600;
+      box-shadow: var(--seg-thumb-shadow);
+    }
+
+    .mac-seg button:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: var(--r-ctrl);
+      border: 0;
+      font-size: var(--text-body);
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background-color 150ms var(--ease-spring), opacity 150ms var(--ease-spring);
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      color: var(--accent-text);
+      box-shadow: 0 1px 2px rgba(0, 81, 168, 0.26);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--surface-solid);
+      color: var(--text-1);
+      box-shadow: var(--card-shadow);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--surface-inset);
+    }
+
+    .btn-danger {
+      background-color: var(--danger-btn);
+      color: #FFFFFF;
+      box-shadow: 0 1px 2px rgba(197, 25, 45, 0.28);
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* 主体：macOS Inset Grouped 列表与右侧检查器 */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) 338px;
+      gap: 16px;
+      padding: 18px 20px 20px 20px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .column-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .search-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .mac-search {
+      flex: 1;
+      min-width: 180px;
+      padding: 7px 12px;
+      border-radius: var(--r-ctrl);
+      border: 0;
+      background-color: var(--surface-inset);
+      color: var(--text-1);
+      font-size: var(--text-sm);
+    }
+
+    .mac-search::placeholder {
+      color: var(--text-3);
+    }
+
+    .inset-card {
+      background-color: var(--surface-bg);
+      border-radius: var(--r-card);
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+    }
+
+    .device-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-bottom: 0.5px solid var(--hairline);
+      cursor: pointer;
+      transition: background-color 120ms var(--ease-spring);
+    }
+
+    .device-row:last-child {
+      border-bottom: 0;
+    }
+
+    .device-row:hover {
+      background-color: var(--surface-hover);
+    }
+
+    .device-row.is-selected {
+      background-color: var(--accent-soft);
+    }
+
+    .row-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background-color: var(--surface-inset);
+      color: var(--text-2);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .device-row.is-selected .row-icon {
+      background-color: var(--surface-solid);
+      color: var(--accent);
+      box-shadow: var(--card-shadow);
+    }
+
+    .row-main {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .row-name {
+      font-weight: 500;
+      color: var(--text-1);
+      line-height: 1.3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-meta {
+      font-size: var(--text-sm);
+      color: var(--text-3);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+
+    .status-chip {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 5px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .tone-ok { background-color: var(--ok-soft); color: var(--ok); }
+    .tone-warn { background-color: var(--warn-soft); color: var(--warn); }
+    .tone-danger { background-color: var(--danger-soft); color: var(--danger); }
+
+    /* 右侧检查器 */
+    .inspector-card {
+      background-color: var(--surface-bg);
+      border-radius: var(--r-card);
+      box-shadow: var(--card-shadow);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .insp-title {
+      margin: 0;
+      font-size: var(--text-title);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .insp-sub {
+      margin: 3px 0 0 0;
+      font-size: var(--text-sm);
+      color: var(--text-3);
+    }
+
+    .group-rows {
+      border-top: 0.5px solid var(--hairline);
+    }
+
+    .kv-line {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 0;
+      border-bottom: 0.5px solid var(--hairline);
+      font-size: var(--text-sm);
+    }
+
+    .kv-line:last-child {
+      border-bottom: 0;
+    }
+
+    .kv-k {
+      color: var(--text-2);
+    }
+
+    .kv-v {
+      color: var(--text-1);
+      font-weight: 500;
+      text-align: right;
+    }
+
+    .callout {
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: var(--text-sm);
+      line-height: 1.48;
+    }
+
+    .callout-info { background-color: var(--accent-soft); color: var(--text-1); }
+    .callout-warn { background-color: var(--warn-soft); color: var(--warn); }
+    .callout-danger { background-color: var(--danger-soft); color: var(--danger); }
+
+    /* macOS 原生 Sheet（接口级审计抽屉） */
+    .sheet-mask {
+      position: absolute;
+      inset: 0;
+      background-color: rgba(0, 0, 0, 0.24);
+      -webkit-backdrop-filter: blur(4px);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 36px 20px;
+      z-index: 40;
+    }
+
+    .sheet-mask.is-open {
+      display: flex;
+    }
+
+    .mac-sheet {
+      width: 100%;
+      max-width: 560px;
+      background-color: var(--surface-solid);
+      border-radius: 12px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28), 0 0 0 0.5px var(--hairline-strong);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .sheet-head {
+      padding: 16px 20px 12px 20px;
+      border-bottom: 0.5px solid var(--hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .sheet-body {
+      padding: 14px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 440px;
+      overflow-y: auto;
+    }
+
+    .sheet-row {
+      padding: 10px 12px;
+      border-radius: 8px;
+      background-color: var(--surface-inset);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sheet-foot {
+      padding: 12px 20px;
+      border-top: 0.5px solid var(--hairline);
+      background-color: var(--canvas-bg);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sheet-foot-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: var(--text-sm);
+    }
+
+    .secondary-page {
+      padding: 18px 20px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .view-hidden {
+      display: none !important;
+    }
+
+    @media (max-width: 960px) {
+      .mac-window {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .sidebar {
+        border-right: 0;
+        border-bottom: 1px solid var(--hairline);
+      }
+
+      .nav-group {
+        flex-direction: row;
+        flex-wrap: wrap;
+      }
+
+      .nav-btn {
+        width: auto;
+      }
+
+      .workspace {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (max-width: 600px) {
+      .stage {
+        padding: 10px;
+      }
+
+      .row-right {
+        align-items: flex-start;
+      }
+
+      .device-row {
+        flex-wrap: wrap;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="mac-window">
+      <!-- 半透明磨砂侧栏 -->
+      <aside class="sidebar" aria-label="主导航">
+        <div class="traffic-lights" aria-hidden="true">
+          <span class="dot dot-close"></span>
+          <span class="dot dot-min"></span>
+          <span class="dot dot-max"></span>
+        </div>
+
+        <div class="sidebar-brand">
+          <div class="app-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="6" cy="18" r="2.5"></circle>
+              <circle cx="18" cy="6" r="2.5"></circle>
+              <path d="M8.5 18H12a4 4 0 0 0 4-4V8.5M6 15.5V9a3 3 0 0 1 3-3h6.5"></path>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-name">PortBridge</div>
+            <div class="brand-sub">USB Bridge</div>
+          </div>
+        </div>
+
+        <nav class="nav-group" id="macNav">
+          <button type="button" class="nav-btn" data-view="devices" aria-current="page">
+            <span>设备</span>
+            <span class="nav-count">6</span>
+          </button>
+          <button type="button" class="nav-btn" data-view="nodes">
+            <span>节点</span>
+            <span class="nav-count">4</span>
+          </button>
+          <button type="button" class="nav-btn" data-view="diagnostics">
+            <span>诊断</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-node">
+          <div class="sidebar-node-title" id="sideHost">macbook-pro-m3</div>
+          <div class="sidebar-node-sub" id="sideCap">SDK 模式就绪 · 透明待验证</div>
+        </div>
+      </aside>
+
+      <!-- 右侧内容区 -->
+      <div class="content-pane">
+        <header class="toolbar">
+          <h1 class="toolbar-title" id="macTitle">USB 设备</h1>
+          <div class="toolbar-actions">
+            <div class="mac-seg" role="group" aria-label="平台视角" id="osSeg">
+              <button type="button" data-os="macos" aria-pressed="true">macOS</button>
+              <button type="button" data-os="linux" aria-pressed="false">Linux</button>
+              <button type="button" data-os="windows" aria-pressed="false">Windows</button>
+            </div>
+            <div class="mac-seg" role="group" aria-label="外观主题" id="themeSeg">
+              <button type="button" data-theme-pick="light" aria-pressed="true">浅色</button>
+              <button type="button" data-theme-pick="dark" aria-pressed="false">深色</button>
+            </div>
+          </div>
+        </header>
+
+        <!-- 视图：设备 -->
+        <section class="workspace" id="page-devices">
+          <div class="column-stack">
+            <div class="search-row">
+              <input type="search" class="mac-search" id="searchInput" placeholder="搜索设备、VID:PID 或节点" aria-label="搜索设备" />
+              <div class="mac-seg" role="group" aria-label="筛选" id="scopeSeg">
+                <button type="button" data-scope="all" aria-pressed="true">全部</button>
+                <button type="button" data-scope="ready" aria-pressed="false">可共享</button>
+                <button type="button" data-scope="blocked" aria-pressed="false">受限</button>
+              </div>
+            </div>
+
+            <div class="inset-card" id="deviceList"></div>
+          </div>
+
+          <aside class="inspector-card" id="inspector"></aside>
+        </section>
+
+        <!-- 视图：节点 -->
+        <section class="secondary-page view-hidden" id="page-nodes">
+          <div class="inset-card" style="padding: 18px;">
+            <svg viewBox="0 0 680 190" style="width:100%; height:190px; display:block;" role="img" aria-label="节点拓扑图">
+              <line x1="184" y1="95" x2="266" y2="95" stroke="var(--accent)" stroke-width="2"></line>
+              <line x1="414" y1="95" x2="496" y2="48" stroke="var(--ok)" stroke-width="2"></line>
+              <line x1="414" y1="95" x2="496" y2="142" stroke="var(--hairline-strong)" stroke-width="2" stroke-dasharray="5 4"></line>
+              <rect x="194" y="84" width="62" height="22" rx="6" fill="var(--surface-solid)"></rect>
+              <text x="225" y="99" text-anchor="middle" font-size="13" fill="var(--text-2)" font-family="var(--font-mono)">TLS 1.3</text>
+              <rect x="434" y="61" width="42" height="22" rx="6" fill="var(--surface-solid)"></rect>
+              <text x="455" y="76" text-anchor="middle" font-size="13" fill="var(--ok)" font-family="var(--font-mono)">UDE</text>
+              <rect x="434" y="108" width="42" height="22" rx="6" fill="var(--surface-solid)"></rect>
+              <text x="455" y="123" text-anchor="middle" font-size="13" fill="var(--text-2)" font-family="var(--font-mono)">SDK</text>
+
+              <rect x="20" y="60" width="164" height="70" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5"></rect>
+              <text x="34" y="89" font-size="14" font-weight="600" fill="var(--text-1)">linux-bench-01</text>
+              <text x="34" y="112" font-size="13" fill="var(--text-2)">Host + Client · vhci</text>
+
+              <rect x="266" y="60" width="148" height="70" rx="10" fill="var(--surface-inset)" stroke="var(--hairline-strong)" stroke-width="1"></rect>
+              <text x="280" y="89" font-size="14" font-weight="600" fill="var(--text-1)">lan-relay-01</text>
+              <text x="280" y="112" font-size="13" fill="var(--text-2)">Relay · 1.2 ms</text>
+
+              <rect x="496" y="14" width="164" height="68" rx="10" fill="var(--surface-inset)" stroke="var(--hairline-strong)" stroke-width="1"></rect>
+              <text x="510" y="42" font-size="14" font-weight="600" fill="var(--text-1)">win-workstation</text>
+              <text x="510" y="64" font-size="13" fill="var(--text-2)">Windows · UDE</text>
+
+              <rect x="496" y="108" width="164" height="68" rx="10" fill="var(--surface-inset)" stroke="var(--hairline-strong)" stroke-width="1"></rect>
+              <text x="510" y="136" font-size="14" font-weight="600" fill="var(--text-1)">macbook-pro-m3</text>
+              <text x="510" y="158" font-size="13" fill="var(--text-2)">macOS · 仅 SDK</text>
+            </svg>
+          </div>
+          <div class="inset-card" style="padding: 14px 16px;">
+            <div class="kv-line"><span class="kv-k">Linux x64 / arm64</span><span class="kv-v mono">usbip_host / vhci_hcd</span></div>
+            <div class="kv-line"><span class="kv-k">Windows 10 / 11 x64</span><span class="kv-v mono">usbip-win2 (UDE) / WinUSB</span></div>
+            <div class="kv-line"><span class="kv-k">macOS Apple Silicon</span><span class="kv-v mono">SDK 已支持 · DriverKit 待验证</span></div>
+          </div>
+        </section>
+
+        <!-- 视图：诊断 -->
+        <section class="secondary-page view-hidden" id="page-diagnostics">
+          <div class="inset-card" style="padding: 18px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+              <strong>STM32 ST-LINK/V2 会话 RTT 延迟</strong>
+              <button type="button" class="btn btn-secondary" id="holdToggleBtn">模拟断线待确认</button>
+            </div>
+            <svg id="macChart" viewBox="0 0 640 180" style="width:100%; height:180px; display:block;" role="img" aria-label="RTT 延迟趋势"></svg>
+          </div>
+        </section>
+      </div>
+
+      <!-- macOS Sheet 形态的接口级审计抽屉 -->
+      <div class="sheet-mask" id="sheetMask" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="mac-sheet">
+          <div class="sheet-head">
+            <div>
+              <h2 class="insp-title" id="sheetTitle">接口级安全审计</h2>
+              <p class="insp-sub" id="sheetSubtitle">Composite Dev (CDC+MSC)</p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="sheetCloseBtn" style="padding:4px 10px;">关闭</button>
+          </div>
+          <div class="sheet-body" id="sheetBody"></div>
+          <div class="sheet-foot" id="sheetFoot"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * macOS 原生半透明极简风原型交互逻辑
+     */
+    (function () {
+      "use strict";
+
+      const OS_INFO = {
+        macos: { host: "macbook-pro-m3", cap: "SDK 模式就绪 · 透明待验证", transparent: false },
+        linux: { host: "linux-bench-01", cap: "Host + Client · vhci 就绪", transparent: true },
+        windows: { host: "win-lab-host", cap: "Host + Client · UDE 就绪", transparent: true }
+      };
+
+      const state = {
+        view: "devices",
+        os: "macos",
+        theme: "light",
+        scope: "all",
+        query: "",
+        selectedId: "composite",
+        hold: false,
+        highRiskAck: false,
+        devices: [
+          {
+            id: "ft232",
+            name: "FTDI FT232R USB UART",
+            sub: "串口 UART · linux-bench-01",
+            vidpid: "0403:6001",
+            busid: "1-1.3",
+            status: "ready",
+            statusText: "可挂载",
+            tone: "tone-ok",
+            driver: "ftdi_sio",
+            owner: "空闲",
+            mode: "transparent",
+            note: "适合低速串口调试与固件日志采集，断线不自动重放 OUT。"
+          },
+          {
+            id: "stlink",
+            name: "STM32 ST-LINK/V2",
+            sub: "自定义 Bulk · win-workstation",
+            vidpid: "0483:3748",
+            busid: "2-1.2",
+            status: "claimed",
+            statusText: "他人独占",
+            tone: "tone-warn",
+            driver: "WinUSB",
+            owner: "win-workstation",
+            mode: "transparent",
+            note: "当前由 win-workstation 独占持有，接管前需释放或强制回收。"
+          },
+          {
+            id: "printer",
+            name: "HP LaserJet P1102",
+            sub: "打印机 · win-workstation",
+            vidpid: "03f0:002a",
+            busid: "1-2.4",
+            status: "ready",
+            statusText: "可挂载",
+            tone: "tone-ok",
+            driver: "USB Print",
+            owner: "空闲",
+            mode: "sdk",
+            note: "无状态打印队列设备，支持 SDK 与透明模式按平台切换。"
+          },
+          {
+            id: "keyboard",
+            name: "Keychron K2 Keyboard",
+            sub: "启动关键输入 · linux-bench-01",
+            vidpid: "05ac:024f",
+            busid: "1-1.1",
+            status: "blocked",
+            statusText: "默认锁定",
+            tone: "tone-danger",
+            driver: "usbhid",
+            owner: "本机受保护",
+            mode: "transparent",
+            note: "防止远端断连后失去本地键盘控制，默认锁定。"
+          },
+          {
+            id: "sandisk",
+            name: "SanDisk Extreme 128GB",
+            sub: "大容量存储 · linux-bench-01",
+            vidpid: "0781:5580",
+            busid: "3-1.4",
+            status: "blocked",
+            statusText: "策略阻止",
+            tone: "tone-danger",
+            driver: "usb-storage",
+            owner: "策略阻止",
+            mode: "transparent",
+            note: "异常断线重连可能损坏文件系统，默认禁止导出。"
+          },
+          {
+            id: "composite",
+            name: "Composite Dev (CDC+MSC)",
+            sub: "复合设备 · linux-bench-01",
+            vidpid: "1d6b:0104",
+            busid: "1-4.2",
+            status: "blocked",
+            statusText: "待接口审计",
+            tone: "tone-danger",
+            driver: "cdc_acm + usb-storage",
+            owner: "策略阻止",
+            mode: "sdk",
+            descriptorHash: "sha256:4a9c...2e71",
+            auditedDescriptorHash: null,
+            mask: null,
+            note: "同时包含串口与存储接口，须在整机独占前提下完成接口级审计（allow_mask 仅 SDK 模式生效）。",
+            interfaces: [
+              { num: 0, name: "CDC Communications", cls: "02/02/01", drv: "cdc_acm", risk: "low", dec: "allow" },
+              { num: 1, name: "CDC Data", cls: "0A/00/00", drv: "cdc_acm", risk: "low", dec: "allow" },
+              { num: 2, name: "Mass Storage (BOT)", cls: "08/06/50", drv: "usb-storage", risk: "high", dec: "isolate" }
+            ]
+          }
+        ]
+      };
+
+      /** 转义动态描述符文本，防止恶意 USB 字符串触发 DOM XSS */
+      function escapeHtml(text) {
+        return String(text)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function getIconSvg(id) {
+        if (id === "composite") {
+          return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>';
+        }
+        if (id === "ft232") {
+          return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 2v4M15 2v4M9 18v4M15 18v4"></path></svg>';
+        }
+        if (id === "sandisk") {
+          return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="3" width="12" height="18" rx="2"></rect><path d="M9 7h6"></path></svg>';
+        }
+        return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="10" rx="2"></rect><path d="M7 12h4"></path></svg>';
+      }
+
+      /** 计算二态接口白名单掩码（仅统计 allow，移除虚假 readonly） */
+      function computeMask(ifaces) {
+        let mask = 0;
+        ifaces.forEach((f) => {
+          if (f.dec === "allow") {
+            mask |= (1 << f.num);
+          }
+        });
+        return "0x" + (mask >>> 0).toString(16).toUpperCase().padStart(8, "0");
+      }
+
+      /** 渲染左侧设备清单与右侧检查器（所有动态字段均经过 escapeHtml） */
+      function renderDevices() {
+        const osMeta = OS_INFO[state.os];
+        document.getElementById("sideHost").textContent = osMeta.host;
+        document.getElementById("sideCap").textContent = osMeta.cap;
+
+        const q = state.query.trim().toLowerCase();
+        const rows = state.devices.filter((d) => {
+          if (state.scope === "ready" && d.status !== "ready") return false;
+          if (state.scope === "blocked" && d.status !== "blocked") return false;
+          if (q && !(d.name + d.sub + d.vidpid + d.busid).toLowerCase().includes(q)) return false;
+          return true;
+        });
+
+        const list = document.getElementById("deviceList");
+        list.innerHTML = "";
+        rows.forEach((d) => {
+          const el = document.createElement("div");
+          el.className = "device-row" + (d.id === state.selectedId ? " is-selected" : "");
+          el.tabIndex = 0;
+          el.setAttribute("role", "button");
+          el.setAttribute("aria-pressed", String(d.id === state.selectedId));
+          const modeTxt = (!osMeta.transparent || d.mode === "sdk") ? "SDK" : "透明";
+          el.innerHTML =
+            '<div class="row-icon">' + getIconSvg(d.id) + '</div>' +
+            '<div class="row-main"><div class="row-name">' + escapeHtml(d.name) + '</div><div class="row-meta">' + escapeHtml(d.sub) + ' · <span class="mono">' + escapeHtml(d.vidpid) + '</span></div></div>' +
+            '<div class="row-right"><span class="status-chip ' + d.tone + '">' + escapeHtml(d.statusText) + '</span><span style="font-size:13px; color:var(--text-3)">' + modeTxt + '</span></div>';
+          const selectRow = () => {
+            state.selectedId = d.id;
+            renderDevices();
+          };
+          el.addEventListener("click", selectRow);
+          el.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectRow();
+            }
+          });
+          list.appendChild(el);
+        });
+
+        const cur = rows.find((d) => d.id === state.selectedId) || rows[0];
+        if (!cur) {
+          document.getElementById("inspector").innerHTML = '<div style="padding:20px; text-align:center; color:var(--text-3)">无匹配设备</div>';
+          return;
+        }
+        const effMode = osMeta.transparent ? cur.mode : "sdk";
+        let notice = "";
+        if (cur.status === "blocked") {
+          notice = '<div class="callout callout-danger">' + escapeHtml(cur.note) + '</div>';
+        } else if (!osMeta.transparent) {
+          notice = '<div class="callout callout-info">macOS 透明模式需 DriverKit 签名验证，已自动采用 SDK 模式。</div>';
+        } else if (cur.status === "claimed_other") {
+          notice = '<div class="callout callout-warn">' + escapeHtml(cur.note) + '</div>';
+        } else if (cur.status === "claimed") {
+          notice = '<div class="callout callout-warn">' + escapeHtml(cur.note) + '</div>';
+        }
+
+        let btnHtml = "";
+        if (cur.interfaces) {
+          btnHtml = '<button type="button" class="btn btn-primary" id="openSheetBtn">打开接口级审计</button>';
+        } else if (cur.status === "ready") {
+          btnHtml = '<button type="button" class="btn btn-primary" id="mountBtn">挂载到本机</button>';
+        } else if (cur.status === "attached_local") {
+          btnHtml = '<button type="button" class="btn btn-secondary" id="releaseBtn">安全释放租约</button>';
+        } else {
+          btnHtml = '<button type="button" class="btn btn-danger" disabled>' + (cur.status === "claimed" ? "他人独占（需 Host 回收）" : "策略阻止") + '</button>';
+        }
+
+        document.getElementById("inspector").innerHTML =
+          '<div><h2 class="insp-title">' + escapeHtml(cur.name) + '</h2><p class="insp-sub">' + escapeHtml(cur.sub) + '</p></div>' +
+          notice +
+          '<div class="group-rows">' +
+            '<div class="kv-line"><span class="kv-k">VID:PID</span><span class="kv-v mono">' + escapeHtml(cur.vidpid) + '</span></div>' +
+            '<div class="kv-line"><span class="kv-k">BusID</span><span class="kv-v mono">' + escapeHtml(cur.busid) + '</span></div>' +
+            '<div class="kv-line"><span class="kv-k">本地驱动</span><span class="kv-v mono">' + escapeHtml(cur.driver) + '</span></div>' +
+            '<div class="kv-line"><span class="kv-k">持有者</span><span class="kv-v">' + escapeHtml(cur.owner) + '</span></div>' +
+            '<div class="kv-line"><span class="kv-k">接口白名单</span><span class="kv-v mono">' + escapeHtml(cur.mask || (cur.interfaces ? "0x00000000" : "整机默认")) + '</span></div>' +
+          '</div>' +
+          '<div class="mac-seg" role="group" aria-label="接入模式" style="width:100%">' +
+            '<button type="button" style="flex:1" aria-pressed="' + (effMode === "transparent") + '" ' + (osMeta.transparent ? "" : "disabled") + ' id="modeTrans">透明模式</button>' +
+            '<button type="button" style="flex:1" aria-pressed="' + (effMode === "sdk") + '" id="modeSdk">SDK 模式</button>' +
+          '</div>' +
+          btnHtml;
+
+        const openSheet = document.getElementById("openSheetBtn");
+        if (openSheet) {
+          openSheet.addEventListener("click", () => openAuditSheet(cur));
+        }
+        const mountBtn = document.getElementById("mountBtn");
+        if (mountBtn) {
+          mountBtn.addEventListener("click", () => {
+            cur.status = "attached_local";
+            cur.statusText = "已挂载本机";
+            cur.owner = osMeta.host;
+            cur.tone = "tone-ok";
+            renderDevices();
+          });
+        }
+        const releaseBtn = document.getElementById("releaseBtn");
+        if (releaseBtn) {
+          releaseBtn.addEventListener("click", () => {
+            cur.status = "ready";
+            cur.statusText = "可挂载";
+            cur.owner = "空闲";
+            cur.tone = "tone-ok";
+            renderDevices();
+          });
+        }
+        const modeTrans = document.getElementById("modeTrans");
+        if (modeTrans && !modeTrans.disabled) {
+          modeTrans.addEventListener("click", () => { cur.mode = "transparent"; renderDevices(); });
+        }
+        document.getElementById("modeSdk").addEventListener("click", () => { cur.mode = "sdk"; renderDevices(); });
+      }
+
+      let sheetDevice = null;
+      let sheetDraft = null;
+      function openAuditSheet(dev) {
+        sheetDevice = dev;
+        sheetDraft = dev.interfaces.map((item) => Object.assign({}, item));
+        state.highRiskAck = false;
+        renderSheet();
+        document.getElementById("sheetMask").classList.add("is-open");
+      }
+
+      function closeSheet() {
+        document.getElementById("sheetMask").classList.remove("is-open");
+        sheetDevice = null;
+        sheetDraft = null;
+        state.highRiskAck = false;
+      }
+
+      function renderSheet() {
+        if (!sheetDevice || !sheetDraft) return;
+        const subEl = document.getElementById("sheetSubtitle");
+        subEl.textContent = sheetDevice.name + " · " + sheetDevice.vidpid + " · " + (sheetDevice.descriptorHash || "未计算");
+
+        const hasRisk = sheetDraft.some((f) => f.risk === "high" && f.dec === "allow");
+        const allowed = sheetDraft.filter((f) => f.dec === "allow").length;
+        const maskHex = computeMask(sheetDraft);
+
+        document.getElementById("sheetBody").innerHTML =
+          '<div class="callout callout-info">整机独占原则：不拆给多个客户端。首版仅提供「允许 / 隔离阻止」二态（allow_mask 仅 SDK 模式生效）；描述符变更后自动失效。</div>' +
+          (hasRisk ? '<div class="callout callout-danger">存在未隔离的高风险接口（Mass Storage），须勾选风险知情确认。</div>' : "") +
+          sheetDraft.map((f, i) =>
+            '<div class="sheet-row">' +
+              '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">' +
+                '<strong>IF#' + escapeHtml(f.num) + ' · ' + escapeHtml(f.name) + '</strong>' +
+                '<span class="status-chip ' + (f.risk === "high" ? "tone-danger" : "tone-ok") + '">' + (f.risk === "high" ? "高风险" : "低风险") + '</span>' +
+              '</div>' +
+              '<div style="font-size:13px; color:var(--text-3)">类代码 <span class="mono">' + escapeHtml(f.cls) + '</span> · 驱动 <span class="mono">' + escapeHtml(f.drv) + '</span></div>' +
+              '<div class="mac-seg" role="group" style="align-self:flex-start">' +
+                '<button type="button" data-i="' + i + '" data-d="allow" aria-pressed="' + (f.dec === "allow") + '">允许</button>' +
+                '<button type="button" data-i="' + i + '" data-d="isolate" aria-pressed="' + (f.dec === "isolate") + '">隔离阻止</button>' +
+              '</div>' +
+            '</div>'
+          ).join("");
+
+        document.getElementById("sheetFoot").innerHTML =
+          (hasRisk ? '<label style="display:flex; gap:8px; font-size:13px; cursor:pointer;"><input type="checkbox" id="riskAckCb" ' + (state.highRiskAck ? "checked" : "") + ' /><span>我已知悉高风险并保留整机独占与不重放 OUT 策略。</span></label>' : "") +
+          '<div class="sheet-foot-row">' +
+            '<span>放行 <strong>' + allowed + '/' + sheetDraft.length + '</strong> · <span class="mono">allow_mask=' + maskHex + '</span></span>' +
+            '<button type="button" class="btn btn-primary" id="sheetSaveBtn" ' + (hasRisk && !state.highRiskAck ? "disabled" : "") + '>保存审计结论</button>' +
+          '</div>';
+
+        document.querySelectorAll("#sheetBody button[data-i]").forEach((b) => {
+          b.addEventListener("click", () => {
+            sheetDraft[Number(b.dataset.i)].dec = b.dataset.d;
+            state.highRiskAck = false;
+            renderSheet();
+          });
+        });
+
+        const cb = document.getElementById("riskAckCb");
+        if (cb) {
+          cb.addEventListener("change", () => {
+            state.highRiskAck = cb.checked;
+            renderSheet();
+          });
+        }
+
+        document.getElementById("sheetSaveBtn").addEventListener("click", () => {
+          sheetDevice.interfaces = sheetDraft.map((item) => Object.assign({}, item));
+          sheetDevice.auditedDescriptorHash = sheetDevice.descriptorHash || null;
+          sheetDevice.mask = maskHex;
+          sheetDevice.status = allowed > 0 ? "ready" : "blocked";
+          sheetDevice.statusText = allowed > 0 ? "已审计" : "全隔离";
+          sheetDevice.tone = allowed > 0 ? "tone-ok" : "tone-danger";
+          closeSheet();
+          renderDevices();
+        });
+      }
+
+      function renderChart() {
+        const pts = [2.4, 2.8, 2.6, 3.1, 3.5, 3.2, 2.9, 3.4, 3.8, 3.2, 3.3];
+        const usePts = state.hold ? pts.slice(0, 7) : pts;
+        const coords = usePts.map((v, i) => [40 + (i / (pts.length - 1)) * 580, 150 - (v / 5) * 124]);
+        const d = coords.map((c, i) => (i === 0 ? "M " : "L ") + c[0].toFixed(1) + " " + c[1].toFixed(1)).join(" ");
+        const last = coords[coords.length - 1];
+        const stroke = state.hold ? "var(--warn)" : "var(--accent)";
+        document.getElementById("macChart").innerHTML =
+          '<line x1="40" y1="26" x2="620" y2="26" stroke="var(--hairline)" stroke-width="1"></line>' +
+          '<line x1="40" y1="88" x2="620" y2="88" stroke="var(--hairline)" stroke-width="1"></line>' +
+          '<line x1="40" y1="150" x2="620" y2="150" stroke="var(--hairline)" stroke-width="1"></line>' +
+          '<path d="' + d + '" fill="none" stroke="' + stroke + '" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>' +
+          '<circle cx="' + last[0] + '" cy="' + last[1] + '" r="4.5" fill="' + stroke + '"></circle>' +
+          (state.hold
+            ? '<line x1="' + last[0] + '" y1="26" x2="' + last[0] + '" y2="150" stroke="var(--warn)" stroke-dasharray="4 4" stroke-width="1.5"></line>' +
+              '<text x="' + (last[0] + 10) + '" y="46" font-size="13" font-weight="600" fill="var(--warn)">已暂停自动重连</text>'
+            : "");
+      }
+
+      document.querySelectorAll("#macNav button").forEach((b) => {
+        b.addEventListener("click", () => {
+          state.view = b.dataset.view;
+          document.querySelectorAll("#macNav button").forEach((x) => {
+            if (x === b) x.setAttribute("aria-current", "page");
+            else x.removeAttribute("aria-current");
+          });
+          document.getElementById("macTitle").textContent = state.view === "devices" ? "USB 设备" : state.view === "nodes" ? "节点与拓扑" : "传输诊断";
+          document.getElementById("page-devices").classList.toggle("view-hidden", state.view !== "devices");
+          document.getElementById("page-nodes").classList.toggle("view-hidden", state.view !== "nodes");
+          document.getElementById("page-diagnostics").classList.toggle("view-hidden", state.view !== "diagnostics");
+          if (state.view === "diagnostics") renderChart();
+        });
+      });
+
+      document.querySelectorAll("#osSeg button").forEach((b) => {
+        b.addEventListener("click", () => {
+          state.os = b.dataset.os;
+          document.querySelectorAll("#osSeg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          renderDevices();
+        });
+      });
+
+      document.querySelectorAll("#themeSeg button").forEach((b) => {
+        b.addEventListener("click", () => {
+          state.theme = b.dataset.themePick;
+          document.documentElement.setAttribute("data-theme", state.theme);
+          document.querySelectorAll("#themeSeg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+        });
+      });
+
+      document.querySelectorAll("#scopeSeg button").forEach((b) => {
+        b.addEventListener("click", () => {
+          state.scope = b.dataset.scope;
+          document.querySelectorAll("#scopeSeg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+          renderDevices();
+        });
+      });
+
+      document.getElementById("searchInput").addEventListener("input", (e) => {
+        state.query = e.target.value;
+        renderDevices();
+      });
+
+      document.getElementById("holdToggleBtn").addEventListener("click", () => {
+        state.hold = !state.hold;
+        document.getElementById("holdToggleBtn").textContent = state.hold ? "人工确认恢复" : "模拟断线待确认";
+        renderChart();
+      });
+
+      document.getElementById("sheetCloseBtn").addEventListener("click", closeSheet);
+      document.getElementById("sheetMask").addEventListener("click", (e) => {
+        if (e.target.id === "sheetMask") closeSheet();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") closeSheet();
+      });
+
+      renderDevices();
+      renderChart();
+    })();
+  </script>
+</body>
+</html>

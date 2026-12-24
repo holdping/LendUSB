@@ -1,0 +1,4 @@
+# 协议样本按原始字节保存。
+# 避免 Windows 检出时自动转换换行符。
+/tests/fixtures/control_plane/*.bin binary
+/schemas/*.desc binary

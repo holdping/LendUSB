@@ -1,0 +1,3647 @@
+<!DOCTYPE html>
+<!-- PortBridge: USB-IP 跨平台桌面应用高保真可交互 UI 原型 -->
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PortBridge USB-IP 桌面工作台原型</title>
+  <style>
+    /* =====================================================================
+     * Design Tokens: 精密仪器与冷调铝灰 / 石墨暗色主题
+     * 对比度均满足 WCAG AA (>= 4.5:1)；正文字号严格锁定 16 / 14 / 13px 三档
+     * ===================================================================== */
+    :root {
+      --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+
+      --text-brand: 17px;
+      --text-heading: 16px;
+      --text-body: 14px;
+      --text-sm: 13px;
+
+      --radius-sm: 4px;
+      --radius-md: 6px;
+      --radius-lg: 8px;
+
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+      /* 亮色主题（默认） */
+      --bg-canvas: #F3F5F8;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #EAEEF3;
+      --bg-hover: #F5F7FA;
+      --border-hairline: #D7DDE6;
+      --border-strong: #BAC4D2;
+
+      --text-primary: #111827;
+      --text-secondary: #475569;
+      --text-muted: #5E6B7E;
+
+      --accent: #0B57D0;
+      --accent-hover: #0846AA;
+      --accent-contrast: #FFFFFF;
+      --accent-surface: #E8F0FE;
+
+      --state-ok: #0E7A4D;
+      --state-ok-bg: #E7F6EF;
+      --state-warn: #9A5506;
+      --state-warn-bg: #FEF3E2;
+      --state-danger: #B42318;
+      --state-danger-bg: #FEECEB;
+      --state-neutral: #475569;
+      --state-neutral-bg: #EAEEF3;
+
+      --shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.16);
+      --backdrop: rgba(15, 23, 42, 0.42);
+    }
+
+    html[data-theme="dark"] {
+      --bg-canvas: #0F1216;
+      --bg-surface: #161B22;
+      --bg-subtle: #1E242D;
+      --bg-hover: #1B212A;
+      --border-hairline: #2A323E;
+      --border-strong: #3B4656;
+
+      --text-primary: #F1F5F9;
+      --text-secondary: #A3B1C6;
+      --text-muted: #8795AA;
+
+      --accent: #5B9BFF;
+      --accent-hover: #79ADFF;
+      --accent-contrast: #0B1220;
+      --accent-surface: #162947;
+
+      --state-ok: #34D399;
+      --state-ok-bg: #102B22;
+      --state-warn: #FBBF24;
+      --state-warn-bg: #2F2411;
+      --state-danger: #F87171;
+      --state-danger-bg: #341819;
+      --state-neutral: #CBD5E1;
+      --state-neutral-bg: #242C37;
+
+      --shadow-modal: 0 20px 50px rgba(0, 0, 0, 0.55);
+      --backdrop: rgba(0, 0, 0, 0.62);
+    }
+
+    /* 基础重置 */
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: var(--text-body);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    [tabindex]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-size: var(--text-sm);
+      white-space: nowrap;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    /* =====================================================================
+     * 应用外框：固定左侧边栏 + 单层工作区
+     * ===================================================================== */
+    .app-shell {
+      display: grid;
+      grid-template-columns: 204px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      background-color: var(--bg-canvas);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 16px 12px;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px 18px 8px;
+      border-bottom: 1px solid var(--border-hairline);
+      margin-bottom: 14px;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: var(--radius-md);
+      background-color: var(--accent);
+      color: var(--accent-contrast);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-size: var(--text-brand);
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--text-primary);
+    }
+
+    .brand-sub {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      line-height: 1.2;
+      margin-top: 2px;
+    }
+
+    .nav-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      width: 100%;
+      padding: 9px 10px;
+      border: 0;
+      border-radius: var(--radius-md);
+      background-color: transparent;
+      color: var(--text-secondary);
+      font-size: var(--text-body);
+      font-weight: 500;
+      text-align: left;
+      transition: background-color 150ms var(--ease), color 150ms var(--ease);
+    }
+
+    .nav-item:hover {
+      background-color: var(--bg-subtle);
+      color: var(--text-primary);
+    }
+
+    .nav-item[aria-current="page"] {
+      background-color: var(--accent-surface);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .nav-icon {
+      width: 18px;
+      height: 18px;
+      flex-shrink: 0;
+    }
+
+    .nav-count {
+      margin-left: auto;
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .nav-item[aria-current="page"] .nav-count {
+      color: var(--accent);
+    }
+
+    .sidebar-footer {
+      border-top: 1px solid var(--border-hairline);
+      padding: 12px 8px 4px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .sidebar-host-name {
+      color: var(--text-primary);
+      font-weight: 500;
+    }
+
+    .sidebar-proto {
+      color: var(--text-muted);
+    }
+
+    /* 主区域与顶部单行操作栏 */
+    .main-area {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      background-color: var(--bg-surface);
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      height: 58px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border-hairline);
+      background-color: var(--bg-surface);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: var(--text-heading);
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    /* Segmented 切换器（非按钮墙） */
+    .segmented {
+      display: inline-flex;
+      align-items: center;
+      background-color: var(--bg-subtle);
+      border-radius: var(--radius-md);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-option {
+      border: 0;
+      background-color: transparent;
+      color: var(--text-secondary);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: var(--radius-sm);
+      white-space: nowrap;
+      transition: background-color 150ms var(--ease), color 150ms var(--ease);
+    }
+
+    .seg-option:hover:not(:disabled) {
+      color: var(--text-primary);
+    }
+
+    .seg-option[aria-pressed="true"] {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      font-weight: 600;
+    }
+
+    .seg-option:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    /* 通用按钮 */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: var(--radius-md);
+      font-size: var(--text-body);
+      font-weight: 500;
+      border: 1px solid transparent;
+      white-space: nowrap;
+      transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      color: var(--accent-contrast);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background-color: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background-color: var(--bg-surface);
+      border-color: var(--border-hairline);
+      color: var(--text-primary);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background-color: var(--bg-subtle);
+      border-color: var(--border-strong);
+    }
+
+    .btn-danger {
+      background-color: #C5192D;
+      color: #FFFFFF;
+    }
+
+    html[data-theme="dark"] .btn-danger {
+      background-color: #C81E1E;
+      color: #FFFFFF;
+    }
+
+    .btn-danger:hover:not(:disabled) {
+      opacity: 0.92;
+    }
+
+    .btn-icon {
+      padding: 7px;
+      width: 34px;
+      height: 34px;
+      background-color: transparent;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+
+    .btn-icon:hover {
+      background-color: var(--bg-subtle);
+      color: var(--text-primary);
+      border-color: var(--border-strong);
+    }
+
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* 恢复警报细条（仅在发生模拟断线待人工确认时显示） */
+    .recovery-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 20px;
+      background-color: var(--state-warn-bg);
+      color: var(--state-warn);
+      border-bottom: 1px solid var(--border-hairline);
+      font-size: var(--text-sm);
+    }
+
+    .recovery-banner strong {
+      font-weight: 600;
+    }
+
+    /* 视图容器 */
+    .view-panel {
+      display: none;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .view-panel.is-active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* =====================================================================
+     * 视图一：设备工作台（主从分栏）
+     * ===================================================================== */
+    .devices-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 344px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .devices-list-col {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      border-right: 1px solid var(--border-hairline);
+    }
+
+    .filter-bar {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border-hairline);
+      background-color: var(--bg-surface);
+    }
+
+    .search-box {
+      position: relative;
+      flex: 1;
+      min-width: 190px;
+      max-width: 320px;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 15px;
+      height: 15px;
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      padding: 6px 10px 6px 32px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: var(--text-sm);
+      transition: border-color 150ms var(--ease);
+    }
+
+    .search-input:hover {
+      border-color: var(--border-strong);
+    }
+
+    .search-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .select-input {
+      padding: 6px 28px 6px 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: var(--text-sm);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      flex: 1;
+    }
+
+    table.data-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: var(--text-body);
+    }
+
+    .data-table thead th {
+      padding: 10px 14px;
+      font-size: var(--text-sm);
+      font-weight: 500;
+      color: var(--text-secondary);
+      background-color: var(--bg-subtle);
+      border-bottom: 1px solid var(--border-hairline);
+      white-space: nowrap;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+
+    .data-table thead th:first-child,
+    .data-table tbody td:first-child {
+      padding-left: 20px;
+    }
+
+    .data-table thead th:last-child,
+    .data-table tbody td:last-child {
+      padding-right: 20px;
+    }
+
+    .data-table tbody tr {
+      border-bottom: 1px solid var(--border-hairline);
+      cursor: pointer;
+      transition: background-color 120ms var(--ease);
+    }
+
+    .data-table tbody tr:hover {
+      background-color: var(--bg-hover);
+    }
+
+    .data-table tbody tr.is-selected {
+      background-color: var(--accent-surface);
+    }
+
+    .data-table tbody td {
+      padding: 12px 14px;
+      vertical-align: middle;
+    }
+
+    .device-cell {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 210px;
+    }
+
+    .device-glyph {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--radius-md);
+      background-color: var(--bg-subtle);
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .data-table tbody tr.is-selected .device-glyph {
+      background-color: var(--bg-surface);
+      color: var(--accent);
+    }
+
+    .device-name {
+      font-weight: 500;
+      color: var(--text-primary);
+      line-height: 1.3;
+    }
+
+    .device-sub {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      line-height: 1.3;
+      margin-top: 2px;
+    }
+
+    /* 语义状态单元格（仅用于真实数据表状态列） */
+    .status-cell {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: var(--radius-sm);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .status-ok {
+      background-color: var(--state-ok-bg);
+      color: var(--state-ok);
+    }
+
+    .status-warn {
+      background-color: var(--state-warn-bg);
+      color: var(--state-warn);
+    }
+
+    .status-danger {
+      background-color: var(--state-danger-bg);
+      color: var(--state-danger);
+    }
+
+    .status-neutral {
+      background-color: var(--state-neutral-bg);
+      color: var(--state-neutral);
+    }
+
+    .list-summary {
+      padding: 10px 20px;
+      border-top: 1px solid var(--border-hairline);
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background-color: var(--bg-canvas);
+    }
+
+    .empty-state {
+      padding: 40px 20px;
+      text-align: center;
+      color: var(--text-secondary);
+      font-size: var(--text-body);
+    }
+
+    /* 右侧设备详情面板（无多余边框嵌套） */
+    .inspector {
+      display: flex;
+      flex-direction: column;
+      background-color: var(--bg-canvas);
+      padding: 20px;
+      gap: 18px;
+      overflow-y: auto;
+    }
+
+    .inspector-head {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .inspector-title-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .inspector-title {
+      margin: 0;
+      font-size: var(--text-heading);
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    .inspector-desc {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+      line-height: 1.5;
+    }
+
+    .inspector-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .inspector-section:last-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .section-label {
+      margin: 0;
+      font-size: var(--text-sm);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .kv-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 12px;
+    }
+
+    .kv-item {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .kv-k {
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+    }
+
+    .kv-v {
+      font-size: var(--text-sm);
+      color: var(--text-primary);
+      font-weight: 500;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .notice-box {
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      font-size: var(--text-sm);
+      line-height: 1.5;
+    }
+
+    .notice-warn {
+      background-color: var(--state-warn-bg);
+      color: var(--state-warn);
+    }
+
+    .notice-danger {
+      background-color: var(--state-danger-bg);
+      color: var(--state-danger);
+    }
+
+    .notice-info {
+      background-color: var(--accent-surface);
+      color: var(--text-primary);
+    }
+
+    .ep-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ep-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: var(--text-sm);
+      padding: 6px 8px;
+      background-color: var(--bg-surface);
+      border-radius: var(--radius-sm);
+    }
+
+    .inspector-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .link-btn {
+      border: 0;
+      background: transparent;
+      color: var(--accent);
+      font-size: var(--text-sm);
+      font-weight: 500;
+      padding: 4px 0;
+      text-align: left;
+    }
+
+    .link-btn:hover {
+      text-decoration: underline;
+    }
+
+    /* =====================================================================
+     * 视图二：节点与拓扑
+     * ===================================================================== */
+    .page-scroll {
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      overflow-y: auto;
+      flex: 1;
+    }
+
+    .surface-section {
+      background-color: var(--bg-surface);
+      border-top: 1px solid var(--border-hairline);
+      padding-top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .surface-section:first-child {
+      border-top: 0;
+      padding-top: 0;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .section-head h2 {
+      margin: 0;
+      font-size: var(--text-heading);
+      font-weight: 600;
+    }
+
+    .section-head p {
+      margin: 0;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .topo-stage {
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 16px;
+      overflow-x: auto;
+    }
+
+    .topo-svg {
+      width: 100%;
+      min-width: 620px;
+      height: 250px;
+      display: block;
+    }
+
+    .topo-node {
+      cursor: pointer;
+    }
+
+    .topo-node rect {
+      fill: var(--bg-surface);
+      stroke: var(--border-strong);
+      stroke-width: 1.5;
+      transition: stroke 150ms var(--ease), fill 150ms var(--ease);
+    }
+
+    .topo-node:hover rect {
+      stroke: var(--accent);
+    }
+
+    .topo-node.is-selected rect {
+      stroke: var(--accent);
+      stroke-width: 2;
+      fill: var(--accent-surface);
+    }
+
+    .node-detail-strip {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+      padding: 14px 16px;
+      background-color: var(--bg-canvas);
+      border-radius: var(--radius-md);
+    }
+
+    /* =====================================================================
+     * 视图三：传输诊断
+     * ===================================================================== */
+    .fsm-track {
+      display: flex;
+      align-items: center;
+      gap: 0;
+      overflow-x: auto;
+      padding: 10px 0 4px 0;
+    }
+
+    .fsm-step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+      font-size: var(--text-sm);
+      color: var(--text-muted);
+      padding: 6px 12px;
+      background-color: var(--bg-canvas);
+      border-radius: var(--radius-md);
+      font-weight: 500;
+    }
+
+    .fsm-step.is-done {
+      color: var(--state-ok);
+      background-color: var(--state-ok-bg);
+    }
+
+    .fsm-step.is-active {
+      color: var(--accent);
+      background-color: var(--accent-surface);
+      font-weight: 600;
+    }
+
+    .fsm-step.is-hold {
+      color: var(--state-warn);
+      background-color: var(--state-warn-bg);
+      font-weight: 600;
+    }
+
+    .fsm-sep {
+      width: 18px;
+      height: 1px;
+      background-color: var(--border-strong);
+      flex-shrink: 0;
+    }
+
+    .chart-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 260px;
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .chart-box {
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      padding: 14px 16px;
+    }
+
+    .metrics-side {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+    }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .metric-row:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+
+    .metric-k {
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .metric-v {
+      font-size: var(--text-heading);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .diag-svg {
+      width: 100%;
+      height: 196px;
+      display: block;
+    }
+
+    /* =====================================================================
+     * 视图四：策略与审计 & 视图五：设置
+     * ===================================================================== */
+    .policy-list {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .policy-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 4px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+
+    .policy-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .policy-name {
+      font-size: var(--text-body);
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .policy-desc {
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    /* 原生语义 Switch 开关 */
+    .switch {
+      position: relative;
+      display: inline-flex;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      background-color: var(--border-strong);
+      border-radius: 999px;
+      transition: background-color 150ms var(--ease);
+      cursor: pointer;
+    }
+
+    .switch-track::after {
+      content: "";
+      position: absolute;
+      left: 3px;
+      top: 3px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background-color: #FFFFFF;
+      transition: transform 150ms var(--ease);
+    }
+
+    .switch input:checked + .switch-track {
+      background-color: var(--accent);
+    }
+
+    .switch input:checked + .switch-track::after {
+      transform: translateX(18px);
+    }
+
+    .switch input:focus-visible + .switch-track {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .two-col .section-head {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+    }
+
+    .settings-stack {
+      max-width: 760px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* =====================================================================
+     * 自定义接口级审计抽屉（针对复合设备整机独占前提下的逐接口审查）
+     * ===================================================================== */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background-color: var(--backdrop);
+      display: none;
+      justify-content: flex-end;
+      z-index: 105;
+    }
+
+    .drawer-backdrop.is-open {
+      display: flex;
+    }
+
+    .drawer-panel {
+      width: 100%;
+      max-width: 560px;
+      height: 100%;
+      min-height: 0;
+      background-color: var(--bg-surface);
+      border-left: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-modal);
+      display: flex;
+      flex-direction: column;
+    }
+
+    .drawer-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .drawer-head h3 {
+      margin: 0;
+      font-size: var(--text-heading);
+      font-weight: 600;
+    }
+
+    .drawer-sub {
+      margin: 4px 0 0 0;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .audit-iface-list {
+      display: flex;
+      flex-direction: column;
+      border-top: 1px solid var(--border-hairline);
+    }
+
+    .audit-iface-row {
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .audit-iface-row .segmented {
+      align-self: flex-start;
+    }
+
+    .audit-iface-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .audit-iface-title {
+      font-size: var(--text-body);
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .audit-iface-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 16px;
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .audit-note-input {
+      width: 100%;
+      padding: 6px 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-size: var(--text-sm);
+    }
+
+    .drawer-foot {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border-hairline);
+      background-color: var(--bg-canvas);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .drawer-foot-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .mask-readout {
+      font-size: var(--text-sm);
+      color: var(--text-secondary);
+    }
+
+    .mask-readout strong {
+      color: var(--text-primary);
+    }
+
+    /* =====================================================================
+     * 模态确认对话框（高风险覆写 / 强制回收 / 配对节点）
+     * ===================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background-color: var(--backdrop);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+
+    .modal-backdrop.is-open {
+      display: flex;
+    }
+
+    .modal-dialog {
+      width: 100%;
+      max-width: 480px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-modal);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .modal-head h3 {
+      margin: 0;
+      font-size: var(--text-heading);
+      font-weight: 600;
+    }
+
+    .modal-body {
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      font-size: var(--text-body);
+    }
+
+    .modal-body p {
+      margin: 0;
+      color: var(--text-secondary);
+      line-height: 1.55;
+    }
+
+    .modal-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: var(--text-sm);
+    }
+
+    .modal-input {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      font-size: var(--text-body);
+    }
+
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: var(--text-sm);
+      color: var(--text-primary);
+      cursor: pointer;
+    }
+
+    .check-row input {
+      margin-top: 3px;
+    }
+
+    .modal-foot {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border-hairline);
+      background-color: var(--bg-canvas);
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
+    /* Toast 轻量通知 */
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background-color: var(--text-primary);
+      color: var(--bg-surface);
+      padding: 10px 16px;
+      border-radius: var(--radius-md);
+      font-size: var(--text-sm);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+      z-index: 120;
+      max-width: 380px;
+    }
+
+    .toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* =====================================================================
+     * 响应式断点：平板与移动端（无横向溢出）
+     * ===================================================================== */
+    @media (max-width: 1080px) {
+      .devices-layout {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .devices-list-col {
+        border-right: 0;
+        border-bottom: 1px solid var(--border-hairline);
+      }
+
+      .chart-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .two-col {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .node-detail-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 767px) {
+      .app-shell {
+        grid-template-columns: minmax(0, 1fr);
+        padding-bottom: 64px;
+      }
+
+      .sidebar {
+        position: fixed;
+        top: auto;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        height: 62px;
+        min-height: 0;
+        flex-direction: row;
+        padding: 4px 6px;
+        border-right: 0;
+        border-top: 1px solid var(--border-hairline);
+        z-index: 50;
+      }
+
+      .brand,
+      .sidebar-footer,
+      .nav-count {
+        display: none;
+      }
+
+      .nav-list {
+        flex-direction: row;
+        justify-content: space-around;
+        width: 100%;
+        gap: 2px;
+      }
+
+      .nav-item {
+        flex-direction: column;
+        justify-content: center;
+        gap: 3px;
+        padding: 6px 4px;
+        font-size: var(--text-sm);
+        text-align: center;
+      }
+
+      .topbar {
+        height: auto;
+        flex-wrap: wrap;
+        padding: 10px 14px;
+      }
+
+      .topbar-right {
+        width: 100%;
+        justify-content: space-between;
+        flex-wrap: wrap;
+      }
+
+      .filter-bar {
+        padding: 10px 14px;
+      }
+
+      .page-scroll {
+        padding: 14px;
+      }
+
+      .list-summary {
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 10px 14px;
+        gap: 4px;
+      }
+
+      .toast {
+        left: 14px;
+        right: 14px;
+        bottom: 74px;
+        max-width: none;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左侧紧凑导航栏（移动端自动折叠为底部标签栏） -->
+    <aside class="sidebar" aria-label="主导航">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="6" cy="18" r="2.5"></circle>
+            <circle cx="18" cy="6" r="2.5"></circle>
+            <path d="M8.5 18H12a4 4 0 0 0 4-4V8.5"></path>
+            <path d="M6 15.5V9a3 3 0 0 1 3-3h6.5"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">PortBridge</div>
+          <div class="brand-sub">USB/IP v1.1.1</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="mainNav">
+        <button class="nav-item" data-view="devices" aria-current="page" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="4" y="4" width="16" height="10" rx="2"></rect>
+            <path d="M9 14v5h6v-5"></path>
+            <path d="M8 9h8"></path>
+          </svg>
+          <span>设备</span>
+          <span class="nav-count" id="navDeviceCount">7</span>
+        </button>
+
+        <button class="nav-item" data-view="nodes" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="5" r="2.5"></circle>
+            <circle cx="5" cy="19" r="2.5"></circle>
+            <circle cx="19" cy="19" r="2.5"></circle>
+            <path d="M12 7.5v4.5M12 12l-5.5 5M12 12l5.5 5"></path>
+          </svg>
+          <span>节点</span>
+          <span class="nav-count" id="navNodeCount">4</span>
+        </button>
+
+        <button class="nav-item" data-view="diagnostics" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12h4l3-7 4 14 3-7h4"></path>
+          </svg>
+          <span>诊断</span>
+        </button>
+
+        <button class="nav-item" data-view="security" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"></path>
+          </svg>
+          <span>策略</span>
+        </button>
+
+        <button class="nav-item" data-view="settings" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01A1.65 1.65 0 0 0 10 3.09V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+          <span>设置</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-host-name" id="sidebarHostLabel">linux-bench-01</div>
+        <div class="sidebar-proto" id="sidebarCapLabel">Host + Client · 透明就绪</div>
+      </div>
+    </aside>
+
+    <!-- 右侧主工作区 -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 class="page-title" id="pageTitle">设备工作台</h1>
+        </div>
+
+        <div class="topbar-right">
+          <div class="segmented" role="group" aria-label="模拟本机平台视角">
+            <button class="seg-option" data-os="linux" aria-pressed="true" type="button">Linux</button>
+            <button class="seg-option" data-os="windows" aria-pressed="false" type="button">Windows</button>
+            <button class="seg-option" data-os="macos" aria-pressed="false" type="button">macOS</button>
+          </div>
+
+          <button class="btn-icon" id="themeToggle" type="button" aria-label="切换亮色或暗色主题" title="切换主题">
+            <svg id="themeIconSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+            </svg>
+            <svg id="themeIconMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+
+          <button class="btn btn-secondary" id="primaryActionBtn" type="button">刷新总线</button>
+        </div>
+      </header>
+
+      <!-- 异常断连待人工确认提示条 -->
+      <div class="recovery-banner" id="recoveryBanner" style="display:none" role="status">
+        <div>
+          <strong>会话进入断连待人工确认状态</strong>：最后收到响应为 <span class="mono" id="bannerLastSeq">SEQ 10482</span>，已暂停自动重连以防止写缓冲损坏。
+        </div>
+        <div style="display:flex; gap:8px; flex-shrink:0;">
+          <button class="btn btn-secondary" id="bannerGotoDiag" type="button" style="padding:4px 10px; font-size:13px;">前往处理</button>
+        </div>
+      </div>
+
+      <!-- 视图 1：设备工作台 -->
+      <section class="view-panel is-active" id="view-devices" aria-label="设备工作台">
+        <div class="devices-layout">
+          <div class="devices-list-col">
+            <div class="filter-bar">
+              <div class="search-box">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7"></circle>
+                  <path d="M20 20l-3.5-3.5"></path>
+                </svg>
+                <input class="search-input" id="deviceSearch" type="search" placeholder="搜索设备名、VID:PID 或 BusID" aria-label="搜索设备" />
+              </div>
+
+              <div class="segmented" role="group" aria-label="按范围筛选设备" id="scopeFilter">
+                <button class="seg-option" data-scope="all" aria-pressed="true" type="button">全部</button>
+                <button class="seg-option" data-scope="local" aria-pressed="false" type="button">本机</button>
+                <button class="seg-option" data-scope="remote" aria-pressed="false" type="button">远程</button>
+                <button class="seg-option" data-scope="claimed" aria-pressed="false" type="button">已独占</button>
+                <button class="seg-option" data-scope="blocked" aria-pressed="false" type="button">受限</button>
+              </div>
+
+              <select class="select-input" id="categoryFilter" aria-label="按设备类别筛选">
+                <option value="all">全部类别</option>
+                <option value="uart">串口 UART</option>
+                <option value="bulk">自定义 Bulk</option>
+                <option value="printer">打印机</option>
+                <option value="hid_boot">启动关键输入</option>
+                <option value="storage">大容量存储</option>
+                <option value="isoch">等时音视频</option>
+                <option value="composite">复合设备</option>
+              </select>
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table" aria-label="USB 设备清单">
+                <thead>
+                  <tr>
+                    <th>设备</th>
+                    <th>VID:PID</th>
+                    <th>BusID</th>
+                    <th>租约状态</th>
+                    <th>模式</th>
+                  </tr>
+                </thead>
+                <tbody id="deviceTableBody"></tbody>
+              </table>
+              <div class="empty-state" id="deviceEmptyState" style="display:none">没有匹配当前筛选条件的 USB 设备。</div>
+            </div>
+
+            <div class="list-summary">
+              <span id="deviceSummaryText">共 7 台设备</span>
+              <span id="platformNoteText">当前视角：Linux（vhci_hcd 透明模式可用）</span>
+            </div>
+          </div>
+
+          <!-- 右侧详情与独占租约控制面板 -->
+          <aside class="inspector" id="deviceInspector" aria-label="设备详情与操作"></aside>
+        </div>
+      </section>
+
+      <!-- 视图 2：节点与拓扑 -->
+      <section class="view-panel" id="view-nodes" aria-label="节点与拓扑">
+        <div class="page-scroll">
+          <div class="surface-section">
+            <div class="section-head">
+              <h2>私有网络拓扑</h2>
+              <p>点击节点查看 TLS 1.3 指纹、运行角色与当前共享会话</p>
+            </div>
+
+            <div class="topo-stage">
+              <svg class="topo-svg" id="topologySvg" viewBox="0 0 780 240" role="img" aria-label="Host、Relay 与 Client 连接拓扑图"></svg>
+            </div>
+
+            <div class="node-detail-strip" id="nodeDetailStrip"></div>
+          </div>
+
+          <div class="surface-section">
+            <div class="section-head">
+              <h2>跨平台能力矩阵</h2>
+              <p>透明模式依赖平台虚拟总线驱动；macOS 当前阶段优先开放用户态 SDK 模式</p>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" aria-label="跨平台能力矩阵">
+                <thead>
+                  <tr>
+                    <th>操作系统</th>
+                    <th>Host 导出</th>
+                    <th>透明 Client</th>
+                    <th>SDK Client</th>
+                    <th>底层驱动依赖</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>Linux</strong> <span class="device-sub">x64 / arm64</span></td>
+                    <td><span class="status-cell status-ok">已支持</span></td>
+                    <td><span class="status-cell status-ok">已支持</span></td>
+                    <td><span class="status-cell status-ok">已支持</span></td>
+                    <td class="mono">usbip_host / vhci_hcd</td>
+                  </tr>
+                  <tr>
+                    <td><strong>Windows</strong> <span class="device-sub">10 / 11 x64</span></td>
+                    <td><span class="status-cell status-ok">MVP 验证</span></td>
+                    <td><span class="status-cell status-ok">已支持</span></td>
+                    <td><span class="status-cell status-ok">已支持</span></td>
+                    <td class="mono">usbip-win2 (UDE) / WinUSB</td>
+                  </tr>
+                  <tr>
+                    <td><strong>macOS</strong> <span class="device-sub">Apple Silicon / x64</span></td>
+                    <td><span class="status-cell status-warn">用户态受限</span></td>
+                    <td><span class="status-cell status-danger">待签名验证</span></td>
+                    <td><span class="status-cell status-ok">已支持</span></td>
+                    <td class="mono">DriverKit / System Extension</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 3：传输诊断 -->
+      <section class="view-panel" id="view-diagnostics" aria-label="传输诊断">
+        <div class="page-scroll">
+          <div class="surface-section">
+            <div class="section-head">
+              <h2>会话状态机</h2>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <select class="select-input" id="diagSessionSelect" aria-label="选择诊断会话"></select>
+                <button class="btn btn-secondary" id="diagRecoverBtn" type="button" style="display:none;">人工确认重连</button>
+                <button class="btn btn-danger" id="diagForceReleaseBtn" type="button" style="display:none;">安全释放租约</button>
+              </div>
+            </div>
+            <div class="fsm-track" id="fsmTrack"></div>
+          </div>
+
+          <div class="surface-section">
+            <div class="section-head">
+              <h2>RTT 延迟与吞吐采样</h2>
+              <p id="diagChartHint">基于 USB/IP v1.1.1 控制与数据面心跳采样</p>
+            </div>
+            <div class="chart-grid">
+              <div class="chart-box">
+                <svg class="diag-svg" id="latencyChartSvg" viewBox="0 0 640 196" role="img" aria-label="RTT 延迟趋势折线图"></svg>
+              </div>
+              <div class="metrics-side" id="diagMetricsSide"></div>
+            </div>
+          </div>
+
+          <div class="surface-section">
+            <div class="section-head">
+              <h2>USB/IP 协议消息流</h2>
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <div class="segmented" role="group" aria-label="筛选协议帧类型" id="urbFilter">
+                  <button class="seg-option" data-urb="ALL" aria-pressed="true" type="button">全部</button>
+                  <button class="seg-option" data-urb="SUBMIT" aria-pressed="false" type="button">SUBMIT</button>
+                  <button class="seg-option" data-urb="RET_SUBMIT" aria-pressed="false" type="button">RET_SUBMIT</button>
+                  <button class="seg-option" data-urb="UNLINK" aria-pressed="false" type="button">UNLINK</button>
+                </div>
+                <button class="btn btn-secondary" id="copyDiagBtn" type="button">复制摘要</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" aria-label="USB/IP 协议消息日志">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>序列号</th>
+                    <th>方向</th>
+                    <th>命令</th>
+                    <th>端点</th>
+                    <th>长度</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="urbLogBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 4：策略与审计 -->
+      <section class="view-panel" id="view-security" aria-label="策略与审计">
+        <div class="page-scroll">
+          <div class="two-col">
+            <div class="surface-section">
+              <div class="section-head">
+                <h2>设备类别默认准入策略</h2>
+                <p>关闭后对应类别在工作台标记为策略阻止</p>
+              </div>
+              <div class="policy-list" id="policyList"></div>
+            </div>
+
+            <div class="surface-section">
+              <div class="section-head">
+                <h2>传输安全与边界防护</h2>
+                <p>不可信 USB 描述符与端点长度会在协议层执行强校验</p>
+              </div>
+              <div class="policy-list" id="guardrailList"></div>
+            </div>
+          </div>
+
+          <div class="surface-section">
+            <div class="section-head">
+              <h2>审计日志</h2>
+              <p>记录每次租约变更、驱动解绑、策略覆写与强制回收</p>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" aria-label="安全审计日志">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>事件代码</th>
+                    <th>设备 / 节点</th>
+                    <th>操作者</th>
+                    <th>结果</th>
+                    <th>说明</th>
+                  </tr>
+                </thead>
+                <tbody id="auditTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 视图 5：系统设置 -->
+      <section class="view-panel" id="view-settings" aria-label="系统设置">
+        <div class="page-scroll">
+          <div class="settings-stack">
+            <div class="surface-section">
+              <div class="section-head">
+                <h2>界面与本机角色</h2>
+                <p>偏好即时生效，控制面与界面进程通过本地 IPC 隔离通信</p>
+              </div>
+              <div class="policy-list">
+                <div class="policy-row">
+                  <div class="policy-info">
+                    <div class="policy-name">外观主题</div>
+                    <div class="policy-desc">选择亮色铝灰或暗色石墨工作台</div>
+                  </div>
+                  <div class="segmented" role="group" aria-label="设置外观主题" id="settingsThemeSeg">
+                    <button class="seg-option" data-theme-val="light" aria-pressed="true" type="button">亮色</button>
+                    <button class="seg-option" data-theme-val="dark" aria-pressed="false" type="button">暗色</button>
+                  </div>
+                </div>
+
+                <div class="policy-row">
+                  <div class="policy-info">
+                    <div class="policy-name">本机运行角色</div>
+                    <div class="policy-desc">决定是否同时监听共享导出与远程挂载能力</div>
+                  </div>
+                  <select class="select-input" id="roleSelect" aria-label="本机运行角色">
+                    <option value="both">Host + Client</option>
+                    <option value="host">仅 Host（只导出）</option>
+                    <option value="client">仅 Client（只挂载）</option>
+                  </select>
+                </div>
+
+                <div class="policy-row">
+                  <div class="policy-info">
+                    <div class="policy-name">默认监听范围</div>
+                    <div class="policy-desc">首版默认仅允许局域网和可信私有 VPN 网段</div>
+                  </div>
+                  <select class="select-input" id="bindScopeSelect" aria-label="默认监听范围">
+                    <option value="lan">局域网与私有 VPN</option>
+                    <option value="loopback">仅回环调试（127.0.0.1）</option>
+                    <option value="relay">仅经授权中继节点</option>
+                  </select>
+                </div>
+
+                <div class="policy-row">
+                  <div class="policy-info">
+                    <div class="policy-name">停止导出时自动恢复本地驱动</div>
+                    <div class="policy-desc">Host 卸载或退出前尝试 rebind 原驱动，避免设备滞留在 stub</div>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="autoRebindToggle" checked />
+                    <span class="switch-track"></span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="surface-section">
+              <div class="section-head">
+                <h2>键盘快捷键</h2>
+                <p>适配键盘优先的实验室运维操作</p>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table" aria-label="快捷键参考">
+                  <thead>
+                    <tr>
+                      <th>快捷键</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono">Ctrl / Cmd + K</td>
+                      <td>聚焦设备搜索框</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">1 - 5</td>
+                      <td>快速切换设备 / 节点 / 诊断 / 策略 / 设置视图</td>
+                    </tr>
+                    <tr>
+                      <td class="mono">Esc</td>
+                      <td>关闭当前确认弹窗</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- 自定义接口级审计抽屉（复合设备整机独占前提下的逐接口审核） -->
+  <div class="drawer-backdrop" id="auditDrawerBackdrop" role="dialog" aria-modal="true" aria-labelledby="auditDrawerTitle">
+    <div class="drawer-panel">
+      <div class="drawer-head">
+        <div>
+          <h3 id="auditDrawerTitle">接口级安全审计</h3>
+          <p class="drawer-sub" id="auditDrawerSubtitle">Composite Dev (CDC+MSC) · 1d6b:0104</p>
+        </div>
+        <button class="btn-icon" id="auditDrawerCloseBtn" type="button" aria-label="关闭审计抽屉">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="drawer-body" id="auditDrawerBody"></div>
+      <div class="drawer-foot" id="auditDrawerFoot"></div>
+    </div>
+  </div>
+
+  <!-- 通用确认与配对模态框 -->
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <h3 id="modalTitle">确认操作</h3>
+        <button class="btn-icon" id="modalCloseBtn" type="button" aria-label="关闭对话框">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <!-- Toast 通知 -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /**
+     * PortBridge 交互原型状态与渲染逻辑
+     * 使用单一前端状态对象驱动五个视图之间的实时联动（设备策略、独占租约、审计日志、断线恢复）。
+     */
+    (function () {
+      "use strict";
+
+      /* -------------------------------------------------------------------
+       * 初始数据与能力配置
+       * ------------------------------------------------------------------- */
+      const OS_META = {
+        linux: {
+          label: "Linux",
+          hostName: "linux-bench-01",
+          capSummary: "Host + Client · vhci 就绪",
+          note: "当前视角：Linux（vhci_hcd 透明模式可用）",
+          transparentAvailable: true,
+          transparentReason: "内核 vhci_hcd / usbip_host 可直接创建系统虚拟 USB 设备。"
+        },
+        windows: {
+          label: "Windows",
+          hostName: "win-lab-host",
+          capSummary: "Host + Client · UDE 就绪",
+          note: "当前视角：Windows（usbip-win2 UDE 驱动与 WinUSB 可用）",
+          transparentAvailable: true,
+          transparentReason: "通过 usbip-win2 UDE 虚拟驱动导入 USB/IP v1.1.1 设备。"
+        },
+        macos: {
+          label: "macOS",
+          hostName: "macbook-pro-m3",
+          capSummary: "SDK 模式就绪 · 透明待验证",
+          note: "当前视角：macOS（透明模式需 DriverKit 签名验证，自动引导 SDK 模式）",
+          transparentAvailable: false,
+          transparentReason: "macOS 透明模式需要完成 DriverKit 原型开发与系统扩展签名验证，当前请使用 SDK 模式。"
+        }
+      };
+
+      const CATEGORY_META = {
+        uart: { label: "串口 UART", glyph: "uart" },
+        bulk: { label: "自定义 Bulk", glyph: "bulk" },
+        printer: { label: "打印机", glyph: "printer" },
+        hid_boot: { label: "启动关键输入", glyph: "hid" },
+        storage: { label: "大容量存储", glyph: "storage" },
+        isoch: { label: "等时音视频", glyph: "video" },
+        composite: { label: "复合设备", glyph: "composite" }
+      };
+
+      const state = {
+        activeView: "devices",
+        theme: "light",
+        simulatedOs: "linux",
+        searchQuery: "",
+        scopeFilter: "all",
+        categoryFilter: "all",
+        selectedDeviceId: "dev-ft232",
+        selectedNodeId: "node-linux",
+        diagDeviceId: "dev-stlink",
+        urbFilter: "ALL",
+        recoveryHold: false,
+        autoRebind: true,
+        localRole: "both",
+        bindScope: "lan",
+        tlsStrict: true,
+        rateLimitEnabled: true,
+        policies: {
+          uart: true,
+          bulk: true,
+          printer: true,
+          hid_boot: false,
+          storage: false,
+          isoch: false,
+          composite: false
+        },
+        devices: [
+          {
+            id: "dev-ft232",
+            name: "FTDI FT232R USB UART",
+            vendor: "Future Technology Devices",
+            category: "uart",
+            vidpid: "0403:6001",
+            busid: "1-1.3",
+            speed: "Full Speed (12 Mbps)",
+            origin: "local",
+            nodeId: "node-linux",
+            nodeName: "linux-bench-01",
+            driver: "ftdi_sio (已可解绑)",
+            status: "exported",
+            owner: null,
+            mode: "transparent",
+            ttl: "TTL 60s（上限 3600s）",
+            rttMs: 2.1,
+            overrideApproved: false,
+            endpoints: [
+              { addr: "EP 0x81 IN", type: "Bulk", maxPkt: "64 B" },
+              { addr: "EP 0x02 OUT", type: "Bulk", maxPkt: "64 B" }
+            ],
+            note: "适合低速串口调试与固件刷写，断线后可安全提示人工重连。"
+          },
+          {
+            id: "dev-stlink",
+            name: "STM32 ST-LINK/V2",
+            vendor: "STMicroelectronics",
+            category: "bulk",
+            vidpid: "0483:3748",
+            busid: "2-1.2",
+            speed: "Full Speed (12 Mbps)",
+            origin: "remote",
+            nodeId: "node-win",
+            nodeName: "win-workstation",
+            driver: "WinUSB (已 Claim)",
+            status: "claimed_other",
+            owner: "win-workstation",
+            mode: "transparent",
+            ttl: "TTL 60s（5s 心跳）",
+            rttMs: 3.4,
+            overrideApproved: false,
+            endpoints: [
+              { addr: "EP 0x81 IN", type: "Bulk", maxPkt: "64 B" },
+              { addr: "EP 0x02 OUT", type: "Bulk", maxPkt: "64 B" },
+              { addr: "EP 0x83 IN", type: "Bulk", maxPkt: "64 B" }
+            ],
+            note: "调试器当前由 win-workstation 独占持有；如需接管，请先联系对方释放或发起强制回收。"
+          },
+          {
+            id: "dev-printer",
+            name: "HP LaserJet P1102",
+            vendor: "Hewlett-Packard",
+            category: "printer",
+            vidpid: "03f0:002a",
+            busid: "1-2.4",
+            speed: "High Speed (480 Mbps)",
+            origin: "remote",
+            nodeId: "node-win",
+            nodeName: "win-workstation",
+            driver: "USB Print (就绪)",
+            status: "exported",
+            owner: null,
+            mode: "sdk",
+            ttl: "TTL 60s（上限 3600s）",
+            rttMs: 1.8,
+            overrideApproved: false,
+            endpoints: [
+              { addr: "EP 0x01 OUT", type: "Bulk", maxPkt: "512 B" },
+              { addr: "EP 0x81 IN", type: "Bulk", maxPkt: "512 B" }
+            ],
+            note: "无状态打印队列设备，支持 SDK 与透明模式按平台切换。"
+          },
+          {
+            id: "dev-keyboard",
+            name: "Keychron K2 Keyboard",
+            vendor: "Keychron",
+            category: "hid_boot",
+            vidpid: "05ac:024f",
+            busid: "1-1.1",
+            speed: "Full Speed (12 Mbps)",
+            origin: "local",
+            nodeId: "node-linux",
+            nodeName: "linux-bench-01",
+            driver: "usbhid (本机受保护)",
+            status: "local",
+            owner: null,
+            mode: "transparent",
+            ttl: "默认锁定",
+            rttMs: null,
+            overrideApproved: false,
+            endpoints: [
+              { addr: "EP 0x81 IN", type: "Interrupt", maxPkt: "8 B" }
+            ],
+            note: "识别为启动关键输入设备（Boot Protocol），默认锁定以防远端断开后失去本地键盘控制。"
+          },
+          {
+            id: "dev-sandisk",
+            name: "SanDisk Extreme 128GB",
+            vendor: "SanDisk Corp.",
+            category: "storage",
+            vidpid: "0781:5580",
+            busid: "3-1.4",
+            speed: "SuperSpeed (5 Gbps)",
+            origin: "local",
+            nodeId: "node-linux",
+            nodeName: "linux-bench-01",
+            driver: "usb-storage (已挂载本地)",
+            status: "local",
+            owner: null,
+            mode: "transparent",
+            ttl: "高危限制",
+            rttMs: null,
+            overrideApproved: false,
+            endpoints: [
+              { addr: "EP 0x81 IN", type: "Bulk", maxPkt: "1024 B" },
+              { addr: "EP 0x02 OUT", type: "Bulk", maxPkt: "1024 B" }
+            ],
+            note: "大容量存储设备在异常断线重连时可能导致文件系统损坏，默认禁止导出，需二次确认 OVERRIDE。"
+          },
+          {
+            id: "dev-brio",
+            name: "Logitech Brio 4K",
+            vendor: "Logitech",
+            category: "isoch",
+            vidpid: "046d:085e",
+            busid: "3-2.1",
+            speed: "SuperSpeed (5 Gbps)",
+            origin: "remote",
+            nodeId: "node-mac",
+            nodeName: "macbook-pro-m3",
+            driver: "UVC / UAC (只读枚举)",
+            status: "readonly",
+            owner: null,
+            mode: "sdk",
+            ttl: "不可共享",
+            rttMs: null,
+            overrideApproved: false,
+            endpoints: [
+              { addr: "EP 0x81 IN", type: "Isochronous", maxPkt: "1024 B" },
+              { addr: "EP 0x82 IN", type: "Isochronous", maxPkt: "192 B" }
+            ],
+            note: "首版不开放等时音视频转发，避免高带宽抖动影响同链路控制面心跳。"
+          },
+          {
+            id: "dev-composite",
+            name: "Composite Dev (CDC+MSC)",
+            vendor: "Generic Lab MCU",
+            category: "composite",
+            vidpid: "1d6b:0104",
+            busid: "1-4.2",
+            speed: "High Speed (480 Mbps)",
+            origin: "local",
+            nodeId: "node-linux",
+            nodeName: "linux-bench-01",
+            driver: "cdc_acm + usb-storage",
+            status: "local",
+            owner: null,
+            mode: "sdk",
+            ttl: "需逐接口审计",
+            rttMs: null,
+            overrideApproved: false,
+            descriptorHash: "sha256:4a9c71e0...2e71",
+            auditedDescriptorHash: null,
+            allowMask: null,
+            endpoints: [
+              { addr: "EP 0x81 IN", type: "Interrupt", maxPkt: "16 B" },
+              { addr: "EP 0x82 IN", type: "Bulk", maxPkt: "512 B" },
+              { addr: "EP 0x03 OUT", type: "Bulk", maxPkt: "512 B" },
+              { addr: "EP 0x84 IN", type: "Bulk", maxPkt: "512 B" },
+              { addr: "EP 0x05 OUT", type: "Bulk", maxPkt: "512 B" }
+            ],
+            interfaces: [
+              {
+                num: 0,
+                name: "CDC Communications",
+                classCode: "02/02/01",
+                driver: "cdc_acm",
+                risk: "low",
+                endpoints: "EP 0x81 IN (Interrupt 16 B)",
+                decision: "allow",
+                note: "串口控制信令接口，可用于远程诊断"
+              },
+              {
+                num: 1,
+                name: "CDC Data",
+                classCode: "0A/00/00",
+                driver: "cdc_acm",
+                risk: "low",
+                endpoints: "EP 0x82 IN / EP 0x03 OUT (Bulk 512 B)",
+                decision: "allow",
+                note: "串口收发数据通道，断线不自动重放 OUT"
+              },
+              {
+                num: 2,
+                name: "Mass Storage (BOT)",
+                classCode: "08/06/50",
+                driver: "usb-storage",
+                risk: "high",
+                endpoints: "EP 0x84 IN / EP 0x05 OUT (Bulk 512 B)",
+                decision: "isolate",
+                note: "默认隔离以防止异常断连导致文件系统损坏"
+              }
+            ],
+            note: "同时包含串口与存储接口，属于未经验证复合设备，默认隔离等待管理员审查。"
+          }
+        ],
+        nodes: [
+          {
+            id: "node-linux",
+            name: "linux-bench-01",
+            os: "Linux x64 (6.8)",
+            role: "Host + Client",
+            addr: "192.168.10.21:3240",
+            fingerprint: "SHA256:9f3c...a81e",
+            latency: "0.4 ms (本机)",
+            mode: "透明 vhci + SDK",
+            state: "在线",
+            x: 34,
+            y: 82
+          },
+          {
+            id: "node-relay",
+            name: "lan-relay-01",
+            os: "Linux arm64",
+            role: "Relay（私有转发）",
+            addr: "192.168.10.10:8443",
+            fingerprint: "SHA256:41be...7c02",
+            latency: "1.2 ms",
+            mode: "TLS 1.3 over TCP",
+            state: "在线",
+            x: 304,
+            y: 82
+          },
+          {
+            id: "node-win",
+            name: "win-workstation",
+            os: "Windows 11 x64",
+            role: "Client + Host",
+            addr: "192.168.10.45:3240",
+            fingerprint: "SHA256:c0d4...19f7",
+            latency: "3.4 ms",
+            mode: "UDE + WinUSB",
+            state: "在线",
+            x: 574,
+            y: 24
+          },
+          {
+            id: "node-mac",
+            name: "macbook-pro-m3",
+            os: "macOS 15 arm64",
+            role: "Client（SDK 模式）",
+            addr: "192.168.10.68:3240",
+            fingerprint: "SHA256:7aa2...e509",
+            latency: "2.8 ms",
+            mode: "仅 SDK（待签名）",
+            state: "在线",
+            x: 574,
+            y: 140
+          }
+        ],
+        latencySeries: [2.4, 2.8, 2.6, 3.1, 3.5, 3.2, 2.9, 3.4, 4.1, 3.6, 3.3, 3.4],
+        urbLogs: [
+          { time: "02:41:08.114", seq: "10482", dir: "Host → Client", cmd: "RET_SUBMIT", ep: "EP 0x81 IN", len: "64 B", status: "OK (0)" },
+          { time: "02:41:08.111", seq: "10482", dir: "Client → Host", cmd: "SUBMIT", ep: "EP 0x81 IN", len: "64 B", status: "SENT" },
+          { time: "02:41:07.884", seq: "10481", dir: "Host → Client", cmd: "RET_SUBMIT", ep: "EP 0x02 OUT", len: "32 B", status: "OK (0)" },
+          { time: "02:41:07.880", seq: "10481", dir: "Client → Host", cmd: "SUBMIT", ep: "EP 0x02 OUT", len: "32 B", status: "SENT" },
+          { time: "02:41:06.420", seq: "10480", dir: "Client → Host", cmd: "UNLINK", ep: "EP 0x83 IN", len: "0 B", status: "ABORTED (-104)" },
+          { time: "02:41:05.902", seq: "10479", dir: "Host → Client", cmd: "RET_SUBMIT", ep: "EP 0x81 IN", len: "64 B", status: "OK (0)" },
+          { time: "02:41:05.899", seq: "10479", dir: "Client → Host", cmd: "SUBMIT", ep: "EP 0x81 IN", len: "64 B", status: "SENT" }
+        ],
+        audits: [
+          {
+            time: "02:39:12",
+            code: "LEASE_CLAIM",
+            target: "0483:3748 (2-1.2)",
+            actor: "win-workstation",
+            result: "允许",
+            detail: "以透明模式获取整机独占租约，TTL 60s（5s 心跳续租）"
+          },
+          {
+            time: "02:37:44",
+            code: "POLICY_BLOCK",
+            target: "0781:5580 (3-1.4)",
+            actor: "linux-bench-01",
+            result: "已阻止",
+            detail: "大容量存储默认禁止导出，防止异常断线损坏文件系统"
+          },
+          {
+            time: "02:35:08",
+            code: "TLS_VERIFY",
+            target: "macbook-pro-m3",
+            actor: "lan-relay-01",
+            result: "通过",
+            detail: "mTLS 证书指纹校验通过，模式受限于 SDK Client"
+          },
+          {
+            time: "02:32:51",
+            code: "DETACH_DRIVER",
+            target: "0403:6001 (1-1.3)",
+            actor: "linux-bench-01",
+            result: "完成",
+            detail: "已安全解绑 ftdi_sio 并绑定至 usbip_host"
+          }
+        ]
+      };
+
+      /* -------------------------------------------------------------------
+       * 工具函数与 SVG 图标
+       * ------------------------------------------------------------------- */
+      function nowTime() {
+        const d = new Date();
+        return [d.getHours(), d.getMinutes(), d.getSeconds()]
+          .map((n) => String(n).padStart(2, "0"))
+          .join(":");
+      }
+
+      function escapeHtml(text) {
+        return String(text)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function getDeviceGlyph(kind) {
+        const icons = {
+          uart: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"></rect><path d="M9 1v5M15 1v5M9 18v5M15 18v5"></path></svg>',
+          bulk: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="2"></rect><path d="M7 12h4M15 12h2"></path></svg>',
+          printer: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9V3h12v6"></path><rect x="3" y="9" width="18" height="8" rx="2"></rect><path d="M6 17h12v4H6z"></path></svg>',
+          hid: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"></rect><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"></path></svg>',
+          storage: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="12" height="18" rx="2"></rect><path d="M9 7h6M12 15h.01"></path></svg>',
+          video: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"></rect><path d="M16 10l6-3v10l-6-3z"></path></svg>',
+          composite: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect></svg>'
+        };
+        return icons[kind] || icons.bulk;
+      }
+
+      let toastTimer = null;
+      function showToast(message) {
+        const el = document.getElementById("toast");
+        el.textContent = message;
+        el.classList.add("is-visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.classList.remove("is-visible");
+        }, 2800);
+      }
+
+      function appendAudit(code, target, actor, result, detail) {
+        state.audits.unshift({
+          time: nowTime(),
+          code,
+          target,
+          actor,
+          result,
+          detail
+        });
+        if (state.activeView === "security") {
+          renderSecurityView();
+        }
+      }
+
+      /** 判断设备是否受策略阻断（复合设备强制校验指纹与 allow_mask > 0） */
+      function isPolicyBlocked(device) {
+        if (device.category === "composite") {
+          const hashValid = device.auditedDescriptorHash && device.auditedDescriptorHash === device.descriptorHash;
+          const maskNum = device.allowMask ? Number.parseInt(device.allowMask, 16) : 0;
+          return !hashValid || maskNum === 0;
+        }
+        if (device.overrideApproved) {
+          return false;
+        }
+        return !state.policies[device.category];
+      }
+
+      function getDeviceBadgeInfo(device) {
+        if (state.recoveryHold && device.id === state.diagDeviceId) {
+          return { text: "断连待确认", cls: "status-warn" };
+        }
+        if (device.status === "readonly") {
+          return { text: "策略阻止", cls: "status-danger" };
+        }
+        if (isPolicyBlocked(device)) {
+          return { text: device.category === "hid_boot" ? "默认锁定" : "策略阻止", cls: "status-danger" };
+        }
+        if (device.status === "attached_local") {
+          return { text: "已挂载本机", cls: "status-ok" };
+        }
+        if (device.status === "claimed_other") {
+          return { text: "他人独占", cls: "status-warn" };
+        }
+        if (device.status === "exported") {
+          return { text: "空闲可挂载", cls: "status-ok" };
+        }
+        return { text: "本地绑定", cls: "status-neutral" };
+      }
+
+      function getEffectiveMode(device) {
+        if (!OS_META[state.simulatedOs].transparentAvailable) {
+          return "sdk";
+        }
+        return device.mode;
+      }
+
+      /* -------------------------------------------------------------------
+       * 模态框控制
+       * ------------------------------------------------------------------- */
+      let modalConfirmHandler = null;
+
+      function openModal({ title, bodyHtml, confirmLabel, confirmClass, requireText, requireCheck, onConfirm }) {
+        const backdrop = document.getElementById("modalBackdrop");
+        document.getElementById("modalTitle").textContent = title;
+        document.getElementById("modalBody").innerHTML = bodyHtml;
+
+        const foot = document.getElementById("modalFoot");
+        foot.innerHTML = "";
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "btn btn-secondary";
+        cancelBtn.textContent = "取消";
+        cancelBtn.addEventListener("click", closeModal);
+        foot.appendChild(cancelBtn);
+
+        const okBtn = document.createElement("button");
+        okBtn.type = "button";
+        okBtn.className = "btn " + (confirmClass || "btn-primary");
+        okBtn.textContent = confirmLabel || "确认";
+        foot.appendChild(okBtn);
+
+        const validate = () => {
+          let valid = true;
+          if (requireText) {
+            const input = document.getElementById("modalVerifyInput");
+            valid = valid && Boolean(input && input.value.trim().toUpperCase() === requireText);
+          }
+          if (requireCheck) {
+            const cb = document.getElementById("modalVerifyCheck");
+            valid = valid && Boolean(cb && cb.checked);
+          }
+          okBtn.disabled = !valid;
+        };
+
+        if (requireText) {
+          const input = document.getElementById("modalVerifyInput");
+          if (input) {
+            input.addEventListener("input", validate);
+          }
+        }
+        if (requireCheck) {
+          const cb = document.getElementById("modalVerifyCheck");
+          if (cb) {
+            cb.addEventListener("change", validate);
+          }
+        }
+
+        validate();
+        modalConfirmHandler = () => {
+          if (okBtn.disabled) {
+            return;
+          }
+          const result = onConfirm ? onConfirm() : true;
+          if (result !== false) {
+            closeModal();
+          }
+        };
+        okBtn.addEventListener("click", modalConfirmHandler);
+        backdrop.classList.add("is-open");
+
+        const firstInput = backdrop.querySelector("input");
+        if (firstInput) {
+          firstInput.focus();
+        } else {
+          okBtn.focus();
+        }
+      }
+
+      function closeModal() {
+        document.getElementById("modalBackdrop").classList.remove("is-open");
+        modalConfirmHandler = null;
+      }
+
+      /* -------------------------------------------------------------------
+       * 渲染顶部与全局状态
+       * ------------------------------------------------------------------- */
+      function renderChrome() {
+        const titles = {
+          devices: "设备工作台",
+          nodes: "节点与拓扑",
+          diagnostics: "传输诊断",
+          security: "策略与审计",
+          settings: "系统设置"
+        };
+        document.getElementById("pageTitle").textContent = titles[state.activeView];
+
+        const meta = OS_META[state.simulatedOs];
+        document.getElementById("sidebarHostLabel").textContent = meta.hostName;
+        document.getElementById("sidebarCapLabel").textContent = meta.capSummary;
+        document.getElementById("platformNoteText").textContent = meta.note;
+        document.getElementById("navDeviceCount").textContent = String(state.devices.length);
+        document.getElementById("navNodeCount").textContent = String(state.nodes.length);
+
+        document.querySelectorAll("[data-os]").forEach((btn) => {
+          btn.setAttribute("aria-pressed", String(btn.dataset.os === state.simulatedOs));
+        });
+
+        document.querySelectorAll("#mainNav .nav-item").forEach((btn) => {
+          if (btn.dataset.view === state.activeView) {
+            btn.setAttribute("aria-current", "page");
+          } else {
+            btn.removeAttribute("aria-current");
+          }
+        });
+
+        document.querySelectorAll(".view-panel").forEach((panel) => {
+          panel.classList.toggle("is-active", panel.id === "view-" + state.activeView);
+        });
+
+        const primaryBtn = document.getElementById("primaryActionBtn");
+        if (state.activeView === "devices") {
+          primaryBtn.style.display = "inline-flex";
+          primaryBtn.className = "btn btn-secondary";
+          primaryBtn.textContent = "刷新总线";
+        } else if (state.activeView === "nodes") {
+          primaryBtn.style.display = "inline-flex";
+          primaryBtn.className = "btn btn-primary";
+          primaryBtn.textContent = "配对新节点";
+        } else if (state.activeView === "diagnostics") {
+          primaryBtn.style.display = "inline-flex";
+          primaryBtn.className = state.recoveryHold ? "btn btn-secondary" : "btn btn-primary";
+          primaryBtn.textContent = state.recoveryHold ? "已处于断连态" : "模拟断线恢复";
+          primaryBtn.disabled = state.recoveryHold;
+        } else if (state.activeView === "security") {
+          primaryBtn.style.display = "inline-flex";
+          primaryBtn.className = "btn btn-primary";
+          primaryBtn.disabled = false;
+          primaryBtn.textContent = "导出审计摘要";
+        } else {
+          primaryBtn.style.display = "none";
+        }
+
+        if (state.activeView !== "diagnostics") {
+          primaryBtn.disabled = false;
+        }
+
+        document.getElementById("recoveryBanner").style.display = state.recoveryHold ? "flex" : "none";
+
+        const isDark = state.theme === "dark";
+        document.documentElement.setAttribute("data-theme", state.theme);
+        document.getElementById("themeIconSun").style.display = isDark ? "block" : "none";
+        document.getElementById("themeIconMoon").style.display = isDark ? "none" : "block";
+        document.querySelectorAll("#settingsThemeSeg [data-theme-val]").forEach((b) => {
+          b.setAttribute("aria-pressed", String(b.dataset.themeVal === state.theme));
+        });
+      }
+
+      /* -------------------------------------------------------------------
+       * 渲染视图 1：设备工作台
+       * ------------------------------------------------------------------- */
+      function getFilteredDevices() {
+        const q = state.searchQuery.trim().toLowerCase();
+        return state.devices.filter((d) => {
+          const blocked = isPolicyBlocked(d) || d.status === "readonly";
+          if (state.scopeFilter === "local" && d.origin !== "local") return false;
+          if (state.scopeFilter === "remote" && d.origin !== "remote") return false;
+          if (state.scopeFilter === "claimed" && d.status !== "claimed_other" && d.status !== "attached_local") return false;
+          if (state.scopeFilter === "blocked" && !blocked) return false;
+          if (state.categoryFilter !== "all" && d.category !== state.categoryFilter) return false;
+          if (q) {
+            const hay = [d.name, d.vidpid, d.busid, d.nodeName, CATEGORY_META[d.category].label].join(" ").toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      }
+
+      function renderDevicesView() {
+        const rows = getFilteredDevices();
+        const tbody = document.getElementById("deviceTableBody");
+        const empty = document.getElementById("deviceEmptyState");
+        tbody.innerHTML = "";
+
+        if (rows.length === 0) {
+          empty.style.display = "block";
+        } else {
+          empty.style.display = "none";
+          rows.forEach((dev) => {
+            const tr = document.createElement("tr");
+            tr.className = dev.id === state.selectedDeviceId ? "is-selected" : "";
+            tr.tabIndex = 0;
+
+            const badge = getDeviceBadgeInfo(dev);
+            const effMode = getEffectiveMode(dev);
+            const modeLabel = effMode === "transparent" ? "透明模式" : "SDK 模式";
+
+            tr.innerHTML = `
+              <td>
+                <div class="device-cell">
+                  <div class="device-glyph" aria-hidden="true">${getDeviceGlyph(CATEGORY_META[dev.category].glyph)}</div>
+                  <div>
+                    <div class="device-name">${escapeHtml(dev.name)}</div>
+                    <div class="device-sub">${escapeHtml(CATEGORY_META[dev.category].label)} · ${escapeHtml(dev.nodeName)}</div>
+                  </div>
+                </div>
+              </td>
+              <td class="mono">${escapeHtml(dev.vidpid)}</td>
+              <td class="mono">${escapeHtml(dev.busid)}</td>
+              <td><span class="status-cell ${badge.cls}">${escapeHtml(badge.text)}</span></td>
+              <td>${escapeHtml(modeLabel)}</td>
+            `;
+
+            const selectRow = () => {
+              state.selectedDeviceId = dev.id;
+              renderDevicesView();
+            };
+            tr.addEventListener("click", selectRow);
+            tr.addEventListener("keydown", (e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                selectRow();
+              }
+            });
+            tbody.appendChild(tr);
+          });
+        }
+
+        const claimedCount = state.devices.filter((d) => d.status === "claimed_other" || d.status === "attached_local").length;
+        const blockedCount = state.devices.filter((d) => isPolicyBlocked(d) || d.status === "readonly").length;
+        document.getElementById("deviceSummaryText").textContent =
+          `显示 ${rows.length} / ${state.devices.length} 台 · 已独占 ${claimedCount} · 受限 ${blockedCount}`;
+
+        renderInspector();
+      }
+
+      function renderInspector() {
+        const panel = document.getElementById("deviceInspector");
+        const dev = state.devices.find((d) => d.id === state.selectedDeviceId) || state.devices[0];
+        if (!dev) {
+          panel.innerHTML = '<div class="empty-state">请选择左侧设备查看详情。</div>';
+          return;
+        }
+
+        const badge = getDeviceBadgeInfo(dev);
+        const osMeta = OS_META[state.simulatedOs];
+        const effMode = getEffectiveMode(dev);
+        const blocked = isPolicyBlocked(dev);
+
+        let noticeHtml = "";
+        if (state.recoveryHold && dev.id === state.diagDeviceId) {
+          noticeHtml = `<div class="notice-box notice-warn">当前会话已断连并暂停自动重连。请在「诊断」视图人工确认是否恢复或安全释放租约。</div>`;
+        } else if (dev.status === "readonly") {
+          noticeHtml = `<div class="notice-box notice-danger">${escapeHtml(dev.note)}</div>`;
+        } else if (blocked) {
+          noticeHtml = `<div class="notice-box notice-danger">${escapeHtml(dev.note)}</div>`;
+        } else if (!osMeta.transparentAvailable) {
+          noticeHtml = `<div class="notice-box notice-info">${escapeHtml(osMeta.transparentReason)}</div>`;
+        } else if (dev.overrideApproved) {
+          noticeHtml = `<div class="notice-box notice-warn">管理员已覆写此设备的默认安全限制，操作结果已写入审计日志。</div>`;
+        }
+
+        let primaryBtnHtml = "";
+        let actionKey = "";
+        const hasInterfaces = Array.isArray(dev.interfaces) && dev.interfaces.length > 0;
+        if (dev.status === "readonly") {
+          primaryBtnHtml = `<button class="btn btn-secondary" type="button" disabled>首版仅支持只读检查</button>`;
+        } else if (hasInterfaces && blocked) {
+          actionKey = "audit_drawer";
+          primaryBtnHtml = `<button class="btn btn-primary" type="button" id="inspectorPrimaryBtn">打开接口级审计抽屉</button>`;
+        } else if (blocked) {
+          actionKey = "override";
+          primaryBtnHtml = `<button class="btn btn-danger" type="button" id="inspectorPrimaryBtn">风险覆写解锁</button>`;
+        } else if (dev.status === "local") {
+          actionKey = "export";
+          primaryBtnHtml = `<button class="btn btn-primary" type="button" id="inspectorPrimaryBtn">导出共享设备</button>`;
+        } else if (dev.status === "exported") {
+          actionKey = dev.origin === "local" ? "unexport" : "mount";
+          primaryBtnHtml = `<button class="btn btn-primary" type="button" id="inspectorPrimaryBtn">${dev.origin === "local" ? "停止导出并恢复驱动" : "挂载到本机"}</button>`;
+        } else if (dev.status === "attached_local") {
+          actionKey = "release";
+          primaryBtnHtml = `<button class="btn btn-secondary" type="button" id="inspectorPrimaryBtn">安全释放并解绑</button>`;
+        } else if (dev.status === "claimed_other") {
+          actionKey = "revoke";
+          primaryBtnHtml = `<button class="btn btn-danger" type="button" id="inspectorPrimaryBtn">申请强制回收租约</button>`;
+        }
+
+        const endpointsHtml = dev.endpoints
+          .map(
+            (ep) => `
+            <div class="ep-row">
+              <span class="mono">${escapeHtml(ep.addr)}</span>
+              <span style="color: var(--text-secondary)">${escapeHtml(ep.type)} · ${escapeHtml(ep.maxPkt)}</span>
+            </div>`
+          )
+          .join("");
+
+        panel.innerHTML = `
+          <div class="inspector-head">
+            <div class="inspector-title-row">
+              <h2 class="inspector-title">${escapeHtml(dev.name)}</h2>
+              <span class="status-cell ${badge.cls}">${escapeHtml(badge.text)}</span>
+            </div>
+            <p class="inspector-desc">${escapeHtml(dev.vendor)} · ${escapeHtml(CATEGORY_META[dev.category].label)}</p>
+          </div>
+
+          ${noticeHtml}
+
+          <div class="inspector-section">
+            <h3 class="section-label">硬件与租约信息</h3>
+            <div class="kv-grid">
+              <div class="kv-item">
+                <span class="kv-k">VID:PID</span>
+                <span class="kv-v mono">${escapeHtml(dev.vidpid)}</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-k">BusID</span>
+                <span class="kv-v mono">${escapeHtml(dev.busid)}</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-k">所属节点</span>
+                <span class="kv-v">${escapeHtml(dev.nodeName)}</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-k">USB 速率</span>
+                <span class="kv-v">${escapeHtml(dev.speed.split(" ")[0])} ${escapeHtml(dev.speed.split(" ")[1] || "")}</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-k">驱动状态</span>
+                <span class="kv-v mono" title="${escapeHtml(dev.driver)}">${escapeHtml(dev.driver)}</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-k">独占持有者</span>
+                <span class="kv-v">${escapeHtml(dev.owner || "空闲")}</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-k">租约策略</span>
+                <span class="kv-v">${escapeHtml(dev.ttl)}</span>
+              </div>
+              <div class="kv-item">
+                <span class="kv-k">RTT 延迟</span>
+                <span class="kv-v">${dev.rttMs !== null ? dev.rttMs.toFixed(1) + " ms" : "未建链"}</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="inspector-section">
+            <h3 class="section-label">接入模式</h3>
+            <div class="segmented" role="group" aria-label="选择设备接入模式" style="width:100%">
+              <button class="seg-option" data-mode="transparent" aria-pressed="${effMode === "transparent"}" ${!osMeta.transparentAvailable ? "disabled" : ""} type="button" style="flex:1">透明模式</button>
+              <button class="seg-option" data-mode="sdk" aria-pressed="${effMode === "sdk"}" type="button" style="flex:1">SDK 模式</button>
+            </div>
+            <p class="inspector-desc">${effMode === "transparent" ? "远程设备直接以虚拟 USB 出现在操作系统设备树中。" : "通过用户态 API 安全访问，无需安装系统级虚拟总线驱动。"}</p>
+          </div>
+
+          <div class="inspector-section">
+            <h3 class="section-label">端点摘要</h3>
+            <div class="ep-list">${endpointsHtml}</div>
+          </div>
+
+          <div class="inspector-actions">
+            ${primaryBtnHtml}
+            ${hasInterfaces && actionKey !== "audit_drawer" ? `<button class="btn btn-secondary" type="button" id="openAuditDrawerSecondary">查看或修改接口审计</button>` : ""}
+            <button class="link-btn" type="button" id="jumpDiagBtn">在诊断视图中查看该设备协议流</button>
+          </div>
+        `;
+
+        panel.querySelectorAll("[data-mode]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            if (btn.disabled) return;
+            dev.mode = btn.dataset.mode;
+            appendAudit("MODE_SWITCH", `${dev.vidpid} (${dev.busid})`, OS_META[state.simulatedOs].hostName, "已更新", `接入模式切换为 ${dev.mode === "transparent" ? "透明模式" : "SDK 模式"}`);
+            showToast(`已切换 ${dev.name} 为${dev.mode === "transparent" ? "透明模式" : "SDK 模式"}`);
+            renderDevicesView();
+          });
+        });
+
+        const primaryBtn = document.getElementById("inspectorPrimaryBtn");
+        if (primaryBtn) {
+          primaryBtn.addEventListener("click", () => handleDeviceAction(dev, actionKey));
+        }
+
+        const secondaryAuditBtn = document.getElementById("openAuditDrawerSecondary");
+        if (secondaryAuditBtn) {
+          secondaryAuditBtn.addEventListener("click", () => openInterfaceAuditDrawer(dev));
+        }
+
+        document.getElementById("jumpDiagBtn").addEventListener("click", () => {
+          state.diagDeviceId = dev.id;
+          state.activeView = "diagnostics";
+          renderAll();
+        });
+      }
+
+      /* -------------------------------------------------------------------
+       * 自定义接口级审计抽屉：支持逐接口审查与生成 interface_allow_mask
+       * ------------------------------------------------------------------- */
+      let auditDraft = null;
+      let auditDraftDeviceId = null;
+      let auditHighRiskAck = false;
+
+      /** 计算二态接口白名单掩码（移除虚假 readonly，仅统计 allow） */
+      function computeAllowMask(interfaces) {
+        let mask = 0;
+        interfaces.forEach((iface) => {
+          if (iface.decision === "allow") {
+            mask |= (1 << iface.num);
+          }
+        });
+        return "0x" + (mask >>> 0).toString(16).toUpperCase().padStart(8, "0");
+      }
+
+      function openInterfaceAuditDrawer(dev) {
+        auditDraftDeviceId = dev.id;
+        auditDraft = (dev.interfaces || []).map((item) => Object.assign({}, item));
+        auditHighRiskAck = false;
+        renderAuditDrawer();
+        document.getElementById("auditDrawerBackdrop").classList.add("is-open");
+        document.getElementById("auditDrawerCloseBtn").focus();
+      }
+
+      function closeInterfaceAuditDrawer() {
+        document.getElementById("auditDrawerBackdrop").classList.remove("is-open");
+        auditDraft = null;
+        auditDraftDeviceId = null;
+        auditHighRiskAck = false;
+      }
+
+      function renderAuditDrawer() {
+        const dev = state.devices.find((d) => d.id === auditDraftDeviceId);
+        if (!dev || !auditDraft) return;
+
+        document.getElementById("auditDrawerTitle").textContent = "接口级安全审计";
+        document.getElementById("auditDrawerSubtitle").textContent =
+          `${dev.name} · ${dev.vidpid} · 描述符 ${dev.descriptorHash || "未计算"}`;
+
+        const hasRiskAllowed = auditDraft.some((i) => i.risk === "high" && i.decision !== "isolate");
+        const allowedCount = auditDraft.filter((i) => i.decision !== "isolate").length;
+        const maskHex = computeAllowMask(auditDraft);
+
+        const rowsHtml = auditDraft
+          .map((iface, idx) => {
+            const riskCls = iface.risk === "high" ? "status-danger" : iface.risk === "medium" ? "status-warn" : "status-ok";
+            const riskText = iface.risk === "high" ? "高风险" : iface.risk === "medium" ? "中风险" : "低风险";
+            return `
+              <div class="audit-iface-row">
+                <div class="audit-iface-top">
+                  <span class="audit-iface-title">IF#${iface.num} · ${escapeHtml(iface.name)}</span>
+                  <span class="status-cell ${riskCls}">${riskText}</span>
+                </div>
+                <div class="audit-iface-meta">
+                  <span>类代码：<span class="mono">${escapeHtml(iface.classCode)}</span></span>
+                  <span>绑定驱动：<span class="mono">${escapeHtml(iface.driver)}</span></span>
+                </div>
+                <div class="audit-iface-meta">
+                  <span>端点：<span class="mono">${escapeHtml(iface.endpoints)}</span></span>
+                </div>
+                <div class="segmented" role="group" aria-label="接口 ${iface.num} 审计决策">
+                  <button class="seg-option" type="button" data-if-idx="${idx}" data-dec="allow" aria-pressed="${iface.decision === "allow"}">允许</button>
+                  <button class="seg-option" type="button" data-if-idx="${idx}" data-dec="isolate" aria-pressed="${iface.decision === "isolate"}">隔离阻止</button>
+                </div>
+                <input class="audit-note-input" type="text" data-if-note="${idx}" value="${escapeHtml(iface.note)}" placeholder="填写该接口审核备注" aria-label="接口 ${iface.num} 审核备注" />
+              </div>
+            `;
+          })
+          .join("");
+
+        document.getElementById("auditDrawerBody").innerHTML = `
+          <div class="notice-box notice-info">
+            本平台遵循整机独占原则，不支持将同一复合设备拆给多个客户端。此处结论用于判定整机能否导出，并生成下发给 Agent 与 SDK 模式的接口白名单位图。描述符指纹变更后审计结论将自动失效。
+          </div>
+          ${hasRiskAllowed ? `<div class="notice-box notice-danger">检测到高风险接口（如 Mass Storage）未处于隔离状态，保存前必须确认风险知情。</div>` : ""}
+          <div class="audit-iface-list">${rowsHtml}</div>
+        `;
+
+        document.getElementById("auditDrawerFoot").innerHTML = `
+          ${hasRiskAllowed ? `
+            <label class="check-row">
+              <input type="checkbox" id="auditHighRiskCheck" ${auditHighRiskAck ? "checked" : ""} />
+              <span>我已了解放行高风险接口可能导致数据损坏，并保留整机独占与不重放 OUT 策略。</span>
+            </label>
+          ` : ""}
+          <div class="drawer-foot-row">
+            <div class="mask-readout">
+              允许接口 <strong id="auditAllowedCount">${allowedCount}/${auditDraft.length}</strong> · <span class="mono">allow_mask=${maskHex}</span>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button class="btn btn-secondary" type="button" id="auditCancelBtn">取消</button>
+              <button class="btn btn-primary" type="button" id="auditSaveBtn" ${hasRiskAllowed && !auditHighRiskAck ? "disabled" : ""}>保存审计结论</button>
+            </div>
+          </div>
+        `;
+
+        document.querySelectorAll("#auditDrawerBody [data-if-idx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const idx = Number(btn.dataset.ifIdx);
+            auditDraft[idx].decision = btn.dataset.dec;
+            if (!auditDraft.some((i) => i.risk === "high" && i.decision !== "isolate")) {
+              auditHighRiskAck = false;
+            }
+            renderAuditDrawer();
+          });
+        });
+
+        document.querySelectorAll("#auditDrawerBody [data-if-note]").forEach((input) => {
+          input.addEventListener("input", () => {
+            auditDraft[Number(input.dataset.ifNote)].note = input.value;
+          });
+        });
+
+        const riskCheck = document.getElementById("auditHighRiskCheck");
+        if (riskCheck) {
+          riskCheck.addEventListener("change", () => {
+            auditHighRiskAck = riskCheck.checked;
+            document.getElementById("auditSaveBtn").disabled = !auditHighRiskAck;
+          });
+        }
+
+        document.getElementById("auditCancelBtn").addEventListener("click", closeInterfaceAuditDrawer);
+        document.getElementById("auditSaveBtn").addEventListener("click", () => {
+          dev.interfaces = auditDraft.map((item) => Object.assign({}, item));
+          dev.auditedDescriptorHash = dev.descriptorHash || null;
+          dev.allowMask = maskHex;
+          if (allowedCount > 0) {
+            dev.overrideApproved = true;
+            dev.status = "exported";
+            dev.ttl = `已审计 (${maskHex})`;
+            appendAudit("INTERFACE_AUDIT", `${dev.vidpid} (${dev.busid})`, OS_META[state.simulatedOs].hostName, hasRiskAllowed ? "人工覆写" : "通过", `整机接口审计完成，放行 ${allowedCount}/${dev.interfaces.length} 个接口，allow_mask=${maskHex}`);
+            showToast(`已保存接口审计并开放 ${dev.name}（allow_mask=${maskHex}）`);
+          } else {
+            dev.overrideApproved = false;
+            dev.status = "local";
+            dev.ttl = "全部接口已隔离";
+            appendAudit("INTERFACE_AUDIT", `${dev.vidpid} (${dev.busid})`, OS_META[state.simulatedOs].hostName, "已阻止", "所有接口均已隔离，维持默认阻止状态");
+            showToast(`已将 ${dev.name} 所有接口隔离`);
+          }
+          closeInterfaceAuditDrawer();
+          renderAll();
+        });
+      }
+
+      function handleDeviceAction(dev, actionKey) {
+        const hostName = OS_META[state.simulatedOs].hostName;
+        if (actionKey === "audit_drawer") {
+          openInterfaceAuditDrawer(dev);
+          return;
+        }
+        if (actionKey === "override") {
+          openModal({
+            title: "确认覆写默认安全策略",
+            confirmLabel: "确认解锁并记录审计",
+            confirmClass: "btn-danger",
+            requireText: "OVERRIDE",
+            requireCheck: true,
+            bodyHtml: `
+              <div class="notice-box notice-danger">${escapeHtml(dev.note)}</div>
+              <p>解锁后，该设备仅在本次会话允许导出或申请租约；发生断连时仍不会自动重连。</p>
+              <label class="check-row">
+                <input type="checkbox" id="modalVerifyCheck" />
+                <span>我已了解数据损坏或输入失控风险，并确认写入审计日志。</span>
+              </label>
+              <label class="modal-field">
+                <span>请输入 <span class="mono">OVERRIDE</span> 以继续</span>
+                <input class="modal-input mono" id="modalVerifyInput" type="text" autocomplete="off" placeholder="OVERRIDE" />
+              </label>
+            `,
+            onConfirm: () => {
+              dev.overrideApproved = true;
+              dev.status = "exported";
+              dev.ttl = "TTL 60s（受限短租约）";
+              appendAudit("POLICY_OVERRIDE", `${dev.vidpid} (${dev.busid})`, hostName, "人工覆写", "用户确认风险并输入 OVERRIDE 解锁默认限制");
+              showToast(`已解锁 ${dev.name}，当前进入受限可挂载状态`);
+              renderDevicesView();
+            }
+          });
+          return;
+        }
+
+        if (actionKey === "export") {
+          dev.status = "exported";
+          dev.driver = "usbip_host (已导出)";
+          appendAudit("DEVICE_EXPORT", `${dev.vidpid} (${dev.busid})`, hostName, "完成", "已解绑本地驱动并开放独占租约申请");
+          showToast(`已导出 ${dev.name}`);
+          renderDevicesView();
+          return;
+        }
+
+        if (actionKey === "unexport") {
+          dev.status = "local";
+          dev.owner = null;
+          dev.driver = "本地原驱动 (已恢复)";
+          appendAudit("REBIND_DRIVER", `${dev.vidpid} (${dev.busid})`, hostName, "完成", "已停止导出并恢复本地原驱动");
+          showToast(`已停止导出 ${dev.name} 并恢复本地驱动`);
+          renderDevicesView();
+          return;
+        }
+
+        if (actionKey === "mount") {
+          dev.status = "attached_local";
+          dev.owner = hostName;
+          dev.rttMs = 2.4;
+          dev.ttl = "TTL 60s（5s 心跳）";
+          appendAudit("CLAIM_GRANT", `${dev.vidpid} (${dev.busid})`, hostName, "允许", `通过 ${getEffectiveMode(dev) === "transparent" ? "透明模式" : "SDK 模式"} 获取整机独占租约`);
+          showToast(`已挂载 ${dev.name} 到 ${hostName}`);
+          renderDevicesView();
+          return;
+        }
+
+        if (actionKey === "release") {
+          dev.status = "exported";
+          dev.owner = null;
+          dev.ttl = "TTL 60s（上限 3600s）";
+          if (state.diagDeviceId === dev.id) {
+            state.recoveryHold = false;
+          }
+          appendAudit("LEASE_RELEASE", `${dev.vidpid} (${dev.busid})`, hostName, "完成", "已发送 UNLINK 并释放整机独占租约");
+          showToast(`已安全释放 ${dev.name}`);
+          renderAll();
+          return;
+        }
+
+        if (actionKey === "revoke") {
+          const prevOwner = dev.owner || "未知节点";
+          openModal({
+            title: "申请强制回收独占租约",
+            confirmLabel: "强制回收租约",
+            confirmClass: "btn-danger",
+            requireCheck: true,
+            bodyHtml: `
+              <div class="notice-box notice-warn">当前持有者：<strong>${escapeHtml(prevOwner)}</strong>。强制回收会中断其进行中的 URB 传输，可能导致远端未提交数据丢失。</div>
+              <p>系统将在回收前发送 UNLINK 清理指令，并记录此次强制操作至审计日志。</p>
+              <label class="check-row">
+                <input type="checkbox" id="modalVerifyCheck" />
+                <span>我确认已通知持有者或确认对端已经离线。</span>
+              </label>
+            `,
+            onConfirm: () => {
+              dev.status = "exported";
+              dev.owner = null;
+              dev.ttl = "TTL 60s（上限 3600s）";
+              if (state.diagDeviceId === dev.id) {
+                state.recoveryHold = false;
+              }
+              appendAudit("FORCE_REVOKE", `${dev.vidpid} (${dev.busid})`, hostName, "已回收", `强制回收原持有者 ${prevOwner} 的独占租约`);
+              showToast(`已回收 ${dev.name} 的租约`);
+              renderAll();
+            }
+          });
+        }
+      }
+
+      /* -------------------------------------------------------------------
+       * 渲染视图 2：节点与拓扑
+       * ------------------------------------------------------------------- */
+      function renderNodesView() {
+        const svg = document.getElementById("topologySvg");
+        const nodeById = Object.fromEntries(state.nodes.map((n) => [n.id, n]));
+        const linux = nodeById["node-linux"];
+        const relay = nodeById["node-relay"];
+        const win = nodeById["node-win"];
+        const mac = nodeById["node-mac"];
+
+        const lines = [];
+        if (linux && relay) {
+          lines.push(`<line x1="${linux.x + 170}" y1="${linux.y + 38}" x2="${relay.x}" y2="${relay.y + 38}" stroke="var(--accent)" stroke-width="2" />`);
+        }
+        if (relay && win) {
+          lines.push(`<line x1="${relay.x + 170}" y1="${relay.y + 38}" x2="${win.x}" y2="${win.y + 38}" stroke="var(--state-ok)" stroke-width="2" />`);
+        }
+        if (relay && mac) {
+          lines.push(`<line x1="${relay.x + 170}" y1="${relay.y + 38}" x2="${mac.x}" y2="${mac.y + 38}" stroke="var(--border-strong)" stroke-width="2" stroke-dasharray="5 4" />`);
+        }
+
+        const extraNodes = state.nodes.slice(4);
+        extraNodes.forEach((n, idx) => {
+          n.x = 310;
+          n.y = 172 + idx * 0;
+          if (relay) {
+            lines.push(`<line x1="${relay.x + 85}" y1="${relay.y + 76}" x2="${n.x + 85}" y2="${n.y}" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 4" />`);
+          }
+        });
+
+        const nodeRects = state.nodes
+          .map((n) => {
+            const isSel = n.id === state.selectedNodeId;
+            return `
+              <g class="topo-node ${isSel ? "is-selected" : ""}" data-node-id="${escapeHtml(n.id)}" tabindex="0" role="button" aria-label="选择节点 ${escapeHtml(n.name)}">
+                <rect x="${n.x}" y="${n.y}" width="170" height="76" rx="8"></rect>
+                <text x="${n.x + 14}" y="${n.y + 28}" fill="var(--text-primary)" font-size="14" font-weight="600" font-family="var(--font-sans)">${escapeHtml(n.name)}</text>
+                <text x="${n.x + 14}" y="${n.y + 49}" fill="var(--text-secondary)" font-size="13" font-family="var(--font-sans)">${escapeHtml(n.role)}</text>
+                <text x="${n.x + 14}" y="${n.y + 66}" fill="var(--text-muted)" font-size="13" font-family="var(--font-mono)">${escapeHtml(n.latency)}</text>
+              </g>
+            `;
+          })
+          .join("");
+
+        svg.innerHTML = lines.join("") + `
+          <rect x="220" y="109" width="68" height="22" rx="4" fill="var(--bg-canvas)" />
+          <text x="254" y="125" fill="var(--text-secondary)" font-size="13" text-anchor="middle" font-family="var(--font-mono)">TLS 1.3</text>
+          <rect x="502" y="80" width="44" height="22" rx="4" fill="var(--bg-canvas)" />
+          <text x="524" y="96" fill="var(--state-ok)" font-size="13" text-anchor="middle" font-family="var(--font-mono)">UDE</text>
+          <rect x="502" y="138" width="44" height="22" rx="4" fill="var(--bg-canvas)" />
+          <text x="524" y="154" fill="var(--text-secondary)" font-size="13" text-anchor="middle" font-family="var(--font-mono)">SDK</text>
+        ` + nodeRects;
+
+        svg.querySelectorAll("[data-node-id]").forEach((el) => {
+          const selectNode = () => {
+            state.selectedNodeId = el.dataset.nodeId;
+            renderNodesView();
+          };
+          el.addEventListener("click", selectNode);
+          el.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectNode();
+            }
+          });
+        });
+
+        const cur = state.nodes.find((n) => n.id === state.selectedNodeId) || state.nodes[0];
+        document.getElementById("nodeDetailStrip").innerHTML = `
+          <div class="kv-item">
+            <span class="kv-k">节点名称</span>
+            <span class="kv-v">${escapeHtml(cur.name)} · ${escapeHtml(cur.os)}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-k">地址与角色</span>
+            <span class="kv-v mono">${escapeHtml(cur.addr)}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-k">证书指纹</span>
+            <span class="kv-v mono">${escapeHtml(cur.fingerprint)}</span>
+          </div>
+          <div class="kv-item">
+            <span class="kv-k">数据面能力</span>
+            <span class="kv-v">${escapeHtml(cur.mode)}</span>
+          </div>
+        `;
+      }
+
+      /* -------------------------------------------------------------------
+       * 渲染视图 3：传输诊断
+       * ------------------------------------------------------------------- */
+      function renderDiagnosticsView() {
+        const sel = document.getElementById("diagSessionSelect");
+        sel.innerHTML = state.devices
+          .map((d) => `<option value="${escapeHtml(d.id)}" ${d.id === state.diagDeviceId ? "selected" : ""}>${escapeHtml(d.name)} (${escapeHtml(d.busid)})</option>`)
+          .join("");
+
+        const activeDev = state.devices.find((d) => d.id === state.diagDeviceId) || state.devices[0];
+        const hold = state.recoveryHold;
+
+        document.getElementById("diagRecoverBtn").style.display = hold ? "inline-flex" : "none";
+        document.getElementById("diagForceReleaseBtn").style.display = hold ? "inline-flex" : "none";
+
+        const steps = hold
+          ? [
+              { label: "发现", cls: "is-done" },
+              { label: "mTLS 认证", cls: "is-done" },
+              { label: "租约锁定", cls: "is-done" },
+              { label: "驱动解绑", cls: "is-done" },
+              { label: "断连待人工确认", cls: "is-hold" },
+              { label: "安全释放", cls: "" }
+            ]
+          : [
+              { label: "发现", cls: "is-done" },
+              { label: "mTLS 认证", cls: "is-done" },
+              { label: "租约锁定", cls: "is-done" },
+              { label: "驱动解绑", cls: "is-done" },
+              { label: "URB 转发中", cls: "is-active" },
+              { label: "释放恢复", cls: "" }
+            ];
+
+        document.getElementById("fsmTrack").innerHTML = steps
+          .map((s, i) => `${i > 0 ? '<span class="fsm-sep" aria-hidden="true"></span>' : ""}<span class="fsm-step ${s.cls}">${escapeHtml(s.label)}</span>`)
+          .join("");
+
+        document.getElementById("diagChartHint").textContent = hold
+          ? "采样已在断连时刻冻结，等待人工确认重连或释放租约"
+          : `正在观测 ${activeDev.name} · USB/IP v1.1.1 控制与数据面心跳`;
+
+        renderLatencyChart(hold);
+
+        const lastRtt = hold ? "中断" : (state.latencySeries[state.latencySeries.length - 1].toFixed(1) + " ms");
+        document.getElementById("diagMetricsSide").innerHTML = `
+          <div class="metric-row">
+            <span class="metric-k">当前 RTT</span>
+            <span class="metric-v" style="color:${hold ? "var(--state-warn)" : "var(--text-primary)"}">${lastRtt}</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-k">平均吞吐</span>
+            <span class="metric-v">${hold ? "0 KB/s" : "412 KB/s"}</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-k">UNLINK 超时</span>
+            <span class="metric-v">${hold ? "2 次" : "1 次"}</span>
+          </div>
+          <div class="metric-row">
+            <span class="metric-k">传输加密</span>
+            <span class="metric-v" style="font-size:14px; color:${state.tlsStrict ? "var(--state-ok)" : "var(--state-danger)"}">${state.tlsStrict ? "TLS 1.3 已启用" : "已降级（高风险）"}</span>
+          </div>
+        `;
+
+        const filteredLogs = state.urbLogs.filter((l) => state.urbFilter === "ALL" || l.cmd === state.urbFilter);
+        document.getElementById("urbLogBody").innerHTML = filteredLogs
+          .map((l) => {
+            const stCls = l.status.includes("TIMEOUT")
+              ? "status-danger"
+              : l.status.includes("ABORT")
+                ? "status-warn"
+                : l.status.includes("OK") || l.status === "SENT"
+                  ? "status-ok"
+                  : "status-danger";
+            return `
+              <tr>
+                <td class="mono">${escapeHtml(l.time)}</td>
+                <td class="mono">${escapeHtml(l.seq)}</td>
+                <td>${escapeHtml(l.dir)}</td>
+                <td class="mono">${escapeHtml(l.cmd)}</td>
+                <td class="mono">${escapeHtml(l.ep)}</td>
+                <td class="mono">${escapeHtml(l.len)}</td>
+                <td><span class="status-cell ${stCls}">${escapeHtml(l.status)}</span></td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
+
+      function renderLatencyChart(hold) {
+        const svg = document.getElementById("latencyChartSvg");
+        const pts = state.latencySeries;
+        const w = 640;
+        const h = 196;
+        const padL = 40;
+        const padR = 16;
+        const padT = 16;
+        const padB = 28;
+        const innerW = w - padL - padR;
+        const innerH = h - padT - padB;
+        const maxV = 6;
+
+        const gridLines = [0, 2, 4, 6]
+          .map((val) => {
+            const y = padT + innerH - (val / maxV) * innerH;
+            return `
+              <line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--border-hairline)" stroke-width="1" />
+              <text x="${padL - 8}" y="${y + 4}" text-anchor="end" fill="var(--text-muted)" font-size="13">${val}</text>
+            `;
+          })
+          .join("");
+
+        const activePts = hold ? pts.slice(0, 8) : pts;
+        const coords = activePts.map((v, i) => {
+          const x = padL + (i / (pts.length - 1)) * innerW;
+          const y = padT + innerH - (Math.min(v, maxV) / maxV) * innerH;
+          return [x, y];
+        });
+
+        const pathD = coords.map((c, i) => `${i === 0 ? "M" : "L"} ${c[0].toFixed(1)} ${c[1].toFixed(1)}`).join(" ");
+        const strokeColor = hold ? "var(--state-warn)" : "var(--accent)";
+        const last = coords[coords.length - 1];
+
+        const breakLine = hold
+          ? `<line x1="${last[0]}" y1="${padT}" x2="${last[0]}" y2="${padT + innerH}" stroke="var(--state-warn)" stroke-width="1.5" stroke-dasharray="4 4" />
+             <text x="${last[0] + 8}" y="${padT + 18}" fill="var(--state-warn)" font-size="13" font-weight="600">链路中断（已暂停重连）</text>`
+          : "";
+
+        svg.innerHTML = `
+          ${gridLines}
+          <text x="${padL}" y="${h - 6}" fill="var(--text-muted)" font-size="13">-60s</text>
+          <text x="${w / 2}" y="${h - 6}" text-anchor="middle" fill="var(--text-muted)" font-size="13">RTT 延迟（ms）</text>
+          <text x="${w - padR}" y="${h - 6}" text-anchor="end" fill="var(--text-muted)" font-size="13">当前</text>
+          <path d="${pathD}" fill="none" stroke="${strokeColor}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" />
+          <circle cx="${last[0]}" cy="${last[1]}" r="4.5" fill="${strokeColor}" />
+          ${breakLine}
+        `;
+      }
+
+      /* -------------------------------------------------------------------
+       * 渲染视图 4：策略与审计
+       * ------------------------------------------------------------------- */
+      function renderSecurityView() {
+        const policyDefs = [
+          { key: "uart", name: "串口 UART", desc: "允许导出 FTDI、CP210x 等串口设备" },
+          { key: "bulk", name: "自定义 Bulk / 调试器", desc: "允许导出 ST-LINK、J-Link 等自定义端点设备" },
+          { key: "printer", name: "打印机", desc: "允许导出无状态 USB 打印队列设备" },
+          { key: "hid_boot", name: "启动关键输入（HID Boot）", desc: "默认关闭，防止断开后失去本机键盘或鼠标控制" },
+          { key: "storage", name: "大容量存储（MSC）", desc: "默认关闭，降低断线重连引起文件系统损坏风险" },
+          { key: "composite", name: "未验证复合设备", desc: "默认关闭，需逐接口完成安全审计" }
+        ];
+
+        const policyEl = document.getElementById("policyList");
+        policyEl.innerHTML = policyDefs
+          .map(
+            (p) => `
+            <div class="policy-row">
+              <div class="policy-info">
+                <div class="policy-name">${escapeHtml(p.name)}</div>
+                <div class="policy-desc">${escapeHtml(p.desc)}</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" aria-label="${escapeHtml(p.name)}" data-policy-key="${p.key}" ${state.policies[p.key] ? "checked" : ""} />
+                <span class="switch-track"></span>
+              </label>
+            </div>`
+          )
+          .join("");
+
+        policyEl.querySelectorAll("[data-policy-key]").forEach((cb) => {
+          cb.addEventListener("change", () => {
+            const key = cb.dataset.policyKey;
+            state.policies[key] = cb.checked;
+            appendAudit(
+              "POLICY_UPDATE",
+              CATEGORY_META[key].label,
+              OS_META[state.simulatedOs].hostName,
+              cb.checked ? "已放开" : "已阻止",
+              `更新默认类别准入策略为${cb.checked ? "允许共享" : "默认阻止"}`
+            );
+            showToast(`已${cb.checked ? "允许" : "阻止"}${CATEGORY_META[key].label}共享`);
+          });
+        });
+
+        document.getElementById("guardrailList").innerHTML = `
+          <div class="policy-row">
+            <div class="policy-info">
+              <div class="policy-name">强制 TLS 1.3 over TCP</div>
+              <div class="policy-desc">验证对端 mTLS 证书指纹，与 USB/IP 有序字节流保持兼容</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" aria-label="强制 TLS 1.3 over TCP" id="tlsStrictToggle" ${state.tlsStrict ? "checked" : ""} />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="policy-row">
+            <div class="policy-info">
+              <div class="policy-name">协议边界限流与长度校验</div>
+              <div class="policy-desc">校验描述符、端点地址与 URB 长度，上限 1024 URB/s</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" aria-label="协议边界限流与长度校验" id="rateLimitToggle" ${state.rateLimitEnabled ? "checked" : ""} />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="policy-row">
+            <div class="policy-info">
+              <div class="policy-name">默认租约 TTL / 最大上限</div>
+              <div class="policy-desc">5s 心跳续租，超过 15s 无响应进入恢复流程</div>
+            </div>
+            <span class="mono" style="color:var(--text-primary)">60s / 3600s</span>
+          </div>
+        `;
+
+        document.getElementById("tlsStrictToggle").addEventListener("change", (e) => {
+          state.tlsStrict = e.target.checked;
+          appendAudit("TLS_POLICY", "控制面与数据面", OS_META[state.simulatedOs].hostName, state.tlsStrict ? "强校验" : "已降级", "修改 TLS 1.3 强校验开关");
+          showToast(state.tlsStrict ? "已启用 TLS 1.3 强校验" : "警告：已关闭强校验（仅限内网调试）");
+        });
+
+        document.getElementById("rateLimitToggle").addEventListener("change", (e) => {
+          state.rateLimitEnabled = e.target.checked;
+          showToast(state.rateLimitEnabled ? "已开启协议边界限流" : "已关闭限流（仅限基准测试）");
+        });
+
+        document.getElementById("auditTableBody").innerHTML = state.audits
+          .map((a) => {
+            const cls =
+              a.result === "已阻止" || a.result === "已回收" || a.result === "人工覆写"
+                ? "status-warn"
+                : a.result === "已降级"
+                  ? "status-danger"
+                  : "status-ok";
+            return `
+              <tr>
+                <td class="mono">${escapeHtml(a.time)}</td>
+                <td class="mono">${escapeHtml(a.code)}</td>
+                <td class="mono">${escapeHtml(a.target)}</td>
+                <td>${escapeHtml(a.actor)}</td>
+                <td><span class="status-cell ${cls}">${escapeHtml(a.result)}</span></td>
+                <td>${escapeHtml(a.detail)}</td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
+
+      /* -------------------------------------------------------------------
+       * 统一刷新与事件绑定
+       * ------------------------------------------------------------------- */
+      function renderAll() {
+        renderChrome();
+        if (state.activeView === "devices") {
+          renderDevicesView();
+        } else if (state.activeView === "nodes") {
+          renderNodesView();
+        } else if (state.activeView === "diagnostics") {
+          renderDiagnosticsView();
+        } else if (state.activeView === "security") {
+          renderSecurityView();
+        }
+      }
+
+      document.querySelectorAll("#mainNav .nav-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeView = btn.dataset.view;
+          renderAll();
+        });
+      });
+
+      document.querySelectorAll("[data-os]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.simulatedOs = btn.dataset.os;
+          showToast(`已切换模拟视角：${OS_META[state.simulatedOs].label}`);
+          renderAll();
+        });
+      });
+
+      document.getElementById("themeToggle").addEventListener("click", () => {
+        state.theme = state.theme === "light" ? "dark" : "light";
+        renderChrome();
+      });
+
+      document.querySelectorAll("#settingsThemeSeg [data-theme-val]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.theme = btn.dataset.themeVal;
+          renderChrome();
+        });
+      });
+
+      document.getElementById("deviceSearch").addEventListener("input", (e) => {
+        state.searchQuery = e.target.value;
+        renderDevicesView();
+      });
+
+      document.querySelectorAll("#scopeFilter [data-scope]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.scopeFilter = btn.dataset.scope;
+          document.querySelectorAll("#scopeFilter [data-scope]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === btn));
+          });
+          renderDevicesView();
+        });
+      });
+
+      document.getElementById("categoryFilter").addEventListener("change", (e) => {
+        state.categoryFilter = e.target.value;
+        renderDevicesView();
+      });
+
+      document.getElementById("diagSessionSelect").addEventListener("change", (e) => {
+        state.diagDeviceId = e.target.value;
+        renderDiagnosticsView();
+      });
+
+      document.querySelectorAll("#urbFilter [data-urb]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.urbFilter = btn.dataset.urb;
+          document.querySelectorAll("#urbFilter [data-urb]").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === btn));
+          });
+          renderDiagnosticsView();
+        });
+      });
+
+      document.getElementById("bannerGotoDiag").addEventListener("click", () => {
+        state.activeView = "diagnostics";
+        renderAll();
+      });
+
+      document.getElementById("diagRecoverBtn").addEventListener("click", () => {
+        state.recoveryHold = false;
+        state.urbLogs.unshift({
+          time: nowTime() + ".102",
+          seq: "10483",
+          dir: "Client → Host",
+          cmd: "SUBMIT",
+          ep: "EP 0x81 IN",
+          len: "64 B",
+          status: "OK (0)"
+        });
+        appendAudit("MANUAL_RECONNECT", state.diagDeviceId, OS_META[state.simulatedOs].hostName, "已恢复", "人工确认后恢复 USB/IP 会话连接");
+        showToast("已按人工确认恢复会话连接");
+        renderAll();
+      });
+
+      document.getElementById("diagForceReleaseBtn").addEventListener("click", () => {
+        const dev = state.devices.find((d) => d.id === state.diagDeviceId);
+        state.recoveryHold = false;
+        if (dev) {
+          dev.status = "exported";
+          dev.owner = null;
+          appendAudit("RECOVERY_RELEASE", `${dev.vidpid} (${dev.busid})`, OS_META[state.simulatedOs].hostName, "已释放", "断连后人工选择安全释放租约并清理状态");
+        }
+        showToast("已安全释放断连会话租约");
+        renderAll();
+      });
+
+      document.getElementById("copyDiagBtn").addEventListener("click", () => {
+        const summary = `PortBridge 诊断摘要 | OS=${state.simulatedOs} | TLS1.3=${state.tlsStrict} | RecoveryHold=${state.recoveryHold}`;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(summary).catch(() => {});
+        }
+        showToast("已复制排障摘要到剪贴板");
+      });
+
+      document.getElementById("primaryActionBtn").addEventListener("click", () => {
+        if (state.activeView === "devices") {
+          showToast("已完成本地总线与远程节点枚举刷新（7 台设备）");
+          return;
+        }
+        if (state.activeView === "nodes") {
+          openModal({
+            title: "配对新节点",
+            confirmLabel: "验证并加入拓扑",
+            bodyHtml: `
+              <p>请输入对端节点展示的一次性配对码，并核验 TLS 1.3 指纹。</p>
+              <label class="modal-field">
+                <span>节点名称</span>
+                <input class="modal-input" id="newNodeName" type="text" value="lab-pi5-02" />
+              </label>
+              <label class="modal-field">
+                <span>IP 与端口</span>
+                <input class="modal-input mono" id="newNodeAddr" type="text" value="192.168.10.88:3240" />
+              </label>
+              <div class="notice-box notice-info">预检指纹：<span class="mono">SHA256:b8e1...310a</span>（仅限私有网段）</div>
+            `,
+            onConfirm: () => {
+              const name = (document.getElementById("newNodeName").value || "lab-pi5-02").trim();
+              const addr = (document.getElementById("newNodeAddr").value || "192.168.10.88:3240").trim();
+              const id = "node-" + Date.now();
+              state.nodes.push({
+                id,
+                name,
+                os: "Linux arm64",
+                role: "Host（嵌入式测试）",
+                addr,
+                fingerprint: "SHA256:b8e1...310a",
+                latency: "4.1 ms",
+                mode: "透明 vhci + SDK",
+                state: "在线",
+                x: 310,
+                y: 172
+              });
+              state.selectedNodeId = id;
+              appendAudit("NODE_PAIR", `${name} (${addr})`, OS_META[state.simulatedOs].hostName, "通过", "完成一次性配对与 mTLS 指纹绑定");
+              showToast(`已配对新节点 ${name}`);
+              renderAll();
+            }
+          });
+          return;
+        }
+        if (state.activeView === "diagnostics") {
+          state.recoveryHold = true;
+          state.urbLogs.unshift({
+            time: nowTime() + ".004",
+            seq: "10482",
+            dir: "Host → Client",
+            cmd: "UNLINK",
+            ep: "EP 0x81 IN",
+            len: "0 B",
+            status: "TIMEOUT (-110)"
+          });
+          appendAudit("LINK_INTERRUPTED", state.diagDeviceId, OS_META[state.simulatedOs].hostName, "已阻止", "检测到心跳超时，进入断连待人工确认状态");
+          showToast("已模拟链路中断：已暂停自动重连");
+          renderAll();
+          return;
+        }
+        if (state.activeView === "security") {
+          showToast(`已导出 ${state.audits.length} 条审计记录摘要`);
+        }
+      });
+
+      document.getElementById("roleSelect").addEventListener("change", (e) => {
+        state.localRole = e.target.value;
+        showToast("已更新本机运行角色设置");
+      });
+
+      document.getElementById("bindScopeSelect").addEventListener("change", (e) => {
+        state.bindScope = e.target.value;
+        showToast("已更新网络监听范围");
+      });
+
+      document.getElementById("autoRebindToggle").addEventListener("change", (e) => {
+        state.autoRebind = e.target.checked;
+        showToast(state.autoRebind ? "退出时将自动 rebind 原驱动" : "已关闭退出自动 rebind");
+      });
+
+      document.getElementById("auditDrawerCloseBtn").addEventListener("click", closeInterfaceAuditDrawer);
+      document.getElementById("auditDrawerBackdrop").addEventListener("click", (e) => {
+        if (e.target.id === "auditDrawerBackdrop") {
+          closeInterfaceAuditDrawer();
+        }
+      });
+
+      document.getElementById("modalCloseBtn").addEventListener("click", closeModal);
+      document.getElementById("modalBackdrop").addEventListener("click", (e) => {
+        if (e.target.id === "modalBackdrop") {
+          closeModal();
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        const modalOpen = document.getElementById("modalBackdrop").classList.contains("is-open");
+        const drawerOpen = document.getElementById("auditDrawerBackdrop").classList.contains("is-open");
+        if (e.key === "Escape") {
+          closeInterfaceAuditDrawer();
+          closeModal();
+          return;
+        }
+        if (modalOpen || drawerOpen) return;
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+          e.preventDefault();
+          state.activeView = "devices";
+          renderAll();
+          document.getElementById("deviceSearch").focus();
+          return;
+        }
+        if (e.ctrlKey || e.altKey || e.metaKey) return;
+        const tag = document.activeElement ? document.activeElement.tagName : "";
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        const viewMap = { "1": "devices", "2": "nodes", "3": "diagnostics", "4": "security", "5": "settings" };
+        if (viewMap[e.key]) {
+          state.activeView = viewMap[e.key];
+          renderAll();
+        }
+      });
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+name: USB Bridge CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  codec-compatibility:
+    name: Protobuf and native codec compatibility (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          - windows-2025
+          - macos-15
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          version: '27.3'
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install protobuf-c generator and runtime
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y protobuf-c-compiler libprotobuf-c-dev
+
+      - name: Install generated-code runtime
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install 'protobuf==5.28.3'
+
+      - name: Show toolchain versions
+        run: |
+          python --version
+          protoc --version
+          test "$(protoc --version)" = "libprotoc 27.3"
+          cargo --version
+          rustc --version
+          cmake --version
+
+      - name: Generate Python classes from frozen schema
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf .ci_generated
+          mkdir -p .ci_generated
+          protoc --proto_path=schemas --python_out=.ci_generated schemas/control-plane.proto
+          protoc --proto_path=schemas --descriptor_set_out=.ci_generated/control-plane.desc \
+            --include_imports schemas/control-plane.proto
+          if [ "${{ matrix.os }}" = "ubuntu-24.04" ]; then
+            protoc --proto_path=schemas --c_out=.ci_generated schemas/control-plane.proto
+          fi
+          generated_file="$(find .ci_generated -name 'control_plane_pb2.py' -print -quit)"
+          test -n "${generated_file}"
+          if [ "${{ matrix.os }}" = "ubuntu-24.04" ]; then
+            test -f .ci_generated/control-plane.pb-c.c
+            test -f .ci_generated/control-plane.pb-c.h
+          fi
+          printf 'generated file: %s\n' "${generated_file}"
+
+      - name: Check schema descriptor diff
+        run: |
+          python ci/check_descriptor.py \
+            --expected schemas/control-plane.desc \
+            --actual .ci_generated/control-plane.desc
+
+      - name: Verify generated code against handwritten codec
+        run: python ci/verify_generated_codec.py --generated-dir .ci_generated
+
+      - name: Build and run generated C compatibility probe
+        if: matrix.os == 'ubuntu-24.04'
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -pedantic \
+            -I.ci_generated \
+            -Isdk/embedded/include \
+            ci/generated_c_compat.c \
+            .ci_generated/control-plane.pb-c.c \
+            sdk/embedded/src/usb_bridge_control_codec.c \
+            -lprotobuf-c \
+            -o .ci_generated/generated_c_compat
+          .ci_generated/generated_c_compat
+
+      - name: Run Python tests
+        env:
+          PYTHONPATH: src
+        run: |
+          python -m unittest discover -s tests -v
+          python -m compileall -q src tests ci
+
+      - name: Build and run C99 tests
+        run: |
+          cmake -S sdk/embedded -B build/embedded
+          cmake --build build/embedded --config Release
+          ctest --test-dir build/embedded --output-on-failure -C Release
+
+      - name: Run Rust codec tests
+        run: cargo test --manifest-path sdk/rust/control_plane_codec/Cargo.toml --all-targets
+
+      - name: Run generated Rust compatibility tests
+        run: cargo test --manifest-path ci/generated_rust_compat/Cargo.toml --all-targets

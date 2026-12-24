@@ -1,0 +1,24 @@
+# PortBridge Tauri v2 桌面壳 Cargo 配置
+# 仅引入最小必要依赖，为 macOS / Windows 预留原生半透明材质与严格 IPC 边界
+
+[package]
+name = "portbridge"
+version = "0.1.0"
+description = "PortBridge USB Bridge 跨平台桌面控制台壳"
+edition = "2021"
+rust-version = "1.77"
+
+[lib]
+name = "portbridge_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+window-vibrancy = "0.6"

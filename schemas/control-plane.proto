@@ -1,0 +1,166 @@
+﻿syntax = "proto3";
+
+package usbbridge.control.v1;
+
+/*
+ * USB Bridge 控制面 v1 的冻结 schema。固定 24 字节 envelope 之外，payload
+ * 使用这些消息编码。字段编号和枚举值属于 wire contract，发布后只能追加字段。
+ */
+
+enum Platform {
+  PLATFORM_UNSPECIFIED = 0;
+  PLATFORM_LINUX = 1;
+  PLATFORM_WINDOWS = 2;
+  PLATFORM_MACOS = 3;
+  PLATFORM_EMBEDDED = 4;
+}
+
+enum Mode {
+  MODE_UNSPECIFIED = 0;
+  MODE_TRANSPARENT = 1;
+  MODE_SDK = 2;
+}
+
+enum DeviceState {
+  DEVICE_STATE_UNSPECIFIED = 0;
+  DEVICE_STATE_SHAREABLE = 1;
+  DEVICE_STATE_RESERVED = 2;
+  DEVICE_STATE_ACTIVE = 3;
+  DEVICE_STATE_BLOCKED = 4;
+  DEVICE_STATE_OFFLINE = 5;
+}
+
+enum Capability {
+  CAPABILITY_UNSPECIFIED = 0;
+  CAPABILITY_CONTROL = 1;
+  CAPABILITY_BULK = 2;
+  CAPABILITY_INTERRUPT = 3;
+  CAPABILITY_ISOCHRONOUS = 4;
+}
+
+message Limits {
+  uint32 max_payload_bytes = 1;
+  uint32 max_inflight_urbs = 2;
+  uint32 max_transfer_bytes = 3;
+}
+
+message Hello {
+  repeated uint32 protocol_versions = 1 [packed = true];
+  string agent_version = 2;
+  bytes node_id = 3;
+  Platform platform = 4;
+  string architecture = 5;
+  repeated Mode modes = 6 [packed = true];
+  bytes nonce = 7;
+}
+
+message HelloAck {
+  uint32 selected_version = 1;
+  bytes server_node_id = 2;
+  bool requires_auth = 3;
+  Limits limits = 4;
+}
+
+message Auth {
+  string principal_id = 1;
+  bytes pairing_token = 2;
+  bytes certificate_fingerprint = 3;
+  repeated bytes requested_device_ids = 4;
+}
+
+message AuthResult {
+  bool accepted = 1;
+  string principal_id = 2;
+  uint32 policy_version = 3;
+}
+
+message DeviceSummary {
+  bytes device_id = 1;
+  string display_name = 2;
+  uint32 vendor_id = 3;
+  uint32 product_id = 4;
+  repeated Capability capabilities = 5 [packed = true];
+  DeviceState state = 6;
+  bytes descriptor_hash = 7;
+}
+
+message DeviceListResult {
+  repeated DeviceSummary devices = 1;
+}
+
+message Claim {
+  bytes device_id = 1;
+  Mode mode = 2;
+  uint32 requested_ttl_sec = 3;
+  repeated Capability capabilities = 4 [packed = true];
+  bytes client_nonce = 5;
+}
+
+message ClaimGrant {
+  bytes device_id = 1;
+  bytes lease_id = 2;
+  bytes fencing_token = 3;
+  uint64 expires_at_unix_ms = 4;
+  string data_endpoint = 5;
+  bytes data_token = 6;
+  DeviceState state = 7;
+}
+
+message OpenData {
+  bytes lease_id = 1;
+  bytes fencing_token = 2;
+  bytes data_token = 3;
+}
+
+message DataReady {
+  bool ready = 1;
+  bytes device_id = 2;
+  DeviceState state = 3;
+}
+
+message Heartbeat {
+  bytes lease_id = 1;
+  bytes fencing_token = 2;
+  uint64 sent_at_unix_ms = 3;
+  uint32 inflight_urbs = 4;
+  uint32 queue_depth = 5;
+  uint32 rtt_ms = 6;
+}
+
+message HeartbeatAck {
+  bool accepted = 1;
+  uint64 expires_at_unix_ms = 2;
+}
+
+message Release {
+  bytes lease_id = 1;
+  bytes fencing_token = 2;
+}
+
+message Released {
+  bool released = 1;
+}
+
+message Error {
+  enum Code {
+    CODE_UNSPECIFIED = 0;
+    UNAUTHENTICATED = 1;
+    PERMISSION_DENIED = 2;
+    NOT_FOUND = 3;
+    ALREADY_CLAIMED = 4;
+    STALE_LEASE = 5;
+    UNSUPPORTED = 6;
+    INVALID_ARGUMENT = 7;
+    RESOURCE_EXHAUSTED = 8;
+    DEVICE_GONE = 9;
+    DRIVER_BUSY = 10;
+    TRANSFER_FAILED = 11;
+    TRANSPORT_UNAVAILABLE = 12;
+    INTERNAL = 13;
+  }
+
+  Code code = 1;
+  bool retryable = 2;
+  uint32 retry_after_ms = 3;
+  string detail_id = 4;
+}

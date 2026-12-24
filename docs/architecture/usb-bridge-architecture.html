@@ -1,0 +1,433 @@
+﻿<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>USB Bridge 跨平台架构图</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" integrity="sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js" integrity="sha384-en/ztfPSRkGfME4KIm05joYXynqzUgbsG5nMrj/xEFAHXkeZfO3yMK8QQ+mP7p1/" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #020617;
+      --surface: #0f172a;
+      --surface-2: #111c32;
+      --border: #24324a;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #22d3ee;
+      --green: #34d399;
+      --violet: #a78bfa;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --orange: #fb923c;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(8, 51, 68, 0.32), transparent 30%),
+        radial-gradient(circle at 85% 20%, rgba(76, 29, 149, 0.26), transparent 30%),
+        var(--bg);
+      color: var(--text);
+      font-family: "JetBrains Mono", "Microsoft YaHei", monospace;
+    }
+
+    .container {
+      width: min(1400px, calc(100% - 48px));
+      margin: 0 auto;
+      padding: 36px 0 48px;
+    }
+
+    header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 24px;
+    }
+
+    .title-block h1 {
+      margin: 0;
+      font-size: clamp(24px, 4vw, 42px);
+      letter-spacing: -0.04em;
+      line-height: 1.05;
+    }
+
+    .title-block p {
+      margin: 12px 0 0;
+      max-width: 760px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-top: 8px;
+      color: var(--green);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 18px rgba(52, 211, 153, 0.8);
+      animation: pulse 2s ease-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.8); }
+    }
+
+    .toolbar { position: relative; }
+    .toolbar-toggle {
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      padding: 9px 11px;
+      font: inherit;
+      font-size: 13px;
+    }
+    .toolbar-actions {
+      display: none;
+      position: absolute;
+      right: 0;
+      top: 44px;
+      z-index: 2;
+      gap: 8px;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #0b1223;
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    }
+    .toolbar.open .toolbar-actions { display: flex; }
+    .toolbar-actions button {
+      border: 1px solid #334155;
+      border-radius: 6px;
+      background: #111c32;
+      color: var(--text);
+      cursor: pointer;
+      padding: 7px 9px;
+      font: inherit;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .toolbar-actions button:hover { border-color: var(--cyan); color: var(--cyan); }
+
+    .diagram-card {
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(15, 23, 42, 0.86);
+      box-shadow: 0 26px 80px rgba(0, 0, 0, 0.3);
+    }
+
+    svg { display: block; width: 100%; height: auto; }
+    .region { fill: rgba(15, 23, 42, 0.4); stroke-width: 1.5; stroke-dasharray: 8 4; }
+    .region-host { stroke: var(--cyan); }
+    .region-network { stroke: var(--amber); }
+    .region-client { stroke: var(--violet); }
+    .region-label { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+    .component { stroke-width: 1.5; }
+    .component-title { fill: var(--text); font-size: 12px; font-weight: 600; text-anchor: middle; }
+    .component-subtitle { fill: var(--muted); font-size: 9px; text-anchor: middle; }
+    .small-note { fill: var(--muted); font-size: 9px; }
+    .connector { fill: none; stroke-width: 1.4; marker-end: url(#arrowhead); }
+    .connector-control { stroke: var(--green); }
+    .connector-data { stroke: var(--cyan); }
+    .connector-local { stroke: #64748b; }
+    .connector-security { stroke: var(--rose); stroke-dasharray: 4 4; }
+    .legend-label { fill: var(--muted); font-size: 10px; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-top: 16px;
+    }
+
+    .summary-card {
+      min-height: 130px;
+      padding: 18px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.72);
+    }
+
+    .summary-card h2 {
+      margin: 0 0 12px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .summary-card ul {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 11px;
+      line-height: 1.7;
+    }
+
+    .dot-cyan { color: var(--cyan); }
+    .dot-green { color: var(--green); }
+    .dot-amber { color: var(--amber); }
+
+    footer {
+      margin-top: 18px;
+      color: #64748b;
+      font-size: 10px;
+      text-align: right;
+    }
+
+    @media (max-width: 780px) {
+      .container { width: min(100% - 24px, 1400px); padding-top: 22px; }
+      header { display: block; }
+      .status { margin-top: 16px; }
+      .toolbar { position: absolute; right: 12px; top: 20px; }
+      .summary-grid { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      .toolbar { display: none !important; }
+      body { background: var(--bg); }
+      .container { width: 100%; padding: 0; }
+      .diagram-card, .summary-card { box-shadow: none; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .status-dot { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container" id="report-container">
+    <header>
+      <div class="title-block">
+        <h1>USB Bridge</h1>
+        <p>跨平台 USB 共享的控制面、USB/IP 兼容数据面与平台适配层</p>
+      </div>
+      <div class="status"><span class="status-dot"></span><span>Architecture draft v0.1</span></div>
+      <div class="toolbar">
+        <button class="toolbar-toggle" type="button" aria-label="导出图表" onclick="toggleToolbar()">⋯</button>
+        <div class="toolbar-actions">
+          <button type="button" onclick="copyAsImage()">复制 PNG</button>
+          <button type="button" onclick="downloadPNG()">下载 PNG</button>
+          <button type="button" onclick="downloadPDF()">下载 PDF</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="diagram-card" aria-label="USB Bridge architecture diagram">
+      <svg viewBox="0 0 1200 720" role="img" aria-labelledby="diagram-title diagram-desc">
+        <title id="diagram-title">USB Bridge 跨平台架构</title>
+        <desc id="diagram-desc">Host、网络控制面和数据面、Client 以及可选 Relay 的组件和连接关系。</desc>
+        <defs>
+          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5" />
+          </pattern>
+          <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <polygon points="0 0, 10 3.5, 0 7" fill="#64748b" />
+          </marker>
+        </defs>
+
+        <rect width="1200" height="720" fill="#020617" />
+        <rect width="1200" height="720" fill="url(#grid)" opacity="0.65" />
+
+        <path class="connector connector-control" d="M 435 240 C 500 185, 650 185, 765 240" />
+        <path class="connector connector-data" d="M 435 330 C 530 300, 640 300, 765 330" />
+        <path class="connector connector-local" d="M 250 480 L 250 552" />
+        <path class="connector connector-local" d="M 950 480 L 950 552" />
+        <path class="connector connector-security" d="M 435 390 C 550 440, 650 440, 765 390" />
+        <path class="connector connector-control" d="M 765 250 C 660 155, 540 155, 435 250" />
+
+        <rect class="region region-host" x="36" y="70" width="399" height="530" rx="12" fill="rgba(8, 51, 68, 0.2)" />
+        <text class="region-label" x="58" y="99" fill="#22d3ee">HOST · physical USB owner</text>
+
+        <rect class="region region-network" x="465" y="70" width="270" height="530" rx="12" fill="rgba(120, 53, 15, 0.16)" />
+        <text class="region-label" x="487" y="99" fill="#fbbf24">NETWORK · private path</text>
+
+        <rect class="region region-client" x="765" y="70" width="399" height="530" rx="12" fill="rgba(76, 29, 149, 0.18)" />
+        <text class="region-label" x="787" y="99" fill="#a78bfa">CLIENT · remote USB consumer</text>
+
+        <rect x="66" y="132" width="170" height="68" rx="7" fill="#0f172a" />
+        <rect class="component" x="66" y="132" width="170" height="68" rx="7" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" />
+        <text class="component-title" x="151" y="158">Console / CLI</text>
+        <text class="component-subtitle" x="151" y="178">local IPC only</text>
+
+        <rect x="246" y="132" width="160" height="68" rx="7" fill="#0f172a" />
+        <rect class="component" x="246" y="132" width="160" height="68" rx="7" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" />
+        <text class="component-title" x="326" y="158">Lease engine</text>
+        <text class="component-subtitle" x="326" y="178">policy · audit · health</text>
+
+        <rect x="96" y="252" width="310" height="92" rx="7" fill="#0f172a" />
+        <rect class="component" x="96" y="252" width="310" height="92" rx="7" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" />
+        <text class="component-title" x="251" y="283">usbbridge-agent</text>
+        <text class="component-subtitle" x="251" y="303">control plane · session manager</text>
+        <text class="component-subtitle" x="251" y="320">backpressure · metrics · recovery</text>
+
+        <rect x="96" y="390" width="310" height="92" rx="7" fill="#0f172a" />
+        <rect class="component" x="96" y="390" width="310" height="92" rx="7" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" />
+        <text class="component-title" x="251" y="421">Host USB adapter</text>
+        <text class="component-subtitle" x="251" y="441">Linux usbip-host · Windows stub</text>
+        <text class="component-subtitle" x="251" y="458">macOS IOKit / DriverKit / libusb</text>
+
+        <rect x="120" y="552" width="260" height="34" rx="7" fill="#0f172a" />
+        <rect class="component" x="120" y="552" width="260" height="34" rx="7" fill="rgba(30, 41, 59, 0.65)" stroke="#94a3b8" />
+        <text class="component-title" x="250" y="574">Physical USB device</text>
+
+        <rect x="500" y="132" width="200" height="82" rx="7" fill="#0f172a" />
+        <rect class="component" x="500" y="132" width="200" height="82" rx="7" fill="rgba(120, 53, 15, 0.3)" stroke="#fbbf24" />
+        <text class="component-title" x="600" y="163">TLS 1.3 control</text>
+        <text class="component-subtitle" x="600" y="183">HELLO · AUTH · CLAIM</text>
+        <text class="component-subtitle" x="600" y="199">HEARTBEAT · RELEASE</text>
+
+        <rect x="500" y="252" width="200" height="82" rx="7" fill="#0f172a" />
+        <rect class="component" x="500" y="252" width="200" height="82" rx="7" fill="rgba(8, 51, 68, 0.4)" stroke="#22d3ee" />
+        <text class="component-title" x="600" y="283">TLS 1.3 data</text>
+        <text class="component-subtitle" x="600" y="303">USB/IP v1.1.1 frames</text>
+        <text class="component-subtitle" x="600" y="319">SUBMIT · UNLINK · COMPLETE</text>
+
+        <rect x="500" y="390" width="200" height="82" rx="7" fill="#0f172a" />
+        <rect class="component" x="500" y="390" width="200" height="82" rx="7" fill="rgba(136, 19, 55, 0.4)" stroke="#fb7185" stroke-dasharray="4 4" />
+        <text class="component-title" x="600" y="421">Optional Relay</text>
+        <text class="component-subtitle" x="600" y="441">L4 forwarder only</text>
+        <text class="component-subtitle" x="600" y="458">cannot decrypt payload</text>
+
+        <rect x="824" y="132" width="160" height="68" rx="7" fill="#0f172a" />
+        <rect class="component" x="824" y="132" width="160" height="68" rx="7" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" />
+        <text class="component-title" x="904" y="158">Console / CLI</text>
+        <text class="component-subtitle" x="904" y="178">attach · release · doctor</text>
+
+        <rect x="1004" y="132" width="130" height="68" rx="7" fill="#0f172a" />
+        <rect class="component" x="1004" y="132" width="130" height="68" rx="7" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" />
+        <text class="component-title" x="1069" y="158">ACL</text>
+        <text class="component-subtitle" x="1069" y="178">mTLS · device scope</text>
+
+        <rect x="824" y="252" width="310" height="92" rx="7" fill="#0f172a" />
+        <rect class="component" x="824" y="252" width="310" height="92" rx="7" fill="rgba(6, 78, 59, 0.4)" stroke="#34d399" />
+        <text class="component-title" x="979" y="283">usbbridge-agent</text>
+        <text class="component-subtitle" x="979" y="303">lease client · data tunnel</text>
+        <text class="component-subtitle" x="979" y="320">device events · SDK bridge</text>
+
+        <rect x="824" y="390" width="310" height="92" rx="7" fill="#0f172a" />
+        <rect class="component" x="824" y="390" width="310" height="92" rx="7" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" />
+        <text class="component-title" x="979" y="421">Client USB adapter</text>
+        <text class="component-subtitle" x="979" y="441">Linux vhci-hcd · Windows UDE</text>
+        <text class="component-subtitle" x="979" y="458">macOS SDK mode in MVP</text>
+
+        <rect x="850" y="552" width="260" height="34" rx="7" fill="#0f172a" />
+        <rect class="component" x="850" y="552" width="260" height="34" rx="7" fill="rgba(76, 29, 149, 0.4)" stroke="#a78bfa" />
+        <text class="component-title" x="980" y="574">OS apps or SDK app</text>
+
+        <text class="small-note" x="474" y="630">All control and data sessions are authenticated. Device payload is never logged by default.</text>
+
+        <g transform="translate(58, 653)">
+          <line x1="0" y1="0" x2="28" y2="0" class="connector connector-control" />
+          <text x="38" y="4" class="legend-label">control / lease</text>
+          <line x1="148" y1="0" x2="176" y2="0" class="connector connector-data" />
+          <text x="186" y="4" class="legend-label">USB/IP data</text>
+          <line x1="282" y1="0" x2="310" y2="0" class="connector connector-security" />
+          <text x="320" y="4" class="legend-label">security boundary</text>
+        </g>
+      </svg>
+    </section>
+
+    <section class="summary-grid">
+      <article class="summary-card">
+        <h2 class="dot-cyan">Data plane</h2>
+        <ul>
+          <li>USB/IP 1.1.1 compatible URB semantics</li>
+          <li>TLS 1.3 ordered stream with bounded queues</li>
+          <li>No automatic replay of OUT transfers</li>
+        </ul>
+      </article>
+      <article class="summary-card">
+        <h2 class="dot-green">Control plane</h2>
+        <ul>
+          <li>mTLS identity and scoped device lease</li>
+          <li>Single active owner per physical device</li>
+          <li>Heartbeat, fencing token and audit events</li>
+        </ul>
+      </article>
+      <article class="summary-card">
+        <h2 class="dot-amber">MVP boundary</h2>
+        <ul>
+          <li>Linux and Windows transparent mode</li>
+          <li>macOS SDK mode</li>
+          <li>Storage and isochronous devices blocked by default</li>
+        </ul>
+      </article>
+    </section>
+
+    <footer>USB-IP repository · architecture draft · 2026-12-20</footer>
+  </div>
+
+  <script>
+    /* 导出工具只捕获报告容器，避免把悬浮工具栏渲染到 PNG 和 PDF 中。 */
+    function captureReport() {
+      const target = document.getElementById('report-container');
+      const toolbar = document.querySelector('.toolbar');
+      const toolbarState = toolbar.classList.contains('open');
+      toolbar.classList.remove('open');
+      const rect = target.getBoundingClientRect();
+      return html2canvas(document.body, {
+        x: rect.left - 32,
+        y: rect.top - 32,
+        width: rect.width + 64,
+        height: rect.height + 64,
+        scale: 2,
+        backgroundColor: '#020617',
+        ignoreElements: (element) => element.classList.contains('toolbar')
+      }).then((canvas) => {
+        if (toolbarState) toolbar.classList.add('open');
+        return canvas;
+      });
+    }
+
+    function toggleToolbar() {
+      document.querySelector('.toolbar').classList.toggle('open');
+    }
+
+    function copyAsImage() {
+      captureReport().then((canvas) => canvas.toBlob((blob) => {
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      }, 'image/png'));
+    }
+
+    function downloadPNG() {
+      captureReport().then((canvas) => {
+        const link = document.createElement('a');
+        link.download = 'usb-bridge-architecture.png';
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+      });
+    }
+
+    function downloadPDF() {
+      captureReport().then((canvas) => {
+        const image = canvas.toDataURL('image/png');
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: 'landscape', unit: 'px', format: [canvas.width, canvas.height] });
+        pdf.addImage(image, 'PNG', 0, 0, canvas.width, canvas.height);
+        pdf.save('usb-bridge-architecture.pdf');
+      });
+    }
+  </script>
+</body>
+</html>

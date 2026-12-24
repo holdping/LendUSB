@@ -1,0 +1,24 @@
+Windows Host -> WSL Client ESP32-S3 boot capture
+Date: 2026-12-20
+Host device: BUSID 7-2, VID:PID 1a86:55d3, USB-Enhanced-SERIAL CH343 (COM6)
+Client: Ubuntu-24.04 on WSL2, kernel 6.18.33.1-microsoft-standard-WSL2
+Serial: 115200 8N1
+Reset: RTS pulse, DTR inactive
+Payload sent during capture: none
+Captured bytes: 4278
+
+Key observations
+- ESP-ROM:esp32s3-20210327
+- ESP-IDF v5.4.1-dirty second-stage bootloader
+- Chip revision v0.2
+- SPI flash size 16MB, DIO mode, 80MHz
+- Custom ESP-IDF application (project name omitted)
+- app_main() was called
+- Wi-Fi SoftAP became ready at 192.168.4.1
+- cdc_acm created /dev/ttyACM0
+
+Cleanup
+- usbipd detach --busid 7-2 returned 0
+- usbipd unbind --busid 7-2 returned 0
+- Final Windows state: Not shared
+- Windows PnP restored USB-Enhanced-SERIAL CH343 (COM6)
