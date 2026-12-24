@@ -1,0 +1,73 @@
+---
+title: Windows x64 驱动集成安装包
+tags: [USB, Windows, installer, PortBridge]
+project: USB-IP
+category: integration
+created: 2026-12-24
+updated: 2026-12-24
+source_repo: USB-IP
+---
+
+# 安装 PortBridge 和 USB 驱动
+
+在两台 Windows x64 电脑上分别运行同一份 `PortBridge-Setup-x64.exe`。请提前保存工作并关闭串口监视器和烧录工具。安装虚拟 USB 驱动可能造成 USB 设备短暂断开。安装需要管理员权限。
+
+| 这台电脑的用途 | 勾选项 | 随包组件 |
+| --- | --- | --- |
+| A 插着开发板 | 共享 | [usbipd-win 5.3.0](https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0) 的服务和驱动 |
+| B 使用远程串口 | 接入 | [usbip-win2 0.9.8.1](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) 的命令行工具、虚拟 USB 驱动和配套运行库 |
+| 交替承担两种角色 | 两项都选，首次安装默认值 | 以上两套组件 |
+| 仅更新桌面程序 | 两项都不选 | 保留已有系统组件 |
+
+确认角色后按向导提示继续。如果提示重启，保存工作并手动重启 Windows。安装器会创建桌面和开始菜单快捷方式。启动 PortBridge，打开“运行状态”，然后按[双机快速开始](../ui/quickstart-flow.md)连接。
+
+> [!warning] 共享范围和系统变更
+> 新装共享端时，[原厂 MSI](https://github.com/dorssel/usbipd-win/blob/v5.3.0/Installer/Server.wxs) 会注册系统服务，并为本地子网创建 TCP 3240 入站规则。请只在可信网络使用。安装器不会自动绑定设备或撤销已有登记。以前共享过的设备再次插入时可能仍在共享。
+>
+> 两套 USB 安装程序都在包内。若系统缺少机器级 WebView2，随包的[微软引导程序](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)需要联网下载运行时。断网部署前请先准备 WebView2。当前仅支持原生 x64，Windows 版本门槛为 10.0.18362，具体设备兼容性仍取决于系统和驱动。
+
+## 安装检查与恢复
+
+```mermaid
+flowchart TD
+    A["启动安装程序并确认管理员权限"] --> B["选择共享、接入或两者"]
+    B --> C["核对内嵌文件摘要和系统登记"]
+    C --> D{"所选工具与服务是否完整"}
+    D -->|已有| E["保留现有安装"]
+    D -->|均未安装| F["按需安装 WebView2 和所选原厂组件"]
+    D -->|存在残留| G["停止并提示修复或取消该选项"]
+    E --> H["安装桌面应用和快捷方式"]
+    F --> I{"返回码和注册状态通过"}
+    I -->|是| H
+    I -->|否| G
+    H --> J["按提示手动重启并检查运行状态"]
+```
+
+- **已有安装** 0.1.1 起，接入端优先使用 USBip 的机器级 `InstallLocation`，再检查默认路径。比如安装在 `D:\ExampleApps\USBip\` 时，只要 `usbip.exe` 和 `usbip2_ude` 登记均存在，就会保留原安装。共享端仍检查默认位置和 `usbipd` 登记。检测不到程序或驱动时会分别提示。登记不能证明驱动已运行。
+- **旧版误报** 0.1.0 提示“已有 usbip-win2 安装记录，但缺少默认路径下的程序或驱动”时，请退出旧安装器，使用 0.1.1 或更新版本。无需移动文件或修改 PATH。若已装好所需组件，也可以直接运行新版桌面程序。详见[自定义目录排查](../troubleshooting/windows-usbip-custom-directory.md)。
+- **安装失败** 按失败组件名称和返回码定位。系统组件独立安装，已经成功的部分会保留。请先检查 Windows 设备管理器、签名、已有版本和权限。不要开启测试签名或禁用安全启动。如果 A 报 `EUsbHubFilter` 冲突，先处理过滤驱动兼容性，安装器不会强制重绑。
+- **卸载** 先在 B 断开，再在 A 停止共享。卸载 PortBridge 只移除应用和快捷方式。需要彻底移除时，在确认无其他依赖后通过 Windows 单独卸载 USBip 和 usbipd-win，按系统提示重启。WebView2 和 VC++ 运行库可能仍由其他程序使用。
+
+## 构建和只读验证
+
+在 Windows x64 上准备 [Tauri 开发工具和前端依赖](../../apps/portbridge-web/README.md)。在仓库根目录执行以下 PowerShell 命令。
+
+```powershell
+powershell.exe -NoProfile -File packaging/windows/Build.ps1
+powershell.exe -NoProfile -File packaging/windows/Verify.ps1
+Get-FileHash -Algorithm SHA256 -LiteralPath build/windows/PortBridge-Setup-x64.exe
+```
+
+| 入口 | 参数和预期结果 |
+| --- | --- |
+| `Build.ps1` | 默认编译 Tauri 应用。`-UseExistingApp` 使用已有的发布版，`-Offline` 禁止下载打包材料。两者同时使用可在缓存齐全时离线重新封装。成功退出 0，输出 `build/windows/PortBridge-Setup-x64.exe` 及 `.sha256` 文件。 |
+| `Verify.ps1` | 无参数，管理员 PowerShell 中运行。核对外层摘要并执行四种选择的只读预检。未安装过 PortBridge 时额外验证首次启动默认双选。全部通过返回 0，失败时保留诊断日志。检查文件、服务登记、哈希和选择逻辑，不验证真实驱动加载。 |
+| `PortBridge-Setup-x64.exe /CHECKONLY=1 /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="check.log"` | 仅解包校验并输出计划。`/TASKS="share,connect"` 可选择组件。检查在写入之前主动停止，预期为 [Inno Setup 返回码 7](https://jrsoftware.org/ishelp/topic_setupexitcodes.htm)，还必须有 `PB:CHECK:OK` 日志且无 `PB:EXEC:`。外层静默模式只用于检查。 |
+
+`PB:PLAN` 的 `reuse` 表示复用，`install` 表示待安装，`repair` 表示需先修复，`off` 表示未选。`PB:PATH:OK` 表示路径回归样本通过。请用 `PB:PLAN` 判断当前电脑实际探测结果。内层成功返回码只接受 0 和 3010。后者表示需要重启。驱动程序安装结束后再次检查程序和服务登记。
+
+### 发布材料
+
+[依赖清单](../../packaging/windows/packages.json)锁定原始 URL、SHA-256 和签名发布者。首次构建获取便携 Inno Setup 7.1.1、原厂安装文件、许可证及 usbipd-win 对应源码，缓存位于 `build/windows/cache`。遇到文件变更先复查上游发行版本，不跳过验证。安装后可在 `%ProgramFiles%\PortBridge\ThirdParty` 找到 usbip-win2 的 BSD 许可证、usbipd-win 的 GPL 许可证和源代码归档。
+
+本地联调包的外层安装器未签名。原厂安装程序的 Authenticode 签名和外层程序签名是两项独立的检查。旁置摘要用于检测损坏，无法独立确认来源。对外发布前应复查再分发条件、签署最终安装器、重新生成摘要并执行验证。

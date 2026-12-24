@@ -178,6 +178,13 @@ html.is-tauri-macos .sidebar {
 /* ---------------------------------------------------------------------
  * 右侧主画布与一体化半透明工具栏
  * --------------------------------------------------------------------- */
+.live-app {
+  /* 标题栏、页面内容和卡片内部各自共享同一条对齐线。 */
+  --page-gutter: 20px;
+  --card-inset: 18px;
+  --toolbar-height: 56px;
+}
+
 .main-area {
   display: flex;
   flex-direction: column;
@@ -190,8 +197,8 @@ html.is-tauri-macos .sidebar {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 56px;
-  padding: 8px 20px;
+  min-height: var(--toolbar-height);
+  padding: 8px var(--page-gutter);
   border-bottom: 1px solid var(--border-hairline);
   background-color: var(--bg-toolbar);
   -webkit-backdrop-filter: blur(22px) saturate(150%);
@@ -339,7 +346,7 @@ html.is-tauri-macos .sidebar {
   flex-direction: column;
   gap: 16px;
   overflow-y: auto;
-  padding: 24px 28px 32px;
+  padding: var(--page-gutter);
 }
 
 .quickstart-heading {
@@ -374,8 +381,9 @@ html.is-tauri-macos .sidebar {
 
 .quickstart-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) clamp(272px, 27vw, 320px);
+  /* 同一行由内容较高的一侧决定高度。长列表只滚动设备行，操作栏不随之移位。 */
+  grid-template-rows: fit-content(max(460px, calc(100dvh - var(--toolbar-height) - 2 * var(--page-gutter))));
   gap: 16px;
 }
 
@@ -445,9 +453,10 @@ html.is-tauri-macos .sidebar {
 
 .quickstart-section {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 10px;
-  padding: 18px;
+  padding: var(--card-inset);
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -607,9 +616,9 @@ html.is-tauri-macos .sidebar {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 18px;
-  position: sticky;
-  top: 16px;
+  min-width: 0;
+  padding: var(--card-inset);
+  overflow-wrap: anywhere;
 }
 
 .quickstart-summary-head {
@@ -1371,41 +1380,104 @@ table.data-table {
   max-width: 420px;
 }
 
-/* 演示模式提示始终可见，避免把 Mock IPC 的成功状态误认为真实硬件结果。 */
-.demo-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 20px 0;
-  padding: 8px 12px;
-  border: 1px solid var(--state-warn);
-  border-radius: var(--radius-md);
-  background-color: var(--state-warn-bg);
-  color: var(--state-warn);
-  font-size: var(--text-sm);
+/* 单栏状态页沿用双栏页的标题、说明和内容边距，地址过长时仅让值一侧换行。 */
+.live-app .surface-section {
+  padding: var(--card-inset);
 }
 
-.demo-banner-dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 auto;
-  border-radius: 50%;
-  background-color: currentColor;
+.live-app .section-head {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
 }
+
+.live-app .policy-row {
+  padding-inline: 0;
+}
+
+.live-app .policy-row > strong {
+  flex: none;
+}
+
+.live-app .policy-row > span {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.live-app .surface-section > p,
+.quickstart-summary > p {
+  margin: 0;
+}
+
+/* 将安全提示固定在卡片内容的末端，不依赖已选设备名称或地址数量。 */
+.quickstart-summary > .notice-box:last-child {
+  margin-top: auto;
+}
+
+.live-list {
+  overflow-y: auto;
+}
+
+.live-search, .live-address {
+  display: flex;
+  gap: 8px;
+}
+
+.live-address {
+  flex-direction: column;
+  padding: 12px 0;
+  border-block: 1px solid var(--border-hairline);
+  user-select: text;
+}
+
+.live-search input {
+  min-width: 0;
+}
+
+.live-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 13px var(--card-inset);
+  align-items: center;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  background: transparent;
+  overflow-wrap: anywhere;
+}
+
+.live-row:hover { background: var(--bg-hover); }
+.live-row[aria-pressed="true"] { background: var(--accent-surface); }
+.live-row:focus-visible { outline-offset: -3px; }
+.live-row:last-child { border-bottom: 0; }
+.live-dialog { padding: 0; border: 0; color: var(--text-primary); }
+.live-dialog::backdrop { background: var(--backdrop); }
+.live-browser {
+  max-width: 520px;
+  margin: 12vh auto;
+  padding: 28px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+}
+.live-browser h1 { font-size: 20px; }
 
 @media (max-width: 1080px) {
+  /* 小窗口为设备名和接口编号留出空间，标题和内容仍共用相同的边距。 */
+  .live-app {
+    --page-gutter: 16px;
+    --card-inset: 14px;
+  }
+
+  .live-row {
+    gap: 8px;
+  }
+
   .devices-layout,
   .chart-grid,
   .two-col {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .quickstart-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .quickstart-summary {
-    position: static;
   }
 
   .node-detail-strip {
@@ -1413,7 +1485,23 @@ table.data-table {
   }
 }
 
+/* 桌面窗口最窄为 900px。更窄时恢复自然文档流，避免单栏中嵌套滚动。 */
+@media (max-width: 899px) {
+  .quickstart-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+
+  .live-list {
+    overflow: visible;
+  }
+}
+
 @media (max-width: 767px) {
+  .live-app {
+    --page-gutter: 14px;
+  }
+
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
     padding-bottom: 64px;
@@ -1456,13 +1544,6 @@ table.data-table {
 
   .topbar {
     flex-wrap: wrap;
-    padding: 10px 14px;
-  }
-
-  .topbar-right {
-    width: 100%;
-    justify-content: space-between;
-    flex-wrap: wrap;
   }
 
   .devices-layout,
@@ -1470,14 +1551,9 @@ table.data-table {
     padding: 14px;
   }
 
-  .demo-banner {
-    margin: 10px 14px 0;
-    padding: 8px 12px;
-  }
-
-  .quickstart-page {
-    padding: 14px;
-  }
+  .live-row { padding-block: 12px; }
+  .quickstart-start { scroll-margin-block: 72px 80px; }
+  .live-app .nav-item { font-size: 13px; padding-inline: 0; }
 
   .quickstart-heading {
     flex-direction: column;

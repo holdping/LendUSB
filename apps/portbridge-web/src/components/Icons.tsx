@@ -126,6 +126,32 @@ export function DeviceGlyph({ category }: { category: DeviceCategory }) {
   }
 }
 
+/** 系统名称只用于选择图标，不推断可否共享。未知或本地化名称回退到通用 USB 图标。 */
+export function UsbDeviceGlyph({ name }: { name: string }) {
+  if (/手柄|gamepad|xbox/i.test(name)) {
+    return (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+        <path d="M8 6h8q4 0 5 6l1 5q0 4-4 1l-3-3H9l-3 3q-4 3-4-1l1-5q1-6 5-6Z" />
+        <path d="M6 11h4M8 9v4M15 12h.1M18 10h.1" />
+      </svg>
+    );
+  }
+  if (/蓝牙|bluetooth/i.test(name)) {
+    return (
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m6 7 12 10-6 5V2l6 5L6 17" />
+      </svg>
+    );
+  }
+  if (/输入设备|键盘|鼠标|keyboard|mouse|\bhid\b/i.test(name)) return <DeviceGlyph category="hid_boot" />;
+  if (/存储|磁盘|storage|disk/i.test(name)) return <DeviceGlyph category="storage" />;
+  if (/打印|printer/i.test(name)) return <DeviceGlyph category="printer" />;
+  if (/视频|摄像|camera|video/i.test(name)) return <DeviceGlyph category="isoch" />;
+  if (/串口|serial|uart/i.test(name)) return <DeviceGlyph category="uart" />;
+  if (/复合|composite/i.test(name)) return <DeviceGlyph category="composite" />;
+  return <DeviceGlyph category="bulk" />;
+}
+
 /** 关闭按钮图标 */
 export function CloseIcon() {
   return (

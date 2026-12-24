@@ -1,0 +1,41 @@
+{
+  "host": {
+    "name": "usbipd-win_5.3.0_x64.msi",
+    "url": "https://github.com/dorssel/usbipd-win/releases/download/v5.3.0/usbipd-win_5.3.0_x64.msi",
+    "sha256": "1c984914aec944de19b64eff232421439629699f8138e3ddc29301175bc6d938",
+    "signer": "Frans van Dorsselaer"
+  },
+  "client": {
+    "name": "USBip-0.9.8.1-x64.exe",
+    "url": "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/USBip-0.9.8.1-x64.exe",
+    "sha256": "38cad6d4432b52d5bb9409d9ad03b72fdffc4ada4cd3a48fbeca1a2752a8518a",
+    "signer": "Cloudyne Systems (Scheibling Consulting AB)"
+  },
+  "webview": {
+    "name": "MicrosoftEdgeWebview2Setup.exe",
+    "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/63f5c9e2-3ccf-47c3-88cc-36a62477a1c5/MicrosoftEdgeWebview2Setup.exe",
+    "sha256": "63e5bf691a7ef836950a28ab98dca63a0572bdadabe15a69588e61cf7f1812a1",
+    "signer": "Microsoft Corporation"
+  },
+  "inno": {
+    "name": "innosetup-7.1.1-x64.exe",
+    "url": "https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe",
+    "sha256": "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0",
+    "signer": "Pyrsys B.V."
+  },
+  "hostSource": {
+    "name": "usbipd-win-5.3.0-source.zip",
+    "url": "https://codeload.github.com/dorssel/usbipd-win/zip/refs/tags/v5.3.0",
+    "sha256": "ba590c5f73a209683e8285a6fe6ff852f696bd433893cd6081e6d4223c893da4"
+  },
+  "hostLicense": {
+    "name": "GPL-3.0-only.txt",
+    "url": "https://raw.githubusercontent.com/dorssel/usbipd-win/v5.3.0/LICENSES/GPL-3.0-only.txt",
+    "sha256": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0"
+  },
+  "clientLicense": {
+    "name": "LICENSE.txt",
+    "url": "https://raw.githubusercontent.com/vadimgrn/usbip-win2/v.0.9.8.1/LICENSE.txt",
+    "sha256": "723572b1487231edcc3a2594da30961c693da7a0d7b676ca718fe3391920b8ca"
+  }
+}

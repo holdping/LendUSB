@@ -5,6 +5,7 @@
  * 2. 暴露白名单校验后的最小 IPC 命令网关，绝不向 WebView 暴露任意文件系统或驱动写权限；
  * 3. 与 docs/api/control-plane-v0.md 对齐错误码与 detail_id 返回结构。
  */
+mod agent;
 use serde::{Deserialize, Serialize};
 use tauri::Manager;
 
@@ -29,15 +30,8 @@ pub struct RuntimeInfo {
     pub agent_ipc_endpoint: String,
 }
 
-/** 本地 Agent 连通性探测结果 */
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AgentIpcStatus {
-    pub connected: bool,
-    pub endpoint: String,
-    pub protocol_version: u16,
-    pub note: String,
-}
+/** 同一桌面进程内只允许一项硬件事务，防止重复点击并发修改同一端口。 */
+static AGENT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /** 生成用于排障关联的轻量 detail_id（不包含敏感业务载荷） */
 fn make_detail_id(tag: &str) -> String {
@@ -46,17 +40,6 @@ fn make_detail_id(tag: &str) -> String {
         .map(|d| d.subsec_nanos())
         .unwrap_or(0);
     format!("tauri-{tag}-{nanos:08x}")
-}
-
-/** 按操作系统返回默认本地 IPC 通道路径（对齐 control-plane-v0.md 第 6 节） */
-fn default_agent_ipc_endpoint() -> String {
-    if cfg!(target_os = "windows") {
-        String::from(r"\\.\pipe\usbbridge-agent")
-    } else if cfg!(target_os = "macos") {
-        String::from("/var/run/usbbridge-agent.sock")
-    } else {
-        String::from("/run/usbbridge/agent.sock")
-    }
 }
 
 /** 将 Rust 目标平台映射为前端契约枚举名 */
@@ -70,100 +53,51 @@ fn contract_platform_name() -> String {
     }
 }
 
-/** 允许经由统一网关转发的控制面命令白名单 */
-fn is_allowed_control_command(command: &str) -> bool {
-    matches!(
-        command,
-        "DEVICE_LIST"
-            | "CLAIM"
-            | "RELEASE"
-            | "HEARTBEAT"
-            | "EXPORT_DEVICE"
-            | "UNEXPORT_DEVICE"
-            | "INTERFACE_AUDIT"
-            | "POLICY_UPDATE"
-            | "FORCE_REVOKE"
-    )
-}
-
 /** 返回当前桌面壳运行平台、透明模式支持情况及材质状态 */
 #[tauri::command]
 fn get_runtime_info() -> RuntimeInfo {
-    let is_macos = cfg!(target_os = "macos");
     let has_vibrancy = cfg!(any(target_os = "macos", target_os = "windows"));
     RuntimeInfo {
         platform: contract_platform_name(),
         arch: String::from(std::env::consts::ARCH),
-        transparent_client_supported: !is_macos,
+        transparent_client_supported: agent::client_available(),
         native_vibrancy_enabled: has_vibrancy,
-        agent_ipc_endpoint: default_agent_ipc_endpoint(),
+        agent_ipc_endpoint: agent::ENDPOINT.into(),
     }
 }
 
-/**
- * 探测本地 usbbridge-agent IPC 端点是否可达
- * 说明：首版壳初始化阶段只检查 Unix Socket 文件存在性，实际 mTLS / 帧协议由后续 Rust Agent 客户端接入。
- */
-#[tauri::command]
-fn agent_ipc_status() -> AgentIpcStatus {
-    let endpoint = default_agent_ipc_endpoint();
-    #[cfg(unix)]
-    let connected = std::path::Path::new(&endpoint).exists();
-    #[cfg(not(unix))]
-    let connected = false;
-
-    AgentIpcStatus {
-        connected,
-        endpoint,
-        protocol_version: 1,
-        note: if connected {
-            String::from("检测到本地 Agent IPC 端点，可进入会话握手。")
-        } else {
-            String::from("尚未检测到本地 usbbridge-agent，前端可继续运行于演示模式。")
-        },
-    }
-}
-
-/**
- * 白名单控制面命令网关入口
- * 拒绝任何未登记的命令名或超过 1 MiB 上限的载荷，防止前端异常输入触发越权调用。
- */
-#[tauri::command]
-fn agent_control_call(
+/** 将 I/O 放到阻塞线程池，不占用 WebView 线程，写操作不排队重放。 */
+async fn invoke_agent(
     command: String,
     payload: serde_json::Value,
 ) -> Result<serde_json::Value, IpcErrorPayload> {
-    if !is_allowed_control_command(command.as_str()) {
-        return Err(IpcErrorPayload {
-            code: String::from("UNSUPPORTED"),
-            retryable: false,
-            detail_id: make_detail_id("cmd"),
-            message: format!("拒绝未登记的控制面命令: {command}"),
-        });
-    }
-
-    let serialized = serde_json::to_vec(&payload).map_err(|_| IpcErrorPayload {
-        code: String::from("INVALID_ARGUMENT"),
-        retryable: false,
-        detail_id: make_detail_id("ser"),
-        message: String::from("控制面载荷无法序列化。"),
-    })?;
-
-    if serialized.len() > (1 << 20) {
-        return Err(IpcErrorPayload {
-            code: String::from("RESOURCE_EXHAUSTED"),
-            retryable: false,
-            detail_id: make_detail_id("len"),
-            message: String::from("控制面载荷超过 1 MiB 协议上限。"),
-        });
-    }
-
-    Err(IpcErrorPayload {
-        code: String::from("TRANSPORT_UNAVAILABLE"),
-        retryable: true,
-        detail_id: make_detail_id("ipc"),
-        message: String::from("真实本地 usbbridge-agent IPC 通道尚未启动或未完成接入。"),
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = AGENT_LOCK
+            .try_lock()
+            .map_err(|_| agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。"))?;
+        agent::call(command, payload)
     })
+    .await
+    .map_err(|_| agent::fail("INTERNAL", "本地 Agent 调度失败。"))?
+}
+
+/** 实际握手返回运行平台、主机地址和共享端、接入端的工具可用性。 */
+#[tauri::command]
+async fn agent_ipc_status() -> Result<serde_json::Value, IpcErrorPayload> {
+    invoke_agent("STATUS".into(), serde_json::json!({})).await
+}
+
+/** 仅允许本地主窗口调用，所有命令由原生 Agent 再校验。 */
+#[tauri::command]
+async fn agent_control_call(
+    window: tauri::WebviewWindow,
+    command: String,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, IpcErrorPayload> {
+    if window.label() != "main" {
+        return Err(agent::fail("PERMISSION_DENIED", "请使用主窗口。"));
+    }
+    invoke_agent(command, payload).await
 }
 
 /** 按平台挂接原生半透明侧栏材质，失败时安全降级不影响窗口启动 */
@@ -191,6 +125,11 @@ fn configure_native_vibrancy(window: &tauri::WebviewWindow) {
 /** 启动 Tauri v2 桌面应用运行时 */
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    /* 同一程序的私有管道入口必须先于 Tauri 初始化，避免弹出第二个窗口。 */
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--usbbridge-agent")) {
+        agent::serve();
+        return;
+    }
     let builder = tauri::Builder::default()
         .setup(|app| {
             if let Some(window) = app.get_webview_window("main") {

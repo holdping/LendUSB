@@ -7,7 +7,7 @@ tags:
 project: USB-IP
 category: index
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-24
 source_repo: USB-IP
 ---
 
@@ -37,7 +37,12 @@ source_repo: USB-IP
 - [UI 设计规范](ui/ui-design-spec.md)
 - [可交互原型（工业极简基线）](ui/prototype.html)
 - [可交互原型（macOS 原生半透明极简风）](ui/prototype-macos.html)
-- [前端工程脚手架](../apps/portbridge-web/README.md)
+- [双机快速开始](ui/quickstart-flow.md)
+- [Windows x64 驱动集成安装包](integration/windows-installer.md)
+- [USBip 自定义安装目录误报](troubleshooting/windows-usbip-custom-directory.md)
+- [桌面 Agent 接口](api/desktop-agent.md)
+- [设备身份和端口回读排障](troubleshooting/desktop-agent-snapshot.md)
+- [桌面程序构建与验证](../apps/portbridge-web/README.md)
 
 ## 推荐阅读顺序
 

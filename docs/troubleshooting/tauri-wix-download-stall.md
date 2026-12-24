@@ -7,11 +7,14 @@ tags:
 project: USB-IP
 category: troubleshooting
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-24
 source_repo: USB-IP
 ---
 
 # Tauri Windows 打包时 WiX 下载无响应
+
+> [!info] 2026-12-24 更新
+> [Windows x64 集成安装包](../integration/windows-installer.md)已使用 Tauri 可执行文件和独立的 Inno Setup 编译流程，不需要 WiX。下文的 WiX 限制仍适用于原先的 MSI 打包路径。
 
 ## 症状与复现命令
 
@@ -50,3 +53,16 @@ npm run tauri:build -- --no-bundle
 - CI 打包 job 需要在下载 WiX 前执行网络可达性检查，并保留缓存的 WiX 工具链。
 - 本地联调优先使用 `--no-bundle`，避免把安装包下载失败误判为 Rust 或前端代码失败。
 - 发布验收同时检查 exe、MSI 或 NSIS 产物的实际文件存在性和退出码。
+
+## 原厂组件下载与离线复核
+
+使用 `curl.exe --max-time 90` 从 GitHub Release 获取安装器时，实测出现 `curl: (28) Operation timed out after 90083 milliseconds with 3603133 out of 4501504 bytes received`。同一原始地址的 HEAD 最终返回 200，分段请求返回 206。超时发生在传输过程中。仅更换 GitHub API 地址或并发重试短超时请求都不能稳定完成传输。
+
+本机按范围取回原始发行物，拼接后逐一比对 GitHub 发布的 SHA-256，并用 Windows Authenticode 校验签名。构建脚本通过较长超时、支持续传的临时文件和本地缓存减少重复下载。缓存只在通过摘要与签名检查后使用。传输中断会保留断点，已传完但验证失败的临时文件会清除，避免下次续传仍从错误位置开始。正式缓存不自动替换。
+
+已有应用和完整缓存时执行以下命令。实际通过了离线编译及四种角色组合的检查。在单独的临时目录中将 MSI 替换为测试文本，先观测到哈希拒绝。只把该目录的清单哈希改成测试文本的摘要后，构建仍因签名不受信任而停止。
+
+```powershell
+powershell.exe -NoProfile -File packaging/windows/Build.ps1 -UseExistingApp -Offline
+powershell.exe -NoProfile -File packaging/windows/Verify.ps1
+```

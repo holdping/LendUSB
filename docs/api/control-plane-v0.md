@@ -8,7 +8,7 @@ tags:
 project: USB-IP
 category: api
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-24
 source_repo: USB-IP
 ---
 
@@ -180,7 +180,9 @@ Client 请求释放租约。Host 先停止接受新请求，再取消未完成�
 
 ## 6. 本地 IPC
 
-控制台和 SDK 不直接连接 Host 的控制面端口。Agent 提供本地 IPC。
+PortBridge 当前使用[桌面本地 Agent](desktop-agent.md) 的父子进程匿名管道与原生 USB/IP 工具。其 JSON 操作不携带本协议的跨主机租约，不能将本地接入成功解释为控制面认证完成。
+
+以下是常驻 Agent 的目标接口设计。控制台和 SDK 不直接连接 Host 的控制面端口。Agent 提供本地 IPC。
 
 | 平台 | 默认方式 | 访问范围 |
 |---|---|---|

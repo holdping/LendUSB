@@ -14,7 +14,12 @@ export interface TauriRuntimeInfo {
   agentIpcEndpoint: string;
 }
 
+/** 每次调用都会向实际 Agent 发起一次握手。工具路径与设备实例路径只在原生端使用。 */
 export interface TauriAgentIpcStatus {
+  platform: Platform;
+  addresses: string[];
+  hostTool: boolean;
+  clientTool: boolean;
   connected: boolean;
   endpoint: string;
   protocolVersion: number;
@@ -42,7 +47,21 @@ export async function getTauriAgentStatus(): Promise<TauriAgentIpcStatus | null>
   if (!isTauriEnvironment()) {
     return null;
   }
-  return invoke<TauriAgentIpcStatus>("agent_ipc_status");
+  return invoke<TauriAgentIpcStatus>("agent_ipc_status").catch(reportAgentFailure);
+}
+
+/** 统一握手与操作错误，保留原生端的诊断编号，避免将可处理的故障泛化。 */
+function reportAgentFailure(err: unknown): never {
+  if (err && typeof err === "object" && "code" in err && "detailId" in err) {
+    const e = err as {
+      code: ControlPlaneError["code"];
+      retryable?: boolean;
+      detailId: string;
+      message?: string;
+    };
+    throw new ControlPlaneError(e.code, Boolean(e.retryable), e.detailId, e.message);
+  }
+  throw new ControlPlaneError("INTERNAL", false, "tauri-unknown", "Tauri IPC 调用失败。");
 }
 
 /** 通过 Rust 白名单网关转发控制面命令，并将错误结构转换为 ControlPlaneError */
@@ -58,18 +77,5 @@ export async function invokeAgentControlCall<T>(
       "当前处于浏览器环境，未启用 Tauri 原生 IPC 网关。"
     );
   }
-  try {
-    return await invoke<T>("agent_control_call", { command, payload });
-  } catch (err) {
-    if (err && typeof err === "object" && "code" in err && "detailId" in err) {
-      const e = err as {
-        code: ControlPlaneError["code"];
-        retryable?: boolean;
-        detailId: string;
-        message?: string;
-      };
-      throw new ControlPlaneError(e.code, Boolean(e.retryable), e.detailId, e.message);
-    }
-    throw new ControlPlaneError("INTERNAL", false, "tauri-unknown", "Tauri IPC 调用失败。");
-  }
+  return invoke<T>("agent_control_call", { command, payload }).catch(reportAgentFailure);
 }

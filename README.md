@@ -1,6 +1,14 @@
-﻿# USB Bridge P0 模拟器
+﻿# USB Bridge
 
-P0 当前提供 Python 标准库实现和 C99 嵌入式 SDK 参考实现。
+## PortBridge 桌面应用
+
+Windows x64 可以用[驱动集成安装包](docs/integration/windows-installer.md)在两台电脑上安装桌面版及对应驱动。两端均使用 0.1.2 或更新版本时，PortBridge 不按型号或 USB 类别限制共享和接入。请在可信网络内[逐台选择并确认](docs/ui/quickstart-flow.md)。实际可用性取决于两端的 USB/IP 驱动和接入端的设备驱动。
+
+- [双机快速开始与安全释放](docs/ui/quickstart-flow.md)
+- [从源码构建桌面版](apps/portbridge-web/README.md)
+- [本地 Agent 接口与只读检查](docs/api/desktop-agent.md)
+
+下面的 P0 模拟器和嵌入式 SDK 可单独使用。
 
 ## Python P0
 

@@ -8,11 +8,13 @@ tags:
 project: USB-IP
 category: integration
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-24
 source_repo: USB-IP
 ---
 
 # Windows Host 到 Windows Client 原生 USB/IP 联调指南
+
+两台 Windows x64 电脑可使用同一份[驱动集成安装包](windows-installer.md)，然后按[双机快速开始](../ui/quickstart-flow.md)操作。PortBridge 直接发送只读 DEVLIST 查询，B 即使没有安装接入工具也能先查找设备。实际导入仍需 usbip-win2 及虚拟驱动。下文保留独立的命令行及 Python 适配器联调方法。
 
 ## 支持边界
 
@@ -73,12 +75,15 @@ Start-Process -FilePath $installer -Verb RunAs -Wait
 Write-Host "安装器已退出。请重启 Client B，再继续 USB/IP attach。"
 ```
 
-安装期间 USB 设备可能短暂重启。重启 Client B 后确认命令和驱动文件已经出现。
+安装期间 USB 设备可能短暂重启。重启 Client B 后确认程序和驱动登记。若曾自定义安装位置，使用“已安装的应用”中 USBip 对应的实际目录，详见[路径排查](../troubleshooting/windows-usbip-custom-directory.md)。
 
 ```powershell
-Get-Command "$env:ProgramFiles\USBip\usbip.exe"
-Get-Service usbip2_ude -ErrorAction SilentlyContinue
-Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like "ROOT\\USBIP_WIN2*" }
+<# 以下为虚构安装目录，请替换为上一步核对过的程序路径。 #>
+$usbip = 'D:\ExampleApps\USBip\usbip.exe'
+if (!(Test-Path -LiteralPath $usbip -PathType Leaf)) { throw '请核对 USBip 安装路径' }
+if ((Get-AuthenticodeSignature -LiteralPath $usbip).Status -ne 'Valid') { throw '请核对 USBip 签名和来源' }
+Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Services\usbip2_ude'
+Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like "ROOT\USBIP_WIN2*" }
 ```
 
 若 Client B 是 ARM64，应下载发行页中的 ARM64 安装包，并确认驱动签名状态和目标系统架构匹配。不要在生产机启用 `bcdedit /set testsigning on` 来绕过签名问题。
@@ -102,7 +107,9 @@ Get-NetTCPConnection -LocalPort 3240 -State Listen
 管理员 PowerShell 使用 `usbip-win2` 的 `usbip.exe`。不同安装包可能把它放在 `C:\Program Files\USBip\usbip.exe` 或其他目录。
 
 ```powershell
-$usbip = "C:\Program Files\USBip\usbip.exe"
+<# 沿用已确认的接入端程序路径，先只读查端口。 #>
+& $usbip port
+if ($LASTEXITCODE -ne 0) { throw '请先核对 USBip 程序和驱动状态' }
 & $usbip list -r 192.168.88.21
 & $usbip attach -r 192.168.88.21 -b 7-2
 & $usbip port
@@ -113,10 +120,13 @@ $usbip = "C:\Program Files\USBip\usbip.exe"
 释放设备时执行以下命令。
 
 ```powershell
-& $usbip detach -p 0
+& $usbip port
+$port = Read-Host '请核对来源并输入目标 Windows 虚拟端口号'
+if ($port -notmatch '^[0-9]{1,3}$' -or [int]$port -lt 1) { throw '需要指定单个非零端口' }
+& $usbip detach -p ([int]$port)
 ```
 
-端口号以 `usbip port` 的实际输出为准。detach 完成后，回到 Host A 执行 unbind。
+端口号以 `usbip port` 的实际输出为准。Windows 接入工具的[端口 0 有批量断开语义](https://github.com/vadimgrn/usbip-win2/blob/v.0.9.8.1/userspace/usbip/detach.cpp)，不要照搬 Linux 的端口号。detach 完成后，回到 Host A 执行 unbind。
 
 ## 本仓库的 Python 适配器
 
