@@ -2,7 +2,7 @@
 
 ## PortBridge 桌面应用
 
-PortBridge 0.3.0 在 Windows 上支持关闭窗口后留在系统托盘。常驻 Agent 会检查本次接入的设备，断线后可重新查找并确认。版本号显示在左上角，接入页会提示两端版本差异，旧版未上报时仍可手动查找。详见[常驻、诊断与恢复说明](docs/api/desktop-0.3.md)。
+PortBridge 0.4.0 Windows 联调版支持电脑配对、按设备授权、双向认证和加密传输。共享端需要运行[带端口隔离的安装器](docs/integration/windows-secure-install.md)，接入端也需要升级。原有设备绑定不会自动撤销，升级前请先断开旧连接，停止共享并退出托盘。详见[安全共享接口和边界](docs/api/desktop-0.4.md)。
 
 Windows x64 可以用[驱动集成安装包](docs/integration/windows-installer.md)在两台电脑上安装桌面版及对应驱动。两端均使用 0.1.2 或更新版本时，PortBridge 不按型号或 USB 类别限制共享和接入。请在可信网络内[逐台选择并确认](docs/ui/quickstart-flow.md)。实际可用性取决于两端的 USB/IP 驱动和接入端的设备驱动。
 

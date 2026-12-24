@@ -146,6 +146,10 @@ html.is-tauri-macos .sidebar {
   flex-shrink: 0;
 }
 
+.nav-label-short {
+  display: none;
+}
+
 .nav-count {
   margin-left: auto;
   font-size: var(--text-sm);
@@ -1960,7 +1964,7 @@ table.data-table {
 
   .app-shell {
     grid-template-columns: minmax(0, 1fr);
-    padding-bottom: 64px;
+    padding-bottom: 86px;
   }
 
   .sidebar {
@@ -1969,10 +1973,10 @@ table.data-table {
     bottom: 0;
     left: 0;
     right: 0;
-    height: 62px;
-    min-height: 0;
+    height: auto;
+    min-height: 62px;
     flex-direction: row;
-    padding: 4px 6px;
+    padding: 6px 4px;
     border-right: 0;
     border-top: 1px solid var(--border-hairline);
     z-index: 50;
@@ -1981,10 +1985,30 @@ table.data-table {
   .brand,
   .sidebar-footer,
   .nav-count,
-  .nav-badge,
+  .nav-badge:not(.pbs-nav-badge-alert),
   .nav-alert-dot,
   .topbar-sync {
     display: none;
+  }
+
+  .nav-label-full {
+    display: none;
+  }
+
+  .nav-label-short {
+    display: inline;
+    white-space: nowrap;
+  }
+
+  .nav-item .pbs-nav-badge-alert {
+    position: absolute;
+    top: 3px;
+    right: 12%;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 13px;
+    line-height: 16px;
   }
 
   .confirm-meta-grid {
@@ -1998,11 +2022,17 @@ table.data-table {
   }
 
   .nav-item {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
     flex-direction: column;
     justify-content: center;
+    align-items: center;
     gap: 2px;
-    padding: 6px 4px;
+    padding: 6px 2px;
     font-size: var(--text-sm);
+    line-height: 1.25;
+    text-align: center;
   }
 
   .topbar {

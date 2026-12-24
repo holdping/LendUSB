@@ -17,6 +17,9 @@ if ($expectedDigest -ne (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Has
   采样安装文件和服务登记。连接、设备描述和 USB 序列号都不写入日志。
 #>
 function Get-InstallSnapshot {
+    <# 检查模式不能创建或删除隔离及放行规则，同时检查现有规则的开关。 #>
+    Get-NetFirewallRule -Name 'PortBridge.*' -PolicyStore PersistentStore |
+        Sort-Object Name | ForEach-Object { "$($_.Name)/$($_.Enabled)/$($_.Action)" }
     $programs = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
     foreach ($file in 'PortBridge\portbridge.exe','usbipd-win\usbipd.exe','USBip\usbip.exe') {
         $path = Join-Path $programs $file
@@ -39,8 +42,8 @@ function Test-InstallerChoice([string]$Tasks, [string]$Expected, [string]$Direct
     $p = Start-Process -FilePath $setup -ArgumentList $argsList -WindowStyle Hidden -PassThru -Wait
     if ($p.ExitCode -ne 7) { throw "Expected preflight abort 7, got $($p.ExitCode). See $log" }
     $content = Get-Content -LiteralPath $log -Raw -Encoding UTF8
-    foreach ($needle in @('PB:HASH:host','PB:HASH:client','PB:HASH:webview','PB:HASH:app',
-                          'PB:PATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PROGRESS:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
+    foreach ($needle in @('PB:HASH:host','PB:HASH:client','PB:HASH:webview','PB:HASH:app','PB:HASH:guard','PB:HASH:firewall',
+                          'PB:PATH:OK', 'PB:SHAREPATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PROGRESS:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
         if (-not $content.Contains($needle)) { throw "Missing $needle in $log" }
     }
     if (-not $content.Contains('PB:INSTANCE:OK')) { throw 'Missing running-instance check' }

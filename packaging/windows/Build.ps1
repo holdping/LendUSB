@@ -101,6 +101,10 @@ Assert-Package $iscc ([pscustomobject]@{
 $version = (Get-Item -LiteralPath $app).VersionInfo.FileVersion.Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid version: $version" }
 $defines = @('/Qp',"/O$build","/DAppVersion=$version","/DAppFile=$app","/DCacheDir=$cache",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
+<# 两份隔离脚本均在安装器临时目录内校验，更新脚本时必须重新生成安装包。 #>
+foreach ($name in 'Guard','InstallFirewall') {
+    $defines += "/D$($name)Hash=" + (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "$name.ps1") -Algorithm SHA256).Hash
+}
 foreach ($name in 'host','client','webview','hostSource','hostLicense','clientLicense') {
     $defines += "/D$($name)File=" + $packages.$name.name
     $defines += "/D$($name)Hash=" + $packages.$name.sha256

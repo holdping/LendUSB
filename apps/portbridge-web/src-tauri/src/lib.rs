@@ -87,7 +87,7 @@ fn with_device_access<T>(
     let busy = || agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。");
     let _slot = match command {
         "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" | "PEER_VERSION"
-        | "RECOVERY_LIST" | "DISMISS_RECOVERY" => {
+        | "RECOVERY_LIST" | "DISMISS_RECOVERY" | "SECURITY_STATUS" => {
             READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok())
         }
         "DISCOVER_HOSTS" => DISCOVERY_LOCK.try_lock().ok(),
@@ -205,6 +205,11 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .setup(move |app| {
             agent::discovery::start();
+            /* 登录后隐藏的 WebView 不执行前台轮询。由原生端独立启动常驻服务和监听器。 */
+            #[cfg(windows)]
+            tauri::async_runtime::spawn_blocking(|| {
+                let _ = agent::call("SECURITY_STATUS".into(), serde_json::json!({}));
+            });
             if let Some(window) = app.get_webview_window("main") {
                 configure_native_vibrancy(&window);
                 #[cfg(windows)]
@@ -212,6 +217,10 @@ pub fn run() {
                 #[cfg(windows)]
                 if tray::install(app, &window).is_ok() {
                     TRAY_ACTIVE.store(true, Ordering::Release);
+                    /* 仅确认托盘可用后才允许登录启动时隐藏，避免没有恢复窗口的入口。 */
+                    if std::env::args_os().nth(1).is_some_and(|a| a == "--tray") {
+                        let _ = window.hide();
+                    }
                 }
             }
             Ok(())

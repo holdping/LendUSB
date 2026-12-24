@@ -4,8 +4,15 @@
  */
 pub(crate) mod diagnostics;
 pub(crate) mod discovery;
+#[cfg(windows)]
+mod guard;
+#[cfg(windows)]
+mod identity;
 mod inventory;
 mod recovery;
+#[cfg(windows)]
+mod secure;
+mod security;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -37,6 +44,8 @@ type Result<T> = std::result::Result<T, IpcErrorPayload>;
     deny_unknown_fields
 )]
 enum Request {
+    #[serde(skip)]
+    Security(security::Action),
     Status {},
     PeerVersion {
         host: Ipv4Addr,
@@ -75,6 +84,10 @@ enum Request {
 
 /** 封装只读发现和固定工具调用，便于在无驱动机器上复现热插拔。 */
 trait Backend {
+    /** 仅正式 Windows 后端必须通过安全常驻进程，测试替身不改动用户环境。 */
+    fn secured(&self) -> bool {
+        false
+    }
     /** 仅常驻会话记录确认过的端口，单次诊断不建立监控。 */
     fn tracker(&self) -> Option<&recovery::Tracker> {
         None
@@ -111,6 +124,9 @@ pub(crate) fn fail(code: &str, message: &str) -> IpcErrorPayload {
 
 /** IPC 的统一校验入口，调用方和子进程均校验以确保独立运行时同样收窄权限。 */
 fn parse(command: &str, payload: Value) -> Result<Request> {
+    if let Some(action) = security::parse(command, &payload)? {
+        return Ok(Request::Security(action));
+    }
     if !matches!(
         command,
         "STATUS"
@@ -197,6 +213,10 @@ where
 
 /** 共享和停止共享使用物理设备 ID，离线登记只允许通过保存的 GUID 撤销。 */
 fn share(sys: &impl Backend, id: String, enable: bool) -> Result<Value> {
+    #[cfg(windows)]
+    if enable && sys.secured() {
+        secure::preflight()?
+    }
     let device = find(local(sys)?, &id)?;
     if device.state == "attached" {
         return Err(fail("DRIVER_BUSY", "设备正被使用，请先在接入端断开。"));
@@ -269,6 +289,10 @@ fn connect(sys: &impl Backend, host: Ipv4Addr, id: String) -> Result<Value> {
     if sys.addresses().contains(&host) {
         return Err(fail("INVALID_ARGUMENT", "请填写另一台电脑的 IP 地址。"));
     }
+    #[cfg(windows)]
+    if sys.secured() {
+        return secure::connect(host, id);
+    }
     let d = find(sys.discover(host)?, &id)?;
     if !d.allowed {
         return Err(fail(
@@ -338,6 +362,10 @@ fn dispatch(sys: &impl Backend, command: &str, payload: Value) -> Result<Value> 
         }
     }
     match request {
+        #[cfg(windows)]
+        Request::Security(action) => secure::execute(action),
+        #[cfg(not(windows))]
+        Request::Security(_) => Err(fail("UNSUPPORTED", "安全共享目前仅支持 Windows。")),
         Request::DiscoverHosts {} => output(discovery::discover(None)?),
         Request::PeerVersion { host } => output(discovery::peer_version(host)?),
         Request::RecoveryList {} => Ok(recovery::list(sys)),

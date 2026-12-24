@@ -1,0 +1,428 @@
+/*!
+ * TCP 43241 只允许配对请求、一次性口令握手和 TLS 1.3。授权管理永远留在本机管道。
+ */
+use super::*;
+use std::collections::HashSet;
+use tokio::sync::Semaphore;
+use tokio_rustls::TlsStream;
+
+pub(super) type Tunnel = TlsStream<TcpStream>;
+
+/** 空闲设备不一定发送业务帧。由内核探测断网，不向 USB 流插入心跳字节。 */
+fn setup_socket(tcp: &TcpStream) -> Result<()> {
+    let keep = socket2::TcpKeepalive::new()
+        .with_time(Duration::from_secs(20))
+        .with_interval(Duration::from_secs(5));
+    socket2::SockRef::from(tcp)
+        .set_tcp_keepalive(&keep)
+        .map_err(|_| offline())?;
+    tcp.set_nodelay(true).map_err(|_| offline())
+}
+
+/** 一个认证连接最多执行一次只读枚举或一次导入。 */
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) enum Query {
+    List,
+    Import { id: String },
+}
+
+/** 对端只获得设备摘要，实例路径、序列号与操作参数不转发。 */
+#[derive(Serialize, Deserialize)]
+pub(super) struct Summary {
+    pub id: String,
+    pub busid: String,
+    pub product: String,
+    pub name: String,
+}
+
+/** 不接收远程自由格式错误消息，避免伪造桌面操作指引。 */
+#[derive(Serialize, Deserialize)]
+pub(super) enum Reply {
+    Devices(Vec<Summary>),
+    Ready,
+    Error(String),
+}
+
+/** 只映射已知的远端错误，不透传协议外的数据。 */
+fn denied(code: &str) -> crate::IpcErrorPayload {
+    match code {
+        "APPROVAL_REQUIRED" => fail(code, "已向共享电脑申请授权。同意后请再次点击接入。"),
+        "ALREADY_CLAIMED" => fail(code, "该设备正在使用。"),
+        "PERMISSION_DENIED" => fail(code, "共享电脑已拒绝此设备的访问。"),
+        "SHARING_PAUSED" => fail(code, "共享电脑已暂停共享，请在对方恢复后重试。"),
+        "DEVICE_GONE" => gone(),
+        "PAIR_REQUIRED" => unpaired(),
+        "RESOURCE_EXHAUSTED" => full(),
+        _ => unavailable(),
+    }
+}
+
+/** 固定四字节大端长度，先校验再分配。控制帧结束后流仅用于单个已授权设备。 */
+pub(super) async fn send<T: Serialize>(tls: &mut Tunnel, value: &T) -> Result<()> {
+    let frame = serde_json::to_vec(value).map_err(|_| offline())?;
+    if frame.len() > 262144 {
+        return Err(full());
+    }
+    tls.write_u32(frame.len() as u32)
+        .await
+        .map_err(|_| offline())?;
+    tls.write_all(&frame).await.map_err(|_| offline())?;
+    tls.flush().await.map_err(|_| offline())
+}
+
+/** 未认证连接不会到达 JSON 解码器。 */
+pub(super) async fn receive<T: serde::de::DeserializeOwned>(tls: &mut Tunnel) -> Result<T> {
+    let size = tls.read_u32().await.map_err(|_| offline())? as usize;
+    if size == 0 || size > 262144 {
+        return Err(full());
+    }
+    let mut frame = vec![0; size];
+    tls.read_exact(&mut frame).await.map_err(|_| offline())?;
+    serde_json::from_slice(&frame).map_err(|_| offline())
+}
+
+/** 不允许客户端查询其他电脑的配对状态。口令仅在本机打开，三次失败后须重新授权。 */
+async fn incoming_pair(
+    hub: &Hub,
+    mut stream: TcpStream,
+    ip: Ipv4Addr,
+    request: bool,
+) -> Result<()> {
+    /* 申请仅返回有限状态，未认证对端不能获得主机信息或安全策略细节。 */
+    if request {
+        let status = {
+            let mut s = hub.lock();
+            s.expire();
+            if s.saved.paused {
+                2
+            } else if s.requests.len() >= 16 && !s.requests.contains_key(&ip) {
+                3
+            } else {
+                s.requests
+                    .insert(ip, Instant::now() + Duration::from_secs(120));
+                1
+            }
+        };
+        return stream.write_u8(status).await.map_err(|_| offline());
+    }
+    let (code, deadline) = {
+        let mut s = hub.lock();
+        s.expire();
+        if s.saved.paused {
+            return Err(unavailable());
+        }
+        let (_, code, expiry, left) = s
+            .code
+            .as_mut()
+            .filter(|(addr, _, _, n)| *addr == ip && *n > 0)
+            .ok_or_else(unpaired)?;
+        *left -= 1;
+        (code.clone(), *expiry)
+    };
+    {
+        let cert = hub
+            .me
+            .pair(&mut stream, &code, true)
+            .await
+            .map_err(|_| unpaired())?;
+        hub.edit(|s| {
+            s.expire();
+            if !s
+                .code
+                .as_ref()
+                .is_some_and(|v| v.0 == ip && v.1 == code && v.2 == deadline)
+            {
+                return Err(unpaired());
+            }
+            s.code = None;
+            s.requests.remove(&ip);
+            s.enroll(ip, cert).map(|_| ())
+        })?;
+    }
+    stream.write_u8(1).await.map_err(|_| offline())
+}
+
+/** 限时发起配对。只有对方完成密钥确认并保存后，才在本机登记信任。 */
+pub(super) async fn pair(hub: &Hub, host: Ipv4Addr, code: Option<String>) -> Result<()> {
+    if inventory::addresses().contains(&host) {
+        return Err(fail("INVALID_ARGUMENT", "请选择另一台电脑。"));
+    }
+    timeout(LIMIT, async {
+        let mut sock = TcpStream::connect((host, hub.port))
+            .await
+            .map_err(|_| offline())?;
+        sock.write_all(if code.is_some() { b"PB4+" } else { b"PB4?" })
+            .await
+            .map_err(|_| offline())?;
+        let cert = if let Some(pin) = code {
+            Some(hub.me.pair(&mut sock, &pin, false).await.map_err(|_| {
+                fail(
+                    "PAIR_REQUIRED",
+                    "配对失败。请核对六位码，过期或三次失败后请重新申请。",
+                )
+            })?)
+        } else {
+            None
+        };
+        match sock.read_u8().await {
+            Ok(1) => {}
+            Ok(2) if cert.is_none() => return Err(denied("SHARING_PAUSED")),
+            Ok(3) if cert.is_none() => return Err(full()),
+            _ => {
+                return Err(fail(
+                    "PAIR_REQUIRED",
+                    "配对未完成。请核对双方的信任记录，在共享电脑重新申请后再试。",
+                ))
+            }
+        }
+        if let Some(cert) = cert {
+            hub.edit(|s| s.enroll(host, cert).map(|_| ()))?
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| offline())?
+}
+
+/** 锁定目标证书，控制指令和 USB 数据共用同一个新建的加密连接。 */
+async fn query(hub: &Hub, host: Ipv4Addr, req: Query) -> Result<(String, Tunnel, Reply)> {
+    let (peer, cert) = hub.target(host)?;
+    timeout(Duration::from_secs(22), async {
+        let mut sock = TcpStream::connect((host, hub.port))
+            .await
+            .map_err(|_| offline())?;
+        setup_socket(&sock)?;
+        sock.write_all(b"PB4T").await.map_err(|_| offline())?;
+        let mut tls = hub.me.connect(sock, &cert).await.map_err(|_| unpaired())?;
+        send(&mut tls, &req).await?;
+        match receive(&mut tls).await? {
+            Reply::Error(code) => Err(denied(&code)),
+            reply => Ok((peer, tls, reply)),
+        }
+    })
+    .await
+    .map_err(|_| offline())?
+}
+
+/** 地址、指纹和设备一起决定选择，阻止地址复用后将旧设备选择映射到另一台主机。 */
+fn remote_id(ip: Ipv4Addr, peer: &str, id: &str) -> String {
+    let mut data = ip.octets().to_vec();
+    data.extend_from_slice(peer.as_bytes());
+    data.extend_from_slice(id.as_bytes());
+    fingerprint(&data)
+}
+
+/** 网络设备要在本地重新校验后才能交给命令行。 */
+async fn entries(hub: &Hub, host: Ipv4Addr) -> Result<(String, Vec<Summary>)> {
+    let (key, _, Reply::Devices(items)) = query(hub, host, Query::List).await? else {
+        return Err(offline());
+    };
+    let mut ids = HashSet::new();
+    let mut buses = HashSet::new();
+    if items.len() > 256
+        || items.iter().any(|d| {
+            !digest(&d.id)
+                || !inventory::valid_busid(&d.busid)
+                || !inventory::valid_product(&d.product)
+                || d.name.chars().count() > 160
+                || d.name.chars().any(char::is_control)
+                || !ids.insert(&d.id)
+                || !buses.insert(&d.busid)
+        })
+    {
+        return Err(offline());
+    }
+    Ok((key, items))
+}
+
+/** 恢复检测和显式查找共用相同身份摘要。 */
+pub(super) async fn list(hub: &Hub, host: Ipv4Addr) -> Result<Vec<Device>> {
+    let (peer, items) = entries(hub, host).await?;
+    Ok(items
+        .into_iter()
+        .map(|d| inventory::secured(remote_id(host, &peer, &d.id), d.busid, d.product, d.name))
+        .collect())
+}
+
+/** 重新查找后再申请独占权，只有批准成功才允许创建本地代理和调驱动。 */
+pub(super) async fn request(
+    hub: &Hub,
+    host: Ipv4Addr,
+    id: &str,
+    ports: &[inventory::Port],
+) -> Result<(String, Tunnel, Device)> {
+    let (peer, items) = entries(hub, host).await?;
+    let item = items
+        .into_iter()
+        .find(|d| remote_id(host, &peer, &d.id) == id)
+        .ok_or_else(gone)?;
+    /* 本机已接入时不提交远程导入请求，避免消耗对端一次性授权。 */
+    if ports
+        .iter()
+        .any(|p| p.host == Some(host) && p.busid == item.busid)
+    {
+        return Err(fail("ALREADY_CLAIMED", "此设备已接入。"));
+    }
+    let (verified, tls, Reply::Ready) = query(hub, host, Query::Import { id: item.id }).await?
+    else {
+        return Err(offline());
+    };
+    if verified != peer {
+        return Err(unpaired());
+    }
+    Ok((
+        peer,
+        tls,
+        inventory::secured(id.into(), item.busid, item.product, item.name),
+    ))
+}
+
+/** 原生驱动状态是设备身份来源。禁止仅根据远端提供的 BUSID 选择设备。 */
+async fn shared(hub: &Hub, peer: &str) -> Result<Vec<Summary>> {
+    {
+        let s = hub.lock();
+        s.ready()?;
+        s.peer(peer)?;
+    }
+    let enumerate = hub.driver.devices;
+    let items = tokio::task::spawn_blocking(move || enumerate(false))
+        .await
+        .map_err(|_| offline())??;
+    let s = hub.lock();
+    s.ready()?;
+    s.peer(peer)?;
+    Ok(items
+        .into_iter()
+        .filter(|d| {
+            d.state == "shared"
+                && !d.forced
+                && inventory::valid_product(&d.vid_pid)
+                && s.visible(peer, &d.id)
+        })
+        .take(256)
+        .map(|d| Summary {
+            id: d.id,
+            busid: d.busid,
+            product: d.vid_pid,
+            name: d.name.chars().filter(|c| !c.is_control()).collect(),
+        })
+        .collect())
+}
+
+/** 只接受配对快照中的客户证书；握手完成后重新核对撤销状态。 */
+async fn negotiate(
+    hub: &Hub,
+    mut tcp: TcpStream,
+    ip: Ipv4Addr,
+) -> Result<Option<(Tunnel, String, Query)>> {
+    setup_socket(&tcp)?;
+    let mut magic = [0; 4];
+    tcp.read_exact(&mut magic).await.map_err(|_| offline())?;
+    match &magic {
+        b"PB4?" | b"PB4+" => {
+            incoming_pair(hub, tcp, ip, &magic == b"PB4?").await?;
+            return Ok(None);
+        }
+        b"PB4T" => {}
+        _ => return Err(offline()),
+    }
+    let certs: Vec<_> = hub
+        .lock()
+        .saved
+        .peers
+        .values()
+        .map(|p| p.cert.clone())
+        .collect();
+    if certs.is_empty() {
+        return Err(unpaired());
+    }
+    let (mut tls, cert) = hub.me.accept(tcp, &certs).await.map_err(|_| unpaired())?;
+    let key = fingerprint(&cert);
+    hub.lock().peer(&key)?;
+    let request = receive(&mut tls).await?;
+    Ok(Some((tls, key, request)))
+}
+
+/** 返回普通控制帧或已占用的独占租约，两种后续处理互斥。 */
+enum Setup {
+    Control(Reply),
+    Stream(Access, String, u64, tokio::sync::oneshot::Receiver<()>),
+}
+
+/** TLS 完成后才可枚举可见设备，只有确切的本地摘要通过审批才能切换数据转发。 */
+async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
+    let Some((mut tls, peer, query)) = timeout(LIMIT, negotiate(hub, tcp, ip))
+        .await
+        .map_err(|_| offline())??
+    else {
+        return Ok(());
+    };
+    let setup = async {
+        let items = shared(hub, &peer).await?;
+        let id = match query {
+            Query::List => {
+                return Ok::<_, crate::IpcErrorPayload>(Setup::Control(Reply::Devices(items)))
+            }
+            Query::Import { id } => id,
+        };
+        let d = items.into_iter().find(|d| d.id == id).ok_or_else(gone)?;
+        let isolated = tokio::task::spawn_blocking(hub.driver.isolated)
+            .await
+            .unwrap_or(false);
+        hub.set_guard(isolated);
+        let item = Access {
+            peer,
+            host: ip,
+            id,
+            busid: d.busid,
+            name: d.name,
+        };
+        let auth = hub.edit(|s| s.claim(&item))?;
+        Ok(Setup::Stream(item, d.product, auth.0, auth.1))
+    };
+    let reply = match timeout(Duration::from_secs(18), setup)
+        .await
+        .map_err(|_| offline())?
+    {
+        Err(e) => Reply::Error(e.code),
+        Ok(Setup::Control(reply)) => reply,
+        Ok(Setup::Stream(item, product, seq, mut cancel)) => {
+            let work = bridge::serve(&hub.driver, &mut tls, &item, &product);
+            let result = tokio::select! {
+                biased;
+                _=&mut cancel=>Ok(()),
+                r=work=>r,
+            };
+            hub.edit(|s| {
+                s.finish(&item, seq);
+                Ok(())
+            })?;
+            return result;
+        }
+    };
+    timeout(LIMIT, send(&mut tls, &reply))
+        .await
+        .map_err(|_| offline())?
+}
+
+/** 仅本机测试可使用环回监听。私网入口限制并发，握手超时与慢客户端不会无限占用资源。 */
+pub(super) async fn listen(hub: Arc<Hub>, listener: TcpListener) {
+    let slots = Arc::new(Semaphore::new(24));
+    while let Ok((tcp, addr)) = listener.accept().await {
+        let std::net::IpAddr::V4(ip) = addr.ip() else {
+            continue;
+        };
+        if !ip.is_private() && !(!hub.persist && ip.is_loopback()) {
+            continue;
+        }
+        let Ok(permit) = slots.clone().try_acquire_owned() else {
+            continue;
+        };
+        let h = hub.clone();
+        tokio::spawn(async move {
+            let _keep = permit;
+            let _ = incoming(&h, tcp, ip).await;
+        });
+    }
+}

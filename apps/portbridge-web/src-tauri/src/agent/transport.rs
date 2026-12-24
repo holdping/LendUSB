@@ -134,6 +134,10 @@ impl Native {
 
 /** 将系统命令失败分类，驱动冲突只给提示，不自动采用 force。 */
 impl Backend for Native {
+    /** 单帧入口同样禁止回落至明文远端调用。 */
+    fn secured(&self) -> bool {
+        cfg!(windows)
+    }
     /** 只有常驻进程初始化会话，旧版 CLI 和网络预览不参与监控。 */
     fn tracker(&self) -> Option<&super::recovery::Tracker> {
         super::recovery::SESSION.get()
@@ -216,6 +220,10 @@ impl Backend for Native {
 
     /** 发送一次只读 DEVLIST，数据面导入仍由系统工具持有，禁止连接任意端口。 */
     fn discover(&self, host: Ipv4Addr) -> Result<Vec<Device>> {
+        #[cfg(windows)]
+        if !host.is_loopback() {
+            return super::secure::list(host);
+        }
         let unavailable = |_| {
             fail(
                 "TRANSPORT_UNAVAILABLE",
@@ -368,8 +376,9 @@ impl Drop for Session {
 /** 统一公开等待预算供路由和测试使用，独立执行的读取无需获取管道。 */
 fn pipe_timeout(command: &str) -> Option<u64> {
     match command {
-        "PEER_VERSION" | "DISCOVER_HOSTS" | "REMOTE_LIST" | "DIAGNOSE" | "DEVICE_LIST"
-        | "PORT_LIST" => None,
+        "PEER_VERSION" | "DISCOVER_HOSTS" | "DEVICE_LIST" => None,
+        "REMOTE_LIST" | "DIAGNOSE" | "PORT_LIST" if !cfg!(windows) => None,
+        "CLAIM" if cfg!(windows) => Some(120),
         "STATUS" | "RECOVERY_LIST" | "DISMISS_RECOVERY" => Some(12),
         _ => Some(75),
     }
@@ -378,9 +387,9 @@ fn pipe_timeout(command: &str) -> Option<u64> {
 /** 慢诊断不得占用监控会话，写等待预算应覆盖后台端口检查和完整回读。 */
 #[test]
 fn independent_reads_and_write_deadline() {
-    assert_eq!(pipe_timeout("DIAGNOSE"), None);
+    assert_eq!(pipe_timeout("DIAGNOSE"), cfg!(windows).then_some(75));
     assert_eq!(pipe_timeout("DEVICE_LIST"), None);
-    assert_eq!(pipe_timeout("PORT_LIST"), None);
+    assert_eq!(pipe_timeout("PORT_LIST"), cfg!(windows).then_some(75));
     assert_eq!(pipe_timeout("STATUS"), Some(12));
 }
 

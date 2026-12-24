@@ -1,0 +1,72 @@
+/*!
+ * 0.4.0 的黑盒验收。走真实单帧入口，错误输入必须在网络、持久化和驱动调用之前停止。
+ */
+use serde_json::{json, Value};
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+/** 子进程退出码与结构化结果分别断言，避免将崩溃当作安全拒绝。 */
+fn call(command: &str, payload: Value) -> Value {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_portbridge"))
+        .arg("--usbbridge-agent")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let frame = json!({"command":command,"payload":payload});
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(frame.to_string().as_bytes())
+        .unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    serde_json::from_slice(&result.stdout).unwrap()
+}
+
+/** 配对码必须是六位 ASCII 数字，授权只能引用 Agent 已知身份，不能指定驱动命令。 */
+#[test]
+fn reject_invalid_security_requests() {
+    for (command, input) in [
+        (
+            "PAIR_CONNECT",
+            json!({"host":"192.168.1.2","code":"12a456"}),
+        ),
+        ("PAIR_REQUEST", json!({"host":"127.0.0.1"})),
+        ("PAIR_OPEN", json!({"host":"8.8.8.8"})),
+        ("SECURITY_STATUS", json!({"debug":true})),
+        (
+            "SET_POLICY",
+            json!({"peer":"abc","id":"*","policy":"always"}),
+        ),
+        ("REVOKE_PEER", json!({"peer":"192.168.1.2"})),
+        ("PAUSE_SHARING", json!({"paused":true,"force":true})),
+    ] {
+        assert_eq!(
+            call(command, input)["Err"]["code"],
+            "INVALID_ARGUMENT",
+            "{command}"
+        );
+    }
+}
+
+/** 独立单帧进程没有可持续的加密隧道，不能退回原生明文连接。 */
+#[cfg(windows)]
+#[test]
+fn windows_single_frame_cannot_bypass_resident() {
+    for cmd in ["SECURITY_STATUS", "REMOTE_LIST"] {
+        let args = if cmd == "REMOTE_LIST" {
+            json!({"host":"192.0.2.1"})
+        } else {
+            json!({})
+        };
+        let result = call(cmd, args);
+        let expected = if cmd == "REMOTE_LIST" {
+            "INVALID_ARGUMENT"
+        } else {
+            "SECURITY_UNAVAILABLE"
+        };
+        assert_eq!(result["Err"]["code"], expected);
+    }
+}

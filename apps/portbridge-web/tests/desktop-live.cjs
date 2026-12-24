@@ -239,5 +239,298 @@ const assert = require("node:assert/strict");
     assert.deepEqual([failedVisible,await page.locator(".pbr-recovery-row").count()],[true,0]);
     console.log("PASS diagnosis, narrow viewport, history removal, page switch and retry");
     assert.deepEqual(errors,[]);
+
+    /* =====================================================================
+     * 0.4.0 Windows 安全共享独立无头回归（不影响上方 0.3.0 兼容验证）
+     * 覆盖待处理横幅、旧版升级提示、B 端配对与审批等待、A 端三子视图、guarded=false 与窄屏深色
+     * ===================================================================== */
+    const secPage = await browser.newPage({viewport:{width:1220,height:760}});
+    const secErrors = [];
+    secPage.setDefaultTimeout(8500);
+    secPage.on("pageerror", e => { secErrors.push(e.message); console.log(e.message); });
+    await secPage.route("**/*", route => {
+      const {hostname,pathname} = new URL(route.request().url());
+      if (hostname!=="portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({path:path.join(__dirname,"../dist",pathname==="/" ? "index.html" : pathname)});
+    });
+    await secPage.addInitScript(() => {
+      const hostV4 = "192.168.88.51";
+      const hostLegacy = "192.168.88.52";
+      const padShared = {id:"dev-pad-1", busid:"7-3", vidPid:"045e:028e", name:"XBOX 360 手柄", allowed:true, forced:false, state:"shared", client:null};
+      const diskAvail = {id:"dev-disk-9", busid:"2-1", vidPid:"0781:5581", name:"SanDisk USB 大容量存储", allowed:true, forced:false, state:"available", client:null};
+      window.v4Calls = [];
+      window.v4Paired = false;
+      window.v4ApprovalGranted = false;
+      window.v4State = {
+        fingerprint: "AABBCCDD11223344EEFF001122334455",
+        guarded: true,
+        listening: true,
+        paused: false,
+        autostart: false,
+        peers: [{peer:"peer-win-b-00112233", host:"192.168.88.42", policies:{"dev-pad-1":"ask"}}],
+        pairing: ["192.168.88.49"],
+        codeHost: null,
+        pending: [{peer:"peer-win-b-00112233", host:"192.168.88.42", id:"dev-disk-9", busid:"2-1", name:"SanDisk USB 大容量存储"}],
+        active: [{peer:"peer-win-b-00112233", host:"192.168.88.42", id:"dev-pad-1", busid:"7-3", name:"XBOX 360 手柄"}],
+        /* 按后端实际行为新到旧排列，action 已为中文 */
+        events: [
+          {time:1735000120, action:"已断开加密连接", host:"192.168.88.42", busid:"7-3"},
+          {time:1735000000, action:"已配对", host:"192.168.88.42", busid:""}
+        ]
+      };
+      window.__TAURI_INTERNALS__ = {invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected:true, protocolVersion:1, appVersion:"0.4.0", resident:true, trayActive:true,
+            platform:"WINDOWS", addresses:["192.168.88.12"], hostTool:true, clientTool:true, endpoint:"stdio://usbbridge-agent"
+          };
+        }
+        const {command, payload} = args;
+        window.v4Calls.push({command, payload});
+        switch (command) {
+          case "DEVICE_LIST": return [padShared, diskAvail];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS":
+            return [
+              {name:"旧版共享机", host:hostLegacy, appVersion:"0.3.1"},
+              {name:"新版共享机", host:hostV4, appVersion:"0.4.0"}
+            ];
+          case "PEER_VERSION":
+            return payload.host === hostLegacy ? "0.3.1" : "0.4.0";
+          case "REMOTE_LIST":
+            if (payload.host === hostLegacy) {
+              throw {detailId:"sec-old", code:"TRANSPORT_UNAVAILABLE", retryable:false, message:"对端协议不兼容"};
+            }
+            if (window.v4DeniedRemote) {
+              throw {detailId:"sec-deny", code:"PERMISSION_DENIED", retryable:false, message:"共享电脑已拒绝此设备的访问。"};
+            }
+            if (payload.host === hostV4 && !window.v4Paired) {
+              throw {detailId:"sec-pair", code:"PAIR_REQUIRED", retryable:false, message:"PAIR_REQUIRED: 尚未配对"};
+            }
+            return [{...diskAvail, state:"remote"}];
+          case "CLAIM":
+            if (!window.v4ApprovalGranted) {
+              throw {detailId:"sec-appr", code:"APPROVAL_REQUIRED", retryable:true, message:"APPROVAL_REQUIRED: 等待授权"};
+            }
+            return [{host:hostV4, busid:diskAvail.busid, port:1}];
+          case "SECURITY_STATUS":
+            return JSON.parse(JSON.stringify(window.v4State));
+          case "PAIR_REQUEST":
+            if (payload.host !== hostV4) throw Error("wrong pair request host");
+            return true;
+          case "PAIR_OPEN":
+            /* 对齐后端：PAIR_OPEN 后从 pairing 移除该来源，并写入唯一 codeHost */
+            window.v4State.pairing = window.v4State.pairing.filter(h => h !== payload.host);
+            window.v4State.codeHost = payload.host;
+            return {code:"482910", expiresIn:120};
+          case "PAIR_CANCEL":
+            window.v4State.pairing = window.v4State.pairing.filter(h => h !== payload.host);
+            if (window.v4State.codeHost === payload.host) window.v4State.codeHost = null;
+            return true;
+          case "PAIR_CONNECT":
+            if (payload.host !== hostV4 || payload.code !== "482910") throw Error("wrong pair code");
+            window.v4Paired = true;
+            return true;
+          case "SET_POLICY":
+            if (payload.policy === "once") {
+              window.v4State.pending = window.v4State.pending.filter(p => p.id !== payload.id);
+              window.v4State.events.unshift({time:1735000240, action:"已允许仅本次接入", host:"192.168.88.42", busid:"2-1"});
+            }
+            return true;
+          case "REVOKE_PEER":
+            if (window.v4FailRevoke) {
+              throw {detailId:"sec-rev-fail", code:"DRIVER_BUSY", retryable:true, message:"撤销失败：正在清理会话"};
+            }
+            return true;
+          case "END_SESSION":
+            if (window.v4FailEnd) {
+              throw {detailId:"sec-end-fail", code:"DRIVER_BUSY", retryable:true, message:"断开失败：会话忙"};
+            }
+            return true;
+          case "PAUSE_SHARING":
+            window.v4State.paused = Boolean(payload.paused);
+            if (window.v4State.paused) window.v4State.codeHost = null;
+            return true;
+          case "SET_AUTOSTART":
+            window.v4State.autostart = Boolean(payload.enabled);
+            return true;
+          default:
+            throw Error("unexpected v4 command " + command);
+        }
+      }};
+    });
+    const snapV4 = async name => {
+      if (!process.env.PB_SCREENSHOTS) return;
+      await secPage.waitForTimeout(220);
+      await secPage.screenshot({path:path.join(process.env.PB_SCREENSHOTS, "qa-v4-"+name+".png"), fullPage:true});
+    };
+    const countV4 = cmd => secPage.evaluate(c => window.v4Calls.filter(v => v.command === c).length, cmd);
+    const btnV4 = name => secPage.getByRole("button", {name, exact:true});
+
+    await secPage.goto("http://portbridge.test/");
+    await secPage.locator(".pbs-attention-bar").waitFor();
+    assert.match(await secPage.locator(".pbs-attention-bar").innerText(), /1 个配对申请.*1 个设备接入审批/);
+    assert.equal(await secPage.locator(".nav-item").nth(3).innerText().then(t => t.includes("安全管理")), true);
+    await snapV4("attention");
+
+    /* B 端：旧版提示升级不误说仍可查找和接入，新版触发 PAIR_REQUIRED 后主动申请并输入 6 位码 */
+    await secPage.locator(".nav-item").nth(1).click();
+    await secPage.locator(".pbv2-host-row").first().waitFor();
+    const legacyText = await secPage.locator(".pbv2-host-row").filter({hasText:"旧版共享机"}).innerText();
+    assert.match(legacyText, /升级/);
+    assert.doesNotMatch(legacyText, /仍可查找和接入/);
+    await snapV4("connect-legacy");
+
+    await secPage.locator(".pbv2-host-row").filter({hasText:"旧版共享机"}).click();
+    await secPage.getByText("对方版本不支持 0.4 安全共享").waitFor();
+    assert.equal(await secPage.locator(".error-banner").count(), 0);
+    await btnV4("更换电脑").click();
+    await secPage.locator(".pbv2-host-row").filter({hasText:"新版共享机"}).click();
+    await secPage.locator(".pbs-pair-panel").waitFor();
+    await btnV4("申请配对").click();
+    await secPage.locator(".pbs-code-input").waitFor();
+    await secPage.locator(".pbs-notice-text").waitFor();
+    assert.match(await secPage.locator(".pbs-notice-text").innerText(), /已向 192\.168\.88\.51 发送配对申请/);
+    assert.equal(await countV4("PAIR_REQUEST"), 1);
+    await snapV4("pair-b");
+
+    await secPage.locator(".pbs-code-input").fill("482910");
+    await btnV4("验证并配对").click();
+    await secPage.locator(".live-row").first().waitFor();
+    assert.equal(await countV4("PAIR_CONNECT"), 1);
+    assert.equal(await countV4("REMOTE_LIST"), 3);
+    assert.equal(await secPage.evaluate(() => JSON.stringify(localStorage).includes("482910")), false);
+
+    /* 首次 CLAIM 返回 APPROVAL_REQUIRED：等待对方同意，绝不自动重放 CLAIM，且不跳本机安全管理 */
+    await secPage.locator(".live-row").first().click();
+    await btnV4("接入到本机").click();
+    const confirmText = await secPage.locator("dialog").innerText();
+    assert.match(confirmText, /加密隧道/);
+    assert.doesNotMatch(confirmText, /未加密/);
+    await secPage.locator("dialog .btn-primary").click();
+    await secPage.getByText("等待对方同意接入").first().waitFor();
+    assert.equal(await secPage.locator(".pbs-pair-panel").getByRole("button", {name:"更换电脑"}).count(), 1);
+    assert.equal(await secPage.locator(".pbs-pair-panel").getByRole("button", {name:"查看安全管理"}).count(), 0);
+    await secPage.waitForTimeout(3500);
+    assert.equal(await countV4("CLAIM"), 1);
+    await snapV4("approval-wait");
+
+    /* 远端 PERMISSION_DENIED 应显示拒绝访问而非误导提权 */
+    await secPage.evaluate(() => { window.v4DeniedRemote = true; });
+    await btnV4("对方同意后重新查找").click();
+    await secPage.getByText("对方已拒绝访问").waitFor();
+    assert.doesNotMatch(await secPage.locator(".pbs-pair-panel").innerText(), /管理员/);
+    await secPage.evaluate(() => { window.v4DeniedRemote = false; });
+
+    /* A 端：进入安全管理处理配对（临时 6 位码 + 120s 倒计时）与接入审批 */
+    await secPage.locator(".pbs-attention-bar").getByRole("button", {name:"前往处理"}).click();
+    await secPage.locator(".pbs-section-urgent").waitFor();
+    await btnV4("同意并显示配对码").click();
+    await secPage.locator(".pbs-temp-code-value").waitFor();
+    assert.equal(await secPage.locator(".pbs-temp-code-value").innerText(), "482910");
+    assert.match(await secPage.locator(".pbs-temp-code-box").innerText(), /剩余 \d+ 秒/);
+    assert.equal(
+      await secPage.evaluate(() => JSON.stringify(localStorage).includes("482910") || JSON.stringify(sessionStorage).includes("482910")),
+      false
+    );
+    assert.match(await secPage.locator(".pbs-section-urgent").innerText(), /卸载卷/);
+    assert.match(await secPage.locator(".pbs-policy-id").first().innerText(), /接口 7-3/);
+    await snapV4("security-peers");
+
+    /* 后端返回 codeHost=null（如配对完成/三次输错/重启）时轮询后必须自动擦除失效码 */
+    await secPage.evaluate(() => { window.v4State.codeHost = null; });
+    await btnV4("刷新安全状态").click();
+    await secPage.locator(".pbs-temp-code-box").waitFor({state:"detached"});
+    /* 重新把申请放回以继续验证拒绝流程 */
+    await secPage.evaluate(() => {
+      window.v4State.pairing = ["192.168.88.49"];
+      window.v4State.codeHost = null;
+    });
+    await btnV4("刷新安全状态").click();
+    await secPage.locator(".pbs-section-urgent").getByText("192.168.88.49").waitFor();
+
+    await btnV4("仅本次（60 秒）").click();
+    await secPage.waitForFunction(() => window.v4Calls.some(v => v.command === "SET_POLICY" && v.payload.policy === "once"));
+
+    /* 拒绝配对 */
+    await btnV4("拒绝").first().click();
+    await secPage.locator(".pbs-section-urgent").waitFor({state:"detached"});
+
+    /* 撤销信任与断开连接失败时不得弹出绿色成功提示 */
+    await secPage.evaluate(() => { window.v4FailRevoke = true; window.v4FailEnd = true; });
+    await btnV4("撤销信任").click();
+    await secPage.locator("dialog .btn-danger").click();
+    await secPage.getByText(/撤销失败/).waitFor();
+    assert.equal(await secPage.locator(".notice-success").count(), 0);
+    await btnV4("断开").click();
+    await secPage.locator("dialog .btn-danger").click();
+    await secPage.getByText(/断开失败/).waitFor();
+    assert.equal(await secPage.locator(".notice-success").count(), 0);
+
+    /* 连接记录子视图：按后端新到旧直接展示，最新记录在第一行 */
+    await btnV4("连接记录").click();
+    await secPage.locator(".pbs-event-row").first().waitFor();
+    const firstEvent = await secPage.locator(".pbs-event-row").first().innerText();
+    assert.match(firstEvent, /已允许仅本次接入/);
+    const eventsText = await secPage.locator(".pbs-section").innerText();
+    assert.match(eventsText, /已配对/);
+    assert.match(eventsText, /已断开加密连接/);
+    await snapV4("security-events");
+
+    /* 设置子视图：验证 guarded=false、暂停结束会话但不撤销系统绑定、退出结束隧道及自启开关 */
+    await secPage.evaluate(() => { window.v4State.guarded = false; });
+    await btnV4("设置").click();
+    await btnV4("刷新安全状态").click();
+    await secPage.getByText(/端口隔离未就绪，不能新建本机共享/).waitFor();
+    const settingsText = await secPage.locator(".pbs-stack").innerText();
+    assert.match(settingsText, /会结束当前加密会话/);
+    assert.match(settingsText, /不会撤销已有系统绑定/);
+    assert.match(settingsText, /退出会结束加密隧道/);
+    await secPage.locator(".pbs-switch-input").click();
+    await secPage.waitForFunction(() => window.v4Calls.some(v => v.command === "SET_AUTOSTART" && v.payload.enabled === true));
+    await secPage.locator(".pbs-setting-row").first().getByRole("button", {name:"暂停安全共享"}).click();
+    await secPage.waitForFunction(() => window.v4Calls.some(v => v.command === "PAUSE_SHARING" && v.payload.paused === true));
+    await snapV4("security-settings");
+
+    /* 运行状态页：验证 0.4.0 托盘退出结束加密隧道与 1–5 快捷键文案 */
+    await secPage.locator(".nav-item").nth(4).click();
+    const statusText = await secPage.locator(".quickstart-page").innerText();
+    assert.match(statusText, /退出会结束加密隧道/);
+    assert.match(statusText, /1–5/);
+    assert.doesNotMatch(statusText, /已有 USB 连接会保留/);
+
+    /* guarded=false 返回共享页：禁止新建共享，仍可停止已有共享 */
+    await secPage.locator(".nav-item").nth(0).click();
+    await secPage.getByText(/端口隔离未就绪，不能新建本机共享/).waitFor();
+    await secPage.locator(".live-row").filter({hasText:"SanDisk USB 大容量存储"}).click();
+    assert.equal(await btnV4("开始共享").isDisabled(), true);
+    await secPage.locator(".live-row").filter({hasText:"XBOX 360 手柄"}).click();
+    assert.equal(await btnV4("停止共享").isDisabled(), false);
+    await snapV4("share-guarded");
+
+    /* 900×620 桌面小窗与 390×844 窄屏（保留简称导航与待处理红标）及深色主题 */
+    await secPage.evaluate(() => { window.v4State.pairing = ["192.168.88.49"]; });
+    await secPage.locator(".nav-item").nth(3).click();
+    await secPage.getByRole("button", {name:/^可信电脑/}).click();
+    await secPage.setViewportSize({width:900, height:620});
+    await secPage.waitForTimeout(250);
+    assert(await secPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await snapV4("900");
+
+    await secPage.setViewportSize({width:390, height:844});
+    await secPage.waitForTimeout(250);
+    assert(await secPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    assert(await secPage.locator(".nav-item .pbs-nav-badge-alert").isVisible());
+    await snapV4("390");
+
+    await secPage.setViewportSize({width:1220, height:760});
+    await secPage.locator(".topbar-right button").first().click();
+    await secPage.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    await secPage.waitForTimeout(250);
+    await snapV4("security-dark");
+    assert.deepEqual(secErrors, []);
+    await secPage.close();
+    console.log("PASS v0.4 security headless flow, pairing, approval, events, guarded=false, narrow & dark");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

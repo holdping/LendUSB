@@ -16,7 +16,7 @@ source_repo: USB-IP
 
 - 默认读取操作系统状态。浏览器和缺失工具显示具体限制，不产生示例设备。
 - 桌面写操作必须先由用户确认，Agent 按实际身份、状态和设备准入规则再检查。禁止强制抢占，禁止 Windows 端口 0 及整批断开。
-- 原生工具返回后再次枚举。状态不符时报告失败，不自动重发写操作。设备列表仅向用户选定的私网 IPv4 的 TCP 3240 查询。0.2.0 新增的[电脑发现与诊断](desktop-0.2.md)独立于 USB/IP 设备查询。
+- 原生工具返回后再次枚举。状态不符时报告失败，不自动重发写操作。Windows 0.4.0 只通过 [TCP 43241 安全通道](desktop-0.4.md)查询远端设备。Linux 原生模式和旧版本使用 TCP 3240。局域网发现独立于设备查询。
 - 在 `apps/portbridge-web` 执行 `npm test`、`npm run build`、`cargo test --manifest-path src-tauri/Cargo.toml` 及 `npm run tauri:build -- --no-bundle`，都应返回 0。对发布程序执行只读本机枚举和远端发现，与实际系统状态核对。
 
 ## 调用与信任边界
@@ -47,11 +47,11 @@ sequenceDiagram
     G-->>UI: 更新列表或提示先刷新
 ```
 
-从 [0.3.0](desktop-0.3.md) 开始，桌面程序通过 `--usbbridge-agent-resident` 启动自身的独立子进程，复用一对匿名管道。设备变更、握手和恢复状态走常驻管道。局域网发现、查询版本、设备和端口枚举、诊断由桌面网关的独立后台线程执行。`stdio://usbbridge-agent` 是逻辑端点。子进程不监听管理端口。网关只接受 `main` 窗口的控制请求，同一桌面进程同时只接受一个写操作，第二个写操作直接拒绝。工具路径由原生端确定，不接收 shell 命令。系统用户权限决定可执行的操作。
+从 [0.3.0](desktop-0.3.md) 开始，桌面程序通过 `--usbbridge-agent-resident` 启动自身的独立子进程，复用一对匿名管道。Windows 0.4.0 的设备变更、远端查询、端口枚举、诊断、安全管理与恢复状态走常驻管道。局域网发现、查询版本和本机设备枚举由桌面网关的独立后台线程执行。`stdio://usbbridge-agent` 是逻辑端点。网关只接受 `main` 窗口的控制请求。工具路径由原生端确定，不接收 shell 命令。系统用户权限决定可执行的操作。
 
 确认框属于桌面交互。能直接运行程序的本地用户也能调用子进程，权限与直接调用原生工具相同。进程间无全局锁。工具调用前重读可以发现多数设备变化，但无法原子锁定系统总线，执行期间请避免拔插或在别的工具中操作。
 
-本接口是本机 JSON 适配层，区别于[控制面协议 v1](control-plane-v0.md) 的跨 Agent 认证、mTLS、租约及 fencing token。远端发现使用 [USB/IP DEVLIST](https://www.kernel.org/doc/html/latest/usb/usbip_protocol.html)，接入、释放及后续 USB 数据传输由系统工具和驱动负责。原生 USB/IP 不提供端到端加密，请仅向可信接入端放行 TCP 3240。
+本接口是本机 JSON 适配层。Windows 0.4.0 新增桌面专用配对与加密通道，未使用[控制面原型](control-plane-v0.md)的 Protobuf 报文。Linux 与旧版的原生 USB/IP 没有端到端加密，请仅在可信网络使用。
 
 ## Tauri 与子进程接口
 
@@ -82,7 +82,8 @@ sequenceDiagram
 - `Port` 包含 `port: number`、`busid: string` 和 `host: string | null`。主机名、非私网地址或其他服务端口对应 `host: null`，仅供查看。端口信息残缺时拒绝确认断开。
 - **0.1.2 行为变化** 本地 IPC v1 的命令和字段保持不变。共享端和接入端均移除串口型号及 USB 类别限制。旧版任一端仍会独立执行旧策略，请同步更新。一次确认仅作用于选中的一台设备及其全部接口。没有自动共享、批量接入或强制绑定。
 - **本机共享** `allowed` 要求 `available`、有效的总线编号、格式为四位十六进制数对的 VID:PID，以及可复核的本机设备身份。Windows 还要求非强制绑定且实例标识完整。Linux 不枚举根集线器或本机 vhci 虚拟设备。已共享或离线时 `allowed` 为假，仍可按现有规则停止共享或撤销登记。
-- **远端接入** 逐条读取 [DEVLIST](https://www.kernel.org/doc/html/latest/usb/usbip_protocol.html) 接口记录，设备类、子类、协议和接口类均不决定准入。缺少商品名时使用已知型号、类型或通用名称。零接口记录仅可查看，截断记录或重复总线返回 `TRANSFER_FAILED`。来源地址、完整记录和全部接口均参与身份比对。若重新枚举时已改变，返回 `DEVICE_GONE`。身份摘要无法证明设备可信。
+- **Windows 0.4 远端接入** 先核对已登记的证书和可见设备摘要，本机端口回读后才能显示已接入。受管环回连接通过本机代理端口和接口恢复真实来源。无映射的环回连接只能查看。设备类别本身不决定授权。
+- **原生模式远端接入** Linux 及旧版逐条读取 [DEVLIST](https://www.kernel.org/doc/html/latest/usb/usbip_protocol.html) 接口记录。零接口记录仅可查看。来源地址、完整记录和全部接口均参与身份比对。身份摘要无法证明设备可信。
 - Windows 使用 `%ProgramFiles%\usbipd-win\usbipd.exe` 的 `state`、`bind` 和 `unbind`，以及 USBip 的 `usbip.exe` 执行 `port`、`attach` 和 `detach`。自 0.1.1 起，Agent 依次读取原厂卸载键的 HKLM 64 位和 32 位 `InstallLocation`，再查 `%ProgramFiles%\USBip\usbip.exe`。仅接受本机固定盘的绝对目录和固定文件名。不执行卸载命令，不查 HKCU 或 PATH。使用非默认位置时，在调用前通过 [WinVerifyTrust](https://learn.microsoft.com/en-us/windows/win32/api/wintrust/nf-wintrust-winverifytrust) 离线验证签名，失败返回 `PERMISSION_DENIED`。`clientTool` 仍然只表示发现程序，IPC 字段和版本均未变化。
 - Linux 从 `/sys/bus/usb/devices` 枚举，在 `/usr/sbin`、`/usr/bin` 或 `/sbin` 查找 `usbip`。服务和驱动需事先就绪。macOS 暂不支持本地设备变更。
 

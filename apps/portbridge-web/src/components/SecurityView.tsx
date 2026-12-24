@@ -1,0 +1,920 @@
+/**
+ * PortBridge 0.4.0 Windows 安全共享 UI 组件集。
+ * 包含全局待处理提示条（SecurityAttentionBanner）、接入页配对引导（PairAssistantPanel）
+ * 以及包含「可信电脑 / 连接记录 / 设置」三个子视图的安全管理页（SecurityView）。
+ * 所有临时 6 位配对码仅由父级内存状态传入展示，绝不持久化或写入日志。
+ */
+import { useState } from "react";
+import type { AccessPolicy, DeviceAccess, SecurityStatus } from "../services/desktopV4";
+import type { UsbDevice } from "../services/desktopAgent";
+import type { OpenPairingCode } from "../services/useSecurity";
+import { getDeviceRiskHints } from "../utils/liveUx";
+import {
+  formatCountdown,
+  formatFingerprint,
+  formatPolicyLabel,
+  formatSecurityEventAction,
+  formatSecurityEventTime,
+  isValidPairingCode,
+  resolvePendingCountdown,
+  resolveSecurityDeviceName,
+  resolveSecurityDeviceSubLabel,
+  toRiskProbeDevice
+} from "../utils/securityUx";
+import { CheckIcon, CopyIcon } from "./Icons";
+import "../styles/security.css";
+
+/** 安全管理页内部三个子视图枚举。 */
+export type SecuritySection = "peers" | "events" | "settings";
+
+/** 全局待处理提示条属性。 */
+export interface SecurityAttentionBannerProps {
+  pairingCount: number;
+  pendingCount: number;
+  onOpen: () => void;
+}
+
+/** 主界面醒目的待处理提示条，避免用户遗漏配对或设备接入审批请求。 */
+export function SecurityAttentionBanner({
+  pairingCount,
+  pendingCount,
+  onOpen
+}: SecurityAttentionBannerProps) {
+  const total = pairingCount + pendingCount;
+  if (total <= 0) return null;
+
+  const parts: string[] = [];
+  if (pairingCount > 0) parts.push(`${pairingCount} 个配对申请`);
+  if (pendingCount > 0) parts.push(`${pendingCount} 个设备接入审批`);
+
+  return (
+    <div className="pbs-attention-bar" role="alert" aria-label="有待处理的安全请求">
+      <div className="pbs-attention-text">
+        <span className="pbs-attention-title">待处理：{parts.join("，")}</span>
+        <span className="pbs-attention-sub">
+          请核对来源电脑与设备信息后再同意；临时审批 60 秒内有效，未操作不会自动放行。
+        </span>
+      </div>
+      <button type="button" className="btn btn-primary pbs-btn-compact" onClick={onOpen}>
+        前往处理
+      </button>
+    </div>
+  );
+}
+
+/** 接入页 B 端配对、审批、拒绝、暂停与升级引导模式。 */
+export type PairAssistantMode =
+  | "pair_required"
+  | "approval_required"
+  | "access_denied"
+  | "sharing_paused"
+  | "security_unavailable"
+  | "legacy_peer"
+  | "ready_info";
+
+/** PairAssistantPanel 属性定义。 */
+export interface PairAssistantPanelProps {
+  host: string;
+  mode: PairAssistantMode;
+  requested: boolean;
+  busy: boolean;
+  errorText: string;
+  /** 配对申请已发送等就地正向反馈文案。 */
+  noticeText?: string;
+  /** 可选脱敏诊断编号（例如 PAIR_REQUIRED · sec-pair），避免再重复显示顶部红框。 */
+  diagCode?: string;
+  onRequestPair: (host: string) => void;
+  onSubmitCode: (host: string, code: string) => void;
+  onRecheck: (host: string) => void;
+  onClearHost?: () => void;
+  onOpenSecurity?: () => void;
+}
+
+/** 接入页针对配对、等待审批、拒绝、暂停、旧版升级与安全服务异常的就地引导面板。 */
+export function PairAssistantPanel({
+  host,
+  mode,
+  requested,
+  busy,
+  errorText,
+  noticeText = "",
+  diagCode = "",
+  onRequestPair,
+  onSubmitCode,
+  onRecheck,
+  onClearHost,
+  onOpenSecurity
+}: PairAssistantPanelProps) {
+  const [code, setCode] = useState("");
+  const [showCodeForm, setShowCodeForm] = useState(requested);
+  const codeFormOpen = requested || showCodeForm;
+  const codeValid = isValidPairingCode(code.trim());
+
+  if (mode === "ready_info") {
+    return (
+      <p className="pbs-inline-note" role="status">
+        Windows 0.4 默认启用强制加密与按设备授权。首次接入未授权设备时需在共享电脑同意。
+      </p>
+    );
+  }
+
+  if (mode === "legacy_peer") {
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-warn" role="alert" aria-label="对端版本过低">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">对方版本不支持 0.4 安全共享</h4>
+          <p className="pbs-pair-desc">
+            请先将 {host || "共享电脑"} 的 PortBridge 升级至 0.4.0 或以上版本后再配对接入；本机不会自动退回明文。
+          </p>
+        </div>
+        <div className="pbs-pair-actions">
+          {host && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={() => onRecheck(host)}
+            >
+              重新核对版本
+            </button>
+          )}
+          {onClearHost && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={onClearHost}
+            >
+              更换电脑
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (mode === "approval_required") {
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-warn" role="status" aria-label="等待对方同意接入">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">等待对方同意接入</h4>
+          <p className="pbs-pair-desc">
+            接入申请已发送到 {host}。请等待对方在「安全管理」中同意（仅本次 60 秒有效或始终允许），同意后再回到此处手动点击接入；本机不会自动重放请求。
+          </p>
+        </div>
+        {errorText && <p className="pbs-error-text">{errorText}</p>}
+        {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
+        <div className="pbs-pair-actions">
+          <button
+            type="button"
+            className="btn btn-primary pbs-btn-compact"
+            disabled={busy || !host}
+            onClick={() => onRecheck(host)}
+          >
+            对方同意后重新查找
+          </button>
+          {onClearHost && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={onClearHost}
+            >
+              更换电脑
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (mode === "access_denied") {
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-danger" role="alert" aria-label="对方已拒绝访问">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">对方已拒绝访问</h4>
+          <p className="pbs-pair-desc">
+            {errorText || "共享电脑已拒绝此设备的访问或该地址证书已变更；如需使用请联系共享电脑在「安全管理」核对授权后再手动重试。"}
+          </p>
+          {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
+        </div>
+        <div className="pbs-pair-actions">
+          {host && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={() => onRecheck(host)}
+            >
+              重新查找
+            </button>
+          )}
+          {onClearHost && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={onClearHost}
+            >
+              更换电脑
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (mode === "sharing_paused") {
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-warn" role="alert" aria-label="对方已暂停安全共享">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">对方已暂停安全共享</h4>
+          <p className="pbs-pair-desc">
+            {host || "共享电脑"} 当前已暂停接受新的加密连接。请在对方恢复安全共享后再手动查找或接入；本机不会自动重放请求。
+          </p>
+          {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
+        </div>
+        <div className="pbs-pair-actions">
+          {host && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={() => onRecheck(host)}
+            >
+              重新查找
+            </button>
+          )}
+          {onClearHost && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={onClearHost}
+            >
+              更换电脑
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (mode === "security_unavailable") {
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-danger" role="alert" aria-label="安全共享暂不可用">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">安全共享暂不可用</h4>
+          <p className="pbs-pair-desc">
+            {errorText || "安全监听或端口隔离未就绪，请检查本机与共享电脑状态；本机不会自动退回明文。"}
+          </p>
+          {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
+        </div>
+        <div className="pbs-pair-actions">
+          {onOpenSecurity && (
+            <button
+              type="button"
+              className="btn btn-primary pbs-btn-compact"
+              disabled={busy}
+              onClick={onOpenSecurity}
+            >
+              打开安全管理
+            </button>
+          )}
+          {host && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={() => onRecheck(host)}
+            >
+              重新查找
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="pbs-pair-panel" aria-label="配对共享电脑">
+      <div className="pbs-pair-head">
+        <h4 className="pbs-pair-title">与 {host || "共享电脑"} 配对后才能查找和接入</h4>
+        <p className="pbs-pair-desc">
+          点击「申请配对」，然后在共享电脑「安全管理」中点击同意，将对方临时显示的 6 位配对码填入下方；本机不会自动退回明文。
+        </p>
+      </div>
+
+      <div className="pbs-pair-actions">
+        <button
+          type="button"
+          className={`btn pbs-btn-compact ${codeFormOpen ? "btn-secondary" : "btn-primary"}`}
+          disabled={busy || !host}
+          onClick={() => {
+            setShowCodeForm(true);
+            onRequestPair(host);
+          }}
+        >
+          {requested ? "重新申请配对" : "申请配对"}
+        </button>
+        {!codeFormOpen && (
+          <button
+            type="button"
+            className="btn btn-secondary pbs-btn-compact"
+            disabled={busy}
+            onClick={() => setShowCodeForm(true)}
+          >
+            我已拿到 6 位配对码
+          </button>
+        )}
+      </div>
+
+      {codeFormOpen && (
+        <form
+          className="pbs-pair-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!codeValid || busy || !host) return;
+            const submitted = code.trim();
+            setCode("");
+            onSubmitCode(host, submitted);
+          }}
+        >
+          <input
+            type="text"
+            className="pbs-code-input"
+            aria-label="输入对方显示的 6 位配对码"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            placeholder="6 位配对码"
+            maxLength={6}
+            value={code}
+            disabled={busy}
+            onChange={(event) => {
+              const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 6);
+              setCode(digits);
+            }}
+          />
+          <button
+            type="submit"
+            className="btn btn-primary pbs-btn-compact"
+            disabled={busy || !codeValid || !host}
+          >
+            验证并配对
+          </button>
+        </form>
+      )}
+
+      {noticeText && <p className="pbs-notice-text" role="status">{noticeText}</p>}
+      {errorText && <p className="pbs-error-text" role="alert">{errorText}</p>}
+      {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
+    </section>
+  );
+}
+
+/** 安全管理视图属性定义。 */
+export interface SecurityViewProps {
+  status: SecurityStatus | null;
+  localDevices: UsbDevice[] | null;
+  section: SecuritySection;
+  onSectionChange: (next: SecuritySection) => void;
+  openCodes: Record<string, OpenPairingCode>;
+  nowMs: number;
+  busy: boolean;
+  errorText: string;
+  noticeText: string;
+  copiedFingerprint: boolean;
+  onRefresh: () => void;
+  onOpenPairing: (host: string) => void;
+  onCancelPairing: (host: string) => void;
+  onClearOpenCode: (host: string) => void;
+  onApprovePending: (item: DeviceAccess, policy: "once" | "always") => void;
+  onDenyPending: (item: DeviceAccess) => void;
+  onSetPolicy: (peer: string, id: string, policy: AccessPolicy, deviceLabel: string) => void;
+  onRequestRevoke: (peer: string, hostLabel: string) => void;
+  onRequestDisconnect: (item: DeviceAccess, deviceLabel: string) => void;
+  onTogglePause: (nextPaused: boolean) => void;
+  onToggleAutostart: (nextEnabled: boolean) => void;
+  onCopyFingerprint: (fingerprint: string) => void;
+}
+
+/** 渲染「安全管理」主视图（可信电脑 / 连接记录 / 设置）。 */
+export function SecurityView({
+  status,
+  localDevices,
+  section,
+  onSectionChange,
+  openCodes,
+  nowMs,
+  busy,
+  errorText,
+  noticeText,
+  copiedFingerprint,
+  onRefresh,
+  onOpenPairing,
+  onCancelPairing,
+  onClearOpenCode,
+  onApprovePending,
+  onDenyPending,
+  onSetPolicy,
+  onRequestRevoke,
+  onRequestDisconnect,
+  onTogglePause,
+  onToggleAutostart,
+  onCopyFingerprint
+}: SecurityViewProps) {
+  if (!status) {
+    return (
+      <section className="pbs-section" aria-label="安全管理">
+        <div className="pbs-section-head">
+          <h2 className="pbs-section-title">安全管理</h2>
+          <button type="button" className="btn btn-secondary pbs-btn-compact" disabled={busy} onClick={onRefresh}>
+            重新读取
+          </button>
+        </div>
+        {errorText ? (
+          <div className="notice-box notice-danger" role="alert">
+            <span>{errorText}</span>
+          </div>
+        ) : (
+          <p className="pbs-empty" role="status">正在读取安全共享状态…</p>
+        )}
+      </section>
+    );
+  }
+
+  /* 后端 events 已按新到旧返回，界面不再反转顺序。 */
+  const recentEvents = status.events;
+  const backendCodeHost = "codeHost" in status ? status.codeHost ?? null : undefined;
+
+  /** 合并配对申请 IP 与尚未过期的本地临时配对码主机；后端声明 codeHost 时严格对齐。 */
+  const pairingHosts = Array.from(
+    new Set([
+      ...status.pairing,
+      ...Object.entries(openCodes)
+        .filter(([host, item]) => item.expiresAt > nowMs && (backendCodeHost === undefined || backendCodeHost === host))
+        .map(([host]) => host)
+    ])
+  );
+  const urgentCount = pairingHosts.length + status.pending.length;
+  const currentActiveCodeHost =
+    backendCodeHost !== undefined
+      ? backendCodeHost
+      : Object.entries(openCodes).find(([, item]) => item.expiresAt > nowMs)?.[0] ?? null;
+
+  return (
+    <div className="pbs-stack">
+      <div className="pbs-top-bar">
+        <div className="segmented" role="group" aria-label="安全管理子视图">
+          <button
+            type="button"
+            className="seg-option"
+            aria-pressed={section === "peers"}
+            onClick={() => onSectionChange("peers")}
+          >
+            可信电脑{urgentCount > 0 ? ` (${urgentCount})` : ""}
+          </button>
+          <button
+            type="button"
+            className="seg-option"
+            aria-pressed={section === "events"}
+            onClick={() => onSectionChange("events")}
+          >
+            连接记录
+          </button>
+          <button
+            type="button"
+            className="seg-option"
+            aria-pressed={section === "settings"}
+            onClick={() => onSectionChange("settings")}
+          >
+            设置
+          </button>
+        </div>
+
+        <button
+          type="button"
+          className="btn btn-secondary pbs-btn-compact"
+          disabled={busy}
+          onClick={onRefresh}
+        >
+          刷新安全状态
+        </button>
+      </div>
+
+      <div className="pbs-summary-strip" aria-label="安全共享当前状态">
+        <div className="pbs-summary-meta">
+          <span>
+            <strong>加密监听</strong>：{status.listening ? "已开启" : "未开启"}
+          </span>
+          <span>
+            <strong>端口隔离</strong>：{status.guarded ? "已就绪" : "未就绪"}
+          </span>
+          <span>
+            <strong>安全共享</strong>：{status.paused ? "已暂停" : "运行中"}
+          </span>
+        </div>
+        {section !== "settings" && (
+          <div className="pbs-row-actions">
+            <button
+              type="button"
+              className={`btn pbs-btn-compact ${status.paused ? "btn-primary" : "btn-secondary"}`}
+              disabled={busy}
+              onClick={() => onTogglePause(!status.paused)}
+            >
+              {status.paused ? "恢复安全共享" : "暂停安全共享"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {!status.guarded && (
+        <div className="notice-box notice-warn" role="alert">
+          <strong className="notice-title">端口隔离未就绪，不能新建本机共享</strong>
+          <span>
+            为避免绕过加密保护，当前已禁止新建本机共享；仍可接入远端设备或撤销现有授权。
+          </span>
+        </div>
+      )}
+
+      {errorText && (
+        <div className="notice-box notice-danger" role="alert">
+          <span>{errorText}</span>
+        </div>
+      )}
+
+      {!errorText && noticeText && (
+        <div className="notice-box notice-success" role="status">
+          <span>{noticeText}</span>
+        </div>
+      )}
+
+      {section === "peers" && (
+        <>
+          {(pairingHosts.length > 0 || status.pending.length > 0) && (
+            <section className="pbs-section pbs-section-urgent" aria-label="待处理的配对与接入审批">
+              <div className="pbs-section-head">
+                <h2 className="pbs-section-title">待处理请求</h2>
+                <p className="pbs-section-sub">
+                  临时配对码仅在当前界面内存显示 120 秒；「仅本次」审批 60 秒内可消费一次。
+                </p>
+              </div>
+
+              <div className="pbs-list">
+                {pairingHosts.map((host) => {
+                  const openItem = openCodes[host];
+                  const remaining = openItem ? resolvePendingCountdown(openItem.expiresAt, nowMs) : 0;
+                  const hasCode = Boolean(
+                    openItem &&
+                    remaining > 0 &&
+                    (backendCodeHost === undefined || backendCodeHost === host)
+                  );
+                  const blockedByOtherCode = Boolean(currentActiveCodeHost && currentActiveCodeHost !== host);
+                  return (
+                    <div className="pbs-row" key={`pair-${host}`}>
+                      <div className="pbs-row-main">
+                        <div className="pbs-row-title-line">
+                          <span className="pbs-row-title">配对申请</span>
+                          <span className="pbs-mono">{host}</span>
+                        </div>
+                        <span className="pbs-row-meta">
+                          请确认这台电脑属于你或可信同事后再同意生成配对码。
+                          {blockedByOtherCode
+                            ? ` 请先取消当前 ${currentActiveCodeHost} 的配对码，再为该电脑生成新码。`
+                            : ""}
+                        </span>
+                        {hasCode && openItem && (
+                          <div className="pbs-temp-code-box" role="status" aria-label={`临时配对码 ${openItem.code}`}>
+                            <div className="pbs-temp-code-group">
+                              <span className="pbs-temp-code-value">{openItem.code}</span>
+                              <span className="pbs-temp-code-hint">
+                                仅在当前界面临时显示，剩余 {formatCountdown(remaining)}，到期自动清除。
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              className="btn btn-secondary pbs-btn-compact"
+                              onClick={() => onClearOpenCode(host)}
+                            >
+                              隐藏配对码
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <div className="pbs-row-actions">
+                        <button
+                          type="button"
+                          className={`btn pbs-btn-compact ${hasCode || blockedByOtherCode ? "btn-secondary" : "btn-primary"}`}
+                          disabled={busy || blockedByOtherCode}
+                          onClick={() => onOpenPairing(host)}
+                        >
+                          {hasCode ? "重新生成" : blockedByOtherCode ? "先取消旧码" : "同意并显示配对码"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger pbs-btn-compact"
+                          disabled={busy}
+                          onClick={() => onCancelPairing(host)}
+                        >
+                          拒绝
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {status.pending.map((item) => {
+                  const devLabel = resolveSecurityDeviceName(item.id, item.name, item.busid, localDevices);
+                  const riskHints = getDeviceRiskHints(toRiskProbeDevice(item, localDevices), "share");
+                  return (
+                    <div className="pbs-row" key={`pending-${item.peer}-${item.id}`}>
+                      <div className="pbs-row-main">
+                        <div className="pbs-row-title-line">
+                          <span className="pbs-row-title">接入审批：{devLabel}</span>
+                          <span className="pbs-mono">{item.host}</span>
+                        </div>
+                        <span className="pbs-row-meta">
+                          接口 <span className="pbs-mono">{item.busid || "未知"}</span> · 指纹{" "}
+                          <span className="pbs-mono" title={item.peer}>
+                            {formatFingerprint(item.peer)}
+                          </span>
+                        </span>
+                        {riskHints.map((hint) => (
+                          <div
+                            key={hint.title}
+                            className={`notice-box ${hint.severity === "warn" ? "notice-warn" : "notice-info"}`}
+                          >
+                            <strong className="notice-title">{hint.title}</strong>
+                            <span>{hint.detail}</span>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="pbs-row-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary pbs-btn-compact"
+                          disabled={busy}
+                          onClick={() => onApprovePending(item, "once")}
+                        >
+                          仅本次（60 秒）
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary pbs-btn-compact"
+                          disabled={busy}
+                          onClick={() => onApprovePending(item, "always")}
+                        >
+                          始终允许
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-danger pbs-btn-compact"
+                          disabled={busy}
+                          onClick={() => onDenyPending(item)}
+                        >
+                          拒绝
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <section className="pbs-section" aria-label="正在使用">
+            <div className="pbs-section-head">
+              <h2 className="pbs-section-title">正在使用</h2>
+              <p className="pbs-section-sub">当前通过加密隧道连接本机设备的电脑。</p>
+            </div>
+            {status.active.length === 0 ? (
+              <p className="pbs-empty">当前没有远端电脑在使用本机共享设备。</p>
+            ) : (
+              <div className="pbs-list">
+                {status.active.map((item) => {
+                  const devLabel = resolveSecurityDeviceName(item.id, item.name, item.busid, localDevices);
+                  return (
+                    <div className="pbs-row" key={`active-${item.peer}-${item.id}`}>
+                      <div className="pbs-row-main">
+                        <div className="pbs-row-title-line">
+                          <span className="pbs-row-title">{devLabel}</span>
+                          <span className="pbs-mono">{item.host}</span>
+                        </div>
+                        <span className="pbs-row-meta">
+                          接口 <span className="pbs-mono">{item.busid || "未知"}</span> · 指纹{" "}
+                          <span className="pbs-mono" title={item.peer}>
+                            {formatFingerprint(item.peer)}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="pbs-row-actions">
+                        <button
+                          type="button"
+                          className="btn btn-danger pbs-btn-compact"
+                          disabled={busy}
+                          onClick={() => onRequestDisconnect(item, devLabel)}
+                        >
+                          断开
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="pbs-section" aria-label="已信任电脑">
+            <div className="pbs-section-head">
+              <h2 className="pbs-section-title">已信任电脑</h2>
+              <p className="pbs-section-sub">默认按「电脑 + 本机设备」每次询问；可随时调整策略或撤销信任。</p>
+            </div>
+            {status.peers.length === 0 ? (
+              <p className="pbs-empty">
+                尚未配对任何电脑。在另一台电脑打开「接入远程设备」并申请配对即可开始。
+              </p>
+            ) : (
+              <div className="pbs-list">
+                {status.peers.map((peerItem) => {
+                  const policyEntries = Object.entries(peerItem.policies);
+                  return (
+                    <div className="pbs-row" key={peerItem.peer}>
+                      <div className="pbs-row-main">
+                        <div className="pbs-row-title-line">
+                          <span className="pbs-row-title pbs-mono">{peerItem.host || "未知地址"}</span>
+                          <span className="pbs-row-meta pbs-mono" title={peerItem.peer}>
+                            指纹 {formatFingerprint(peerItem.peer)}
+                          </span>
+                        </div>
+
+                        {policyEntries.length === 0 ? (
+                          <span className="pbs-row-meta">设备授权策略：默认每次询问</span>
+                        ) : (
+                          <div className="pbs-peer-policies">
+                            {policyEntries.map(([deviceId, policy]) => {
+                              const devLabel = resolveSecurityDeviceName(deviceId, undefined, undefined, localDevices);
+                              const devSubLabel = resolveSecurityDeviceSubLabel(deviceId, localDevices);
+                              return (
+                                <div className="pbs-policy-item" key={`${peerItem.peer}-${deviceId}`}>
+                                  <div className="pbs-policy-device">
+                                    <span>{devLabel}</span>
+                                    <span className="pbs-policy-id" title={deviceId}>
+                                      {devSubLabel}
+                                    </span>
+                                  </div>
+                                  <select
+                                    className="pbs-select"
+                                    aria-label={`设置 ${peerItem.host || peerItem.peer} 对 ${devLabel} 的授权策略`}
+                                    value={policy}
+                                    disabled={busy}
+                                    onChange={(event) =>
+                                      onSetPolicy(
+                                        peerItem.peer,
+                                        deviceId,
+                                        event.currentTarget.value as AccessPolicy,
+                                        devLabel
+                                      )
+                                    }
+                                  >
+                                    <option value="ask">{formatPolicyLabel("ask")}</option>
+                                    {policy === "once" && (
+                                      <option value="once">{formatPolicyLabel("once")}</option>
+                                    )}
+                                    <option value="always">{formatPolicyLabel("always")}</option>
+                                    <option value="deny">{formatPolicyLabel("deny")}</option>
+                                  </select>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pbs-row-actions">
+                        <button
+                          type="button"
+                          className="btn btn-danger pbs-btn-compact"
+                          disabled={busy}
+                          onClick={() => onRequestRevoke(peerItem.peer, peerItem.host || formatFingerprint(peerItem.peer))}
+                        >
+                          撤销信任
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {section === "events" && (
+        <section className="pbs-section" aria-label="连接记录">
+          <div className="pbs-section-head">
+            <h2 className="pbs-section-title">连接记录</h2>
+            <p className="pbs-section-sub">仅展示脱敏后的配对、授权与连接活动记录，不含配对码。</p>
+          </div>
+          {recentEvents.length === 0 ? (
+            <p className="pbs-empty">暂无连接记录。</p>
+          ) : (
+            <div className="pbs-list" role="list">
+              {recentEvents.map((ev, index) => (
+                <div className="pbs-event-row" role="listitem" key={`${ev.time}-${ev.action}-${ev.host}-${index}`}>
+                  <span className="pbs-event-time">{formatSecurityEventTime(ev.time)}</span>
+                  <span className="pbs-event-action">{formatSecurityEventAction(ev.action)}</span>
+                  <span className="pbs-event-target">
+                    {[ev.host || "本机", ev.busid ? `接口 ${ev.busid}` : ""].filter(Boolean).join(" · ")}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {section === "settings" && (
+        <section className="pbs-section" aria-label="安全设置">
+          <div className="pbs-section-head">
+            <h2 className="pbs-section-title">设置</h2>
+            <p className="pbs-section-sub">管理安全共享暂停状态、开机自启与本机证书指纹。</p>
+          </div>
+
+          <div className="pbs-list">
+            <div className="pbs-setting-row">
+              <div className="pbs-setting-main">
+                <strong className="pbs-row-title">安全共享开关</strong>
+                <span className="pbs-row-meta">
+                  当前：{status.paused ? "已暂停" : "运行中"}。暂停会结束当前加密会话，但不会撤销已有系统绑定，并阻止新的加密连接。
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`btn pbs-btn-compact ${status.paused ? "btn-primary" : "btn-secondary"}`}
+                disabled={busy}
+                onClick={() => onTogglePause(!status.paused)}
+              >
+                {status.paused ? "恢复安全共享" : "暂停安全共享"}
+              </button>
+            </div>
+
+            <div className="pbs-setting-row">
+              <div className="pbs-setting-main">
+                <strong className="pbs-row-title">登录自启</strong>
+                <span className="pbs-row-meta">
+                  登录后自动启动 PortBridge 常驻托盘服务，便于随时接收配对与审批提示。
+                </span>
+              </div>
+              <label className="pbs-switch-label">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  className="pbs-switch-input"
+                  checked={status.autostart}
+                  disabled={busy}
+                  onChange={(event) => onToggleAutostart(event.currentTarget.checked)}
+                />
+                <span>{status.autostart ? "已开启" : "已关闭"}</span>
+              </label>
+            </div>
+
+            <div className="pbs-setting-row">
+              <div className="pbs-setting-main">
+                <strong className="pbs-row-title">本机证书指纹</strong>
+                <span className="pbs-row-meta pbs-mono" title={status.fingerprint}>
+                  {formatFingerprint(status.fingerprint)}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`btn-copy ${copiedFingerprint ? "is-copied" : ""}`}
+                aria-label="复制本机证书指纹"
+                onClick={() => onCopyFingerprint(status.fingerprint)}
+              >
+                {copiedFingerprint ? <CheckIcon /> : <CopyIcon />}
+                <span>{copiedFingerprint ? "已复制" : "复制"}</span>
+              </button>
+            </div>
+
+            <div className="pbs-setting-row">
+              <div className="pbs-setting-main">
+                <strong className="pbs-row-title">端口隔离与监听</strong>
+                <span className="pbs-row-meta">
+                  加密监听：{status.listening ? "已开启" : "未开启"} · 端口隔离：{status.guarded ? "已就绪" : "未就绪"}。
+                  {!status.guarded
+                    ? " 当前不能新建本机共享，仍可接入远端设备或撤销现有授权。"
+                    : ""}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="notice-box notice-info">
+            <strong className="notice-title">退出说明</strong>
+            <span>退出会结束加密隧道；暂停不会撤销已有系统绑定，如需恢复连接请重新打开 PortBridge。</span>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

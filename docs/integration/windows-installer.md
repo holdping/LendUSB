@@ -32,7 +32,7 @@ source_repo: USB-IP
 确认角色后按向导提示继续。如果提示重启，保存工作并手动重启 Windows。安装器会创建桌面和开始菜单快捷方式。启动 PortBridge，打开“运行状态”，然后按[双机快速开始](../ui/quickstart-flow.md)连接。
 
 > [!warning] 共享范围和系统变更
-> 新装共享端时，[原厂 MSI](https://github.com/dorssel/usbipd-win/blob/v5.3.0/Installer/Server.wxs) 会注册系统服务，并为本地子网创建 TCP 3240 入站规则。请只在可信网络使用。安装器不会自动绑定设备或撤销已有登记。以前共享过的设备再次插入时可能仍在共享。
+> 0.4.0 勾选共享时会先阻止外部 TCP 3240 直连，专用和域网络通过 TCP 43241 使用配对与加密通道。原厂 MSI 和旧绑定仍保留。此变化可能中断 WSL 和旧版原生客户端。请先停止使用旧连接，两台 Windows 都要升级。卸载时保留阻断规则，详情见[安全安装与验收](windows-secure-install.md)。
 >
 > 两套 USB 安装程序都在包内。若系统缺少机器级 WebView2，随包的[微软引导程序](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)需要联网下载运行时。断网部署前请先准备 WebView2。当前仅支持原生 x64，Windows 版本门槛为 10.0.18362，具体设备兼容性仍取决于系统和驱动。
 

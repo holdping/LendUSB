@@ -4,6 +4,7 @@
  * 恢复列表仅引导用户重新查找来源主机，绝不执行静默重连或自动写入。
  */
 import type { RecoveryItem } from "../services/desktopV3";
+import { isAtLeastV04, isLegacyPeerForSecurity } from "../utils/securityUx";
 import "../styles/release.css";
 
 /** 规范化版本号（去除首尾空白及可选前导 v/V）。 */
@@ -59,17 +60,21 @@ export interface PeerVersionProps {
   local: string;
   remote?: string | null;
   compact?: boolean;
+  /** Windows 0.4 安全共享启用时为 true，对 0.3 及以前版本仅提示升级且不退回明文。 */
+  requireSecurity?: boolean;
 }
 
-/** 展示对端版本及差异提醒；差异仅提示不阻断操作，缺失时显示未提供版本。 */
-export function PeerVersion({ local, remote, compact = false }: PeerVersionProps) {
+/** 展示对端版本及差异提醒；0.4 安全模式下对旧版仅提示升级，不误导仍可明文接入。 */
+export function PeerVersion({ local, remote, compact = false, requireSecurity }: PeerVersionProps) {
   const result = comparePeerVersion(local, remote);
   const compactClass = compact ? " pbr-peer-compact" : "";
+  const securityMode = requireSecurity ?? isAtLeastV04(local);
 
   if (result.kind === "unknown") {
     return (
       <span className={`pbr-peer-version pbr-peer-unknown${compactClass}`}>
-        未提供版本
+        <span>未提供版本</span>
+        {requireSecurity && <span>请升级对端至 0.4.0 以上，不会自动退回明文</span>}
       </span>
     );
   }
@@ -82,6 +87,8 @@ export function PeerVersion({ local, remote, compact = false }: PeerVersionProps
     );
   }
 
+  const legacyPeer = isLegacyPeerForSecurity(result.localNorm, result.remoteNorm, securityMode);
+
   return (
     <span className={`pbr-peer-version pbr-peer-diff${compactClass}`}>
       <span>版本不同</span>
@@ -89,7 +96,13 @@ export function PeerVersion({ local, remote, compact = false }: PeerVersionProps
         本机 <span className="pbr-mono">{result.localNorm || "未知"}</span>，对端{" "}
         <span className="pbr-mono">{result.remoteNorm}</span>
       </span>
-      <span>仍可查找和接入</span>
+      <span>
+        {legacyPeer
+          ? "需升级至 0.4.0 以上，不会自动退回明文"
+          : securityMode
+            ? "仍可配对和接入"
+            : "仍可查找和接入"}
+      </span>
     </span>
   );
 }

@@ -3,7 +3,7 @@
 
 [package]
 name = "portbridge"
-version = "0.3.0"
+version = "0.4.0"
 description = "PortBridge USB Bridge 跨平台桌面控制台壳"
 edition = "2021"
 rust-version = "1.77"
@@ -32,6 +32,13 @@ window-vibrancy = "0.6"
 # 只读访问 Windows 机器级安装登记并核对本地磁盘与程序签名。
 # 不经由 PATH、命令解释器或用户提供的卸载命令查找程序。
 [target.'cfg(windows)'.dependencies]
+# Windows 双向认证与全双工转发。固定使用 ring 提供者，禁用默认的旧版 TLS。
+spake2 = "0.4"
+ring = "0.17"
+socket2 = "0.6"
+rcgen = { version = "0.13", default-features = false, features = ["ring", "crypto"] }
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "net", "time", "sync", "macros"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 tauri = { version = "2", features = ["tray-icon"] }
 winreg = "0.56"
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_System_Services", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_System_Services", "Win32_System_Threading"] }

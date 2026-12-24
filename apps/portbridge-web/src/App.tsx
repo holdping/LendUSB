@@ -16,8 +16,16 @@ import {
 } from "./components/Icons";
 import { QuickStartView } from "./components/QuickStartView";
 import { AppVersion, RecoveryPanel } from "./components/ReleaseInfo";
+import {
+  PairAssistantPanel,
+  SecurityAttentionBanner,
+  SecurityView,
+  type SecuritySection
+} from "./components/SecurityView";
 import { APP_VERSION, desktopV3, type RecoveryItem } from "./services/desktopV3";
+import type { DeviceAccess } from "./services/desktopV4";
 import { useRecovery } from "./services/useRecovery";
+import { useSecurity } from "./services/useSecurity";
 import { RecentDevicesList } from "./components/RecentDevicesList";
 import { SyncStatusBar } from "./components/SyncStatusBar";
 import { Diagnostics, Discovery } from "./services/DesktopProbes";
@@ -39,16 +47,33 @@ import {
   type DeviceRiskHint,
   type ErrorGuidance
 } from "./utils/liveUx";
+import {
+  describeSecurityError,
+  getPendingActionCount,
+  isLegacyPeerForSecurity,
+  isSecurityEnabled,
+  type SecurityErrorInfo
+} from "./utils/securityUx";
 
-/** 正式桌面端四项核心导航页面定义，切换页面时不跨页复用已选设备。 */
+/** 正式桌面端核心导航页面定义，安全管理仅在 Windows 0.4 及以上版本可见。 */
 const pages = {
   share: "共享本机设备",
   connect: "接入远程设备",
   ports: "已接入设备",
+  security: "安全管理",
   status: "运行状态"
 } as const;
+/** 窄屏底栏简短标签，避免 390px 下 5 项导航孤字折行。 */
+const shortPages = {
+  share: "共享",
+  connect: "接入",
+  ports: "已接入",
+  security: "安全",
+  status: "状态"
+} as const;
 type Page = keyof typeof pages;
-const PAGE_ORDER: Page[] = ["share", "connect", "ports", "status"];
+const BASE_PAGE_ORDER: Page[] = ["share", "connect", "ports", "status"];
+const SECURITY_PAGE_ORDER: Page[] = ["share", "connect", "ports", "security", "status"];
 
 /** 结构化操作确认元数据，确保用户在确认前能清晰核对设备与风险等级。 */
 interface ConfirmationMetaItem {
@@ -205,6 +230,10 @@ export function App({
   const [pending, setPending] = useState<Confirmation | null>(null);
   const [busy, setBusy] = useState("");
   const [errorGuidance, setErrorGuidance] = useState<ErrorGuidance | null>(null);
+  const [securityError, setSecurityError] = useState<SecurityErrorInfo | null>(null);
+  const [securityActionHost, setSecurityActionHost] = useState("");
+  const [pairRequestedHost, setPairRequestedHost] = useState("");
+  const [securitySection, setSecuritySection] = useState<SecuritySection>("peers");
   const [notice, setNotice] = useState("");
   const [lastSyncedAt, setLastSyncedAt] = useState("");
   const [copiedValue, setCopiedValue] = useState("");
@@ -214,7 +243,19 @@ export function App({
   const focusInputRef = useRef<HTMLInputElement | null>(null);
   const desktop = isTauriEnvironment();
   const appVersion = status?.appVersion ?? APP_VERSION;
+  const securityEnabled = isSecurityEnabled(status, APP_VERSION);
+  const visiblePages = securityEnabled ? SECURITY_PAGE_ORDER : BASE_PAGE_ORDER;
   const recovery = useRecovery(Boolean(status?.connected && status.resident), Boolean(busy || pending));
+  const security = useSecurity(securityEnabled, Boolean(status?.connected));
+  const pendingSecurityCount = getPendingActionCount(security.status);
+  const shareGuardedBlocked = Boolean(securityEnabled && security.status && !security.status.guarded);
+
+  /** 安全管理被停用时自动离开 security 页，防止停留空页。 */
+  useEffect(() => {
+    if (!securityEnabled && page === "security") {
+      setPage("share");
+    }
+  }, [securityEnabled, page]);
 
   /** 最近设备的修改只写本机存储。即使保存失败，也不重复执行设备操作。 */
   function saveMemory(next: DeviceMemory[]) {
@@ -273,11 +314,12 @@ export function App({
     setLastSyncedAt(formatSyncTime(new Date()));
   }, []);
 
-  /* 刷新只跟踪用户打开的列表。弹窗或前台操作进行时旧结果立即失效。 */
+  /* 刷新只跟踪用户打开的列表。弹窗、安全页或前台操作进行时旧结果立即失效。 */
   const canPoll = Boolean(desktop && status && !busy && !pending && !errorGuidance &&
+    page !== "security" &&
     (page !== "share" || status.hostTool || status.platform === "LINUX") &&
     (page !== "ports" || status.clientTool) && (page !== "connect" || queryHost === address.trim()));
-  useLiveSnapshots(page, queryHost, canPoll, snapshot => {
+  useLiveSnapshots(page === "security" ? "status" : page, queryHost, canPoll, snapshot => {
     if (locked.current) return;
     let message = sync.stale ? "已恢复读取，列表已更新。" : "";
     if (snapshot.kind === "status") {
@@ -316,15 +358,17 @@ export function App({
   });
 
   /** 在 React 重渲染之前同步上锁，避免同一事件循环重复发送请求。 */
-  const perform = useCallback(async (label: string, task: () => Promise<string>) => {
+  const perform = useCallback(async (label: string, task: () => Promise<string>, hostHint = "") => {
     if (locked.current || !desktop) return;
     locked.current = true;
     setSync({message: "", stale: false});
     setBusy(label);
     setErrorGuidance(null);
+    setSecurityError(null);
     setNotice("");
     try {
       setNotice(await task());
+      setSecurityActionHost("");
     } catch (reason) {
       setDevices(null);
       setPorts(null);
@@ -332,7 +376,33 @@ export function App({
       setSharedCount(0);
       setPortCount(0);
       setSelected("");
-      setErrorGuidance(describeControlError(reason));
+      const secErr = describeSecurityError(reason, { remote: Boolean(hostHint) });
+      if (secErr.kind !== "OTHER") {
+        setSecurityError(secErr);
+        setSecurityActionHost(hostHint);
+        setErrorGuidance({
+          title: secErr.title,
+          actionHint: secErr.actionHint,
+          code: secErr.code,
+          detailId: secErr.detailId,
+          retryable: secErr.retryable
+        });
+      } else {
+        setSecurityError(null);
+        setSecurityActionHost("");
+        setErrorGuidance(describeControlError(reason));
+        if (reason instanceof Error && reason.message === "Agent unavailable") {
+          setStatus(null);
+        } else if (
+          reason &&
+          typeof reason === "object" &&
+          "code" in reason &&
+          (reason as { code?: unknown }).code === "TRANSPORT_UNAVAILABLE" &&
+          hostHint === ""
+        ) {
+          setStatus((prev) => (prev ? { ...prev, connected: false } : null));
+        }
+      }
     } finally {
       locked.current = false;
       setBusy("");
@@ -348,10 +418,21 @@ export function App({
     setPorts(null);
     setQueryHost(next === "connect" ? host : "");
     setPeerVersion(null);
+    if (next !== "connect") {
+      setSecurityError(null);
+      setSecurityActionHost("");
+    }
     void perform("正在读取设备与系统状态…", async () => {
-      setStatus(null);
-      const info = await getTauriAgentStatus();
+      let info: TauriAgentIpcStatus | null;
+      try {
+        info = await getTauriAgentStatus();
+      } catch (err) {
+        /* 仅在握手失败时清空会话状态，正常切页不闪烁清空安全轮询与临时配对码。 */
+        setStatus(null);
+        throw err;
+      }
       if (!info?.connected || info.protocolVersion !== 1) {
+        setStatus(null);
         throw new Error("Agent unavailable");
       }
       document.documentElement.classList.toggle("is-tauri-macos", info.platform === "MACOS");
@@ -360,26 +441,41 @@ export function App({
         updateLocalDevices(await desktopAgent.local());
       } else if (next === "ports" && info.clientTool) {
         updatePorts(await desktopAgent.ports());
+      } else if (next === "security") {
+        if (info.hostTool || info.platform === "LINUX") {
+          updateLocalDevices(await desktopAgent.local().catch(() => []));
+        }
+        await security.refresh();
       } else if (next === "connect" && host) {
-        /* 版本探测独立失败时继续显示 USB/IP 列表。只对用户已选择的目标发起请求。 */
-        const [list, version] = await Promise.all([
-          desktopAgent.remote(host), desktopV3.peerVersion(host).catch(() => null)
+        /* 版本探测独立失败时继续显示 USB/IP 列表或安全配对提示。 */
+        const [remoteRes, versionRes] = await Promise.allSettled([
+          desktopAgent.remote(host),
+          desktopV3.peerVersion(host)
         ]);
+        const version = versionRes.status === "fulfilled" ? versionRes.value : null;
         setPeerVersion(version);
-        setDevices(list);
+        if (remoteRes.status === "rejected") {
+          throw remoteRes.reason;
+        }
+        setDevices(remoteRes.value);
         setRecentHosts(saveRecentHost(host));
         setLastSyncedAt(formatSyncTime(new Date()));
       } else {
         setLastSyncedAt(formatSyncTime(new Date()));
       }
       return "";
-    });
-  }, [perform, updateLocalDevices, updatePorts]);
+    }, next === "connect" ? host : "");
+  }, [perform, updateLocalDevices, updatePorts, security.refresh]);
 
+  const initialized = useRef(false);
   useEffect(() => {
-    /* 延迟到挂载完成，开发模式下的重复挂载不会同时启动两次探测。 */
-    if (!desktop) return;
-    const timer = window.setTimeout(() => load("share"), 0);
+    /* 延迟到挂载完成且仅首次执行，防止依赖变动将用户强制跳回共享页。 */
+    if (!desktop || initialized.current) return;
+    const timer = window.setTimeout(() => {
+      if (initialized.current) return;
+      initialized.current = true;
+      load("share");
+    }, 0);
     return () => window.clearTimeout(timer);
   }, [desktop, load]);
 
@@ -409,8 +505,8 @@ export function App({
 
       if (inEditable || event.ctrlKey || event.metaKey || event.altKey) return;
       const num = Number(event.key);
-      if (num >= 1 && num <= PAGE_ORDER.length) {
-        const nextPage = PAGE_ORDER[num - 1];
+      if (num >= 1 && num <= visiblePages.length) {
+        const nextPage = visiblePages[num - 1];
         if (nextPage && nextPage !== page && !locked.current) {
           event.preventDefault();
           load(nextPage);
@@ -419,7 +515,7 @@ export function App({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [desktop, pending, page, queryHost, load]);
+  }, [desktop, pending, page, queryHost, visiblePages, load]);
 
   /** 根据当前页面解析设备对应的本地展示别名（仅用于辨认，不替代真实设备身份）。 */
   function resolveDeviceAlias(device: UsbDevice): string {
@@ -457,8 +553,9 @@ export function App({
         tone: "primary",
         meta: [...baseMeta, { label: "共享来源主机", value: source, mono: true }],
         riskHints: getDeviceRiskHints(device, "connect"),
-        warning:
-          "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。原生 USB/IP 传输未加密。",
+        warning: securityEnabled
+          ? "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。Windows 0.4 默认通过加密隧道传输。"
+          : "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。原生 USB/IP 传输未加密。",
         execute: async () => {
           const imported = await desktopAgent.connect(source, device.id);
           updatePorts(imported);
@@ -471,13 +568,15 @@ export function App({
         }
       });
     } else if (page === "share" && device.state === "available" && device.allowed) {
+      if (shareGuardedBlocked) return;
       setPending({
         label: "开始共享",
         tone: "primary",
         meta: baseMeta,
         riskHints: getDeviceRiskHints(device, "share"),
-        warning:
-          "共享按整台设备进行，远端接入后本机将暂时无法使用该设备。能访问本机 TCP 3240 的局域网电脑都可能接入，直到你主动停止共享。",
+        warning: securityEnabled
+          ? "共享按整台设备进行，远端接入后本机将暂时无法使用该设备。Windows 0.4 默认强制加密并按电脑与设备单独授权；暂停共享不会撤销已有系统绑定。"
+          : "共享按整台设备进行，远端接入后本机将暂时无法使用该设备。能访问本机 TCP 3240 的局域网电脑都可能接入，直到你主动停止共享。",
         execute: async () => {
           updateLocalDevices(await desktopAgent.share(device.id));
           return "已确认开始共享。在另一台电脑打开「接入远程设备」，选择本机地址或手动输入查找。";
@@ -561,16 +660,204 @@ export function App({
   const envNeedsAttention = Boolean(status && (!status.hostTool || !status.clientTool));
   const disabled = Boolean(busy || pending);
 
-  /** 编辑地址即失效所有旧设备信息，避免把旧列表和新地址一起提交。 */
+  /** 编辑地址即失效所有旧设备信息与配对临时错误，避免把旧列表和新地址一起提交。 */
   function editAddress(value: string) {
     setAddress(value);
     setDevices(null);
     setQueryHost("");
+    setPeerVersion(null);
     setSelected("");
     setErrorGuidance(null);
+    setSecurityError(null);
+    setSecurityActionHost("");
     setNotice("");
     setSync({message: "", stale: false});
+    security.clearFeedback();
   }
+
+  /** 跳转到安全管理页并优先打开待处理子视图。 */
+  function openSecurityCenter(nextSection: SecuritySection = "peers") {
+    setSecuritySection(nextSection);
+    load("security");
+  }
+
+  /** 二次确认撤销可信电脑；失败与成功统一由 security 状态单点反馈，杜绝吞错伪报成功。 */
+  function requestRevokePeer(peer: string, hostLabel: string) {
+    setPending({
+      label: "撤销信任",
+      tone: "danger",
+      meta: [
+        { label: "对方地址", value: hostLabel, mono: true },
+        { label: "证书指纹", value: peer, mono: true }
+      ],
+      riskHints: [],
+      warning: "撤销后对方将无法再访问本机共享设备，并断开该电脑当前已建立的加密连接。如需再次使用须重新配对。",
+      execute: async () => {
+        await security.revokePeer(peer, hostLabel);
+        return "";
+      }
+    });
+  }
+
+  /** 二次确认断开某台远端电脑正在使用的共享设备；失败与成功统一由 security 状态单点反馈。 */
+  function requestDisconnectSecuritySession(item: DeviceAccess, deviceLabel: string) {
+    setPending({
+      label: "断开连接",
+      tone: "danger",
+      meta: [
+        { label: "设备名称", value: deviceLabel },
+        { label: "使用电脑", value: item.host, mono: true },
+        { label: "接口编号", value: item.busid || "未知", mono: true }
+      ],
+      riskHints: [],
+      warning: "将断开该电脑对本机设备的加密连接；若对方正在写入存储设备，请先提示其安全卸载卷。",
+      execute: async () => {
+        await security.disconnectSession(item.peer, item.id, deviceLabel);
+        return "";
+      }
+    });
+  }
+
+  /** 计算接入页需要渲染的安全配对、等待审批、拒绝、暂停或旧版升级引导插槽。 */
+  const connectSecurityHost = securityActionHost || queryHost || source || address.trim();
+  const connectSecurityErrorText = security.actionError
+    ? `${security.actionError.title}：${security.actionError.actionHint}`
+    : securityError
+      ? securityError.actionHint
+      : "";
+  const isLegacySource = Boolean(
+    securityEnabled &&
+      page === "connect" &&
+      (source || queryHost || securityActionHost) &&
+      isLegacyPeerForSecurity(appVersion, peerVersion, true)
+  );
+  const connectSecuritySlot = (() => {
+    if (!securityEnabled || page !== "connect") return undefined;
+    if (isLegacySource) {
+      return (
+        <PairAssistantPanel
+          host={source || queryHost || securityActionHost}
+          mode="legacy_peer"
+          requested={false}
+          busy={disabled || security.busy}
+          errorText=""
+          onRequestPair={() => undefined}
+          onSubmitCode={() => undefined}
+          onRecheck={(host) => load("connect", host)}
+          onClearHost={() => editAddress("")}
+        />
+      );
+    }
+    if (securityError && (securityError.kind === "PAIR_REQUIRED" || securityError.kind === "PAIR_CODE_INVALID" || securityError.kind === "PAIR_EXPIRED")) {
+      return (
+        <PairAssistantPanel
+          host={connectSecurityHost}
+          mode="pair_required"
+          requested={Boolean(pairRequestedHost && pairRequestedHost === connectSecurityHost)}
+          busy={disabled || security.busy}
+          errorText={security.actionError ? `${security.actionError.title}：${security.actionError.actionHint}` : ""}
+          noticeText={pairRequestedHost && pairRequestedHost === connectSecurityHost ? security.notice : ""}
+          diagCode={[securityError.code, securityError.detailId].filter(Boolean).join(" · ")}
+          onRequestPair={(host) => {
+            void security.requestPair(host).then((ok) => {
+              if (ok) setPairRequestedHost(host);
+            });
+          }}
+          onSubmitCode={(host, code) => {
+            void security.submitPairCode(host, code).then((ok) => {
+              if (ok) {
+                setPairRequestedHost("");
+                setSecurityError(null);
+                setErrorGuidance(null);
+                load("connect", host);
+              }
+            });
+          }}
+          onRecheck={(host) => load("connect", host)}
+          onClearHost={() => editAddress("")}
+        />
+      );
+    }
+    if (securityError && securityError.kind === "APPROVAL_REQUIRED") {
+      return (
+        <PairAssistantPanel
+          host={connectSecurityHost}
+          mode="approval_required"
+          requested={false}
+          busy={disabled || security.busy}
+          errorText=""
+          diagCode={[securityError.code, securityError.detailId].filter(Boolean).join(" · ")}
+          onRequestPair={() => undefined}
+          onSubmitCode={() => undefined}
+          onRecheck={(host) => load("connect", host)}
+          onClearHost={() => editAddress("")}
+        />
+      );
+    }
+    if (securityError && securityError.kind === "ACCESS_DENIED") {
+      return (
+        <PairAssistantPanel
+          host={connectSecurityHost}
+          mode="access_denied"
+          requested={false}
+          busy={disabled || security.busy}
+          errorText={connectSecurityErrorText}
+          diagCode={[securityError.code, securityError.detailId].filter(Boolean).join(" · ")}
+          onRequestPair={() => undefined}
+          onSubmitCode={() => undefined}
+          onRecheck={(host) => load("connect", host)}
+          onClearHost={() => editAddress("")}
+        />
+      );
+    }
+    if (securityError && securityError.kind === "SHARING_PAUSED") {
+      return (
+        <PairAssistantPanel
+          host={connectSecurityHost}
+          mode="sharing_paused"
+          requested={false}
+          busy={disabled || security.busy}
+          errorText={connectSecurityErrorText}
+          diagCode={[securityError.code, securityError.detailId].filter(Boolean).join(" · ")}
+          onRequestPair={() => undefined}
+          onSubmitCode={() => undefined}
+          onRecheck={(host) => load("connect", host)}
+          onClearHost={() => editAddress("")}
+        />
+      );
+    }
+    if (securityError && (securityError.kind === "SECURITY_UNAVAILABLE" || securityError.kind === "GUARD_UNAVAILABLE")) {
+      return (
+        <PairAssistantPanel
+          host={connectSecurityHost}
+          mode="security_unavailable"
+          requested={false}
+          busy={disabled || security.busy}
+          errorText={securityError.actionHint}
+          diagCode={[securityError.code, securityError.detailId].filter(Boolean).join(" · ")}
+          onRequestPair={() => undefined}
+          onSubmitCode={() => undefined}
+          onRecheck={(host) => load("connect", host)}
+          onOpenSecurity={() => openSecurityCenter("settings")}
+        />
+      );
+    }
+    if (source) {
+      return (
+        <PairAssistantPanel
+          host={source}
+          mode="ready_info"
+          requested={false}
+          busy={false}
+          errorText=""
+          onRequestPair={() => undefined}
+          onSubmitCode={() => undefined}
+          onRecheck={() => undefined}
+        />
+      );
+    }
+    return undefined;
+  })();
 
   /** 候选和历史地址均按当前网卡再校验，只读取远程列表，不能重放接入。 */
   function findHost(host: string) {
@@ -608,9 +895,15 @@ export function App({
         </div>
 
         <nav className="nav-list">
-          {PAGE_ORDER.map((key) => {
+          {visiblePages.map((key) => {
             const badgeCount =
-              key === "share" ? sharedCount : key === "ports" ? portCount : 0;
+              key === "share"
+                ? sharedCount
+                : key === "ports"
+                  ? portCount
+                  : key === "security"
+                    ? pendingSecurityCount
+                    : 0;
             const showStatusDot = key === "status" && envNeedsAttention;
             return (
               <button
@@ -622,9 +915,13 @@ export function App({
                 onClick={() => load(key)}
               >
                 <LiveNavIcon page={key} />
-                <span>{pages[key]}</span>
+                <span className="nav-label-full">{pages[key]}</span>
+                <span className="nav-label-short">{shortPages[key]}</span>
                 {badgeCount > 0 && (
-                  <span className="nav-badge" aria-label={`${badgeCount} 项活跃`}>
+                  <span
+                    className={`nav-badge${key === "security" ? " pbs-nav-badge-alert" : ""}`}
+                    aria-label={key === "security" ? `${badgeCount} 项待处理安全请求` : `${badgeCount} 项活跃`}
+                  >
                     {badgeCount}
                   </span>
                 )}
@@ -647,6 +944,9 @@ export function App({
           <span className="sidebar-proto">
             {status?.trayActive ? "关闭窗口后在托盘运行" : status ? `${status.platform} · IPC v${status.protocolVersion}` : "请点击右上角刷新重试"}
           </span>
+          {securityEnabled && (
+            <span className="sidebar-proto">退出会结束加密隧道</span>
+          )}
         </div>
       </aside>
 
@@ -685,8 +985,17 @@ export function App({
         {/* 0.2.0 静默刷新与断网状态条独立承载区，不阻塞主内容滚动与导航 */}
         {syncBar && <div className="v2-sync-slot">{syncBar}</div>}
 
+        {/* 0.4.0 全局待处理配对与接入审批醒目提示条（非安全管理页显示） */}
+        {securityEnabled && page !== "security" && pendingSecurityCount > 0 && security.status && (
+          <SecurityAttentionBanner
+            pairingCount={security.status.pairing.length}
+            pendingCount={security.status.pending.length}
+            onOpen={() => openSecurityCenter("peers")}
+          />
+        )}
+
         <div className="quickstart-page" aria-busy={Boolean(busy)}>
-          {errorGuidance && (
+          {errorGuidance && !(page === "connect" && securityEnabled && (isLegacySource || (securityError && securityError.kind !== "OTHER"))) && (
             <div className="notice-box notice-danger error-banner" role="alert">
               <div className="error-banner-body">
                 <strong className="notice-title">{errorGuidance.title}</strong>
@@ -752,6 +1061,13 @@ export function App({
             onRetry={findHost} onDismiss={recovery.dismiss} />
           {recovery.error && <p className="field-hint field-hint-danger" role="status">{recovery.error}</p>}
 
+          {page === "share" && shareGuardedBlocked && (
+            <div className="notice-box notice-warn" role="alert">
+              <strong className="notice-title">端口隔离未就绪，不能新建本机共享</strong>
+              <span>当前仍可停止已有共享、接入远端设备或前往「安全管理」撤销授权。</span>
+            </div>
+          )}
+
           {(page === "share" || page === "connect") && status && (
             <QuickStartView
               role={page}
@@ -768,9 +1084,13 @@ export function App({
               copiedValue={copiedValue}
               focusInputRef={focusInputRef}
               staleSync={sync.stale}
+              requireSecurity={securityEnabled}
+              disableStartShare={page === "share" && shareGuardedBlocked}
+              disableStartShareReason="当前共享端口隔离未就绪，不能新建本机共享；仍可接入远端设备或撤销现有授权。"
+              securityHintSlot={connectSecuritySlot}
               onClearSource={page === "connect" ? () => editAddress("") : undefined}
               discoverySlot={page === "connect" && (!queryHost || Boolean(errorGuidance) || sync.stale) ?
-                discoverySlot ?? <Discovery localVersion={appVersion} disabled={disabled} pick={findHost} /> : undefined}
+                discoverySlot ?? <Discovery localVersion={appVersion} requireSecurity={securityEnabled} disabled={disabled} pick={findHost} /> : undefined}
               recentSlot={page === "connect" && (!queryHost || Boolean(errorGuidance) || sync.stale) ?
                 recentSlot ?? (memory.length > 0 && <RecentDevicesList entries={memory} disabled={disabled}
                   onFillHost={findHost} onRename={(entry, alias) => saveMemory(renameDevice(memory, entry, alias))}
@@ -783,6 +1103,43 @@ export function App({
               onRemoveRecentHost={(host) => setRecentHosts(removeRecentHost(host))}
               onAddress={editAddress}
               onSearch={() => findHost(address)}
+            />
+          )}
+
+          {page === "security" && securityEnabled && status && (
+            <SecurityView
+              status={security.status}
+              localDevices={devices}
+              section={securitySection}
+              onSectionChange={setSecuritySection}
+              openCodes={security.openCodes}
+              nowMs={security.nowMs}
+              busy={disabled || security.busy}
+              errorText={
+                security.actionError
+                  ? `${security.actionError.title}：${security.actionError.actionHint}`
+                  : security.pollError?.title || ""
+              }
+              noticeText={security.notice}
+              copiedFingerprint={Boolean(security.status && copiedValue === security.status.fingerprint)}
+              onRefresh={() => void security.refresh()}
+              onOpenPairing={(host) => void security.openPairing(host)}
+              onCancelPairing={(host) => void security.cancelPairing(host)}
+              onClearOpenCode={security.clearOpenCode}
+              onApprovePending={(item, policy) =>
+                void security.setPolicy(item.peer, item.id, policy, item.name || item.busid)
+              }
+              onDenyPending={(item) =>
+                void security.setPolicy(item.peer, item.id, "deny", item.name || item.busid)
+              }
+              onSetPolicy={(peer, id, policy, devLabel) =>
+                void security.setPolicy(peer, id, policy, devLabel)
+              }
+              onRequestRevoke={requestRevokePeer}
+              onRequestDisconnect={requestDisconnectSecuritySession}
+              onTogglePause={(nextPaused) => void security.setPaused(nextPaused)}
+              onToggleAutostart={(nextEnabled) => void security.setAutostart(nextEnabled)}
+              onCopyFingerprint={handleCopyText}
             />
           )}
 
@@ -899,7 +1256,13 @@ export function App({
                 <div className="policy-list">
                   <div className="policy-row">
                     <strong>PortBridge v{appVersion}</strong>
-                    <span>{status.trayActive ? "关窗后在托盘运行。右键托盘图标可退出，已有 USB 连接会保留。" : "关闭窗口后退出应用。"}</span>
+                    <span>
+                      {status.trayActive
+                        ? securityEnabled
+                          ? "关窗后在托盘运行。右键托盘图标可退出，退出会结束加密隧道（系统共享登记仍保留）。"
+                          : "关窗后在托盘运行。右键托盘图标可退出，已有 USB 连接会保留。"
+                        : "关闭窗口后退出应用。"}
+                    </span>
                   </div>
                   <div className="policy-row">
                     <strong>本地 Agent</strong>
@@ -958,7 +1321,9 @@ export function App({
                 </div>
 
                 <div className="notice-box notice-warn">
-                  仅在可信局域网使用。关闭 PortBridge 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–4 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。
+                  {securityEnabled
+                    ? "Windows 0.4 默认强制加密与按设备授权。关闭窗口不会停止托盘服务，退出会结束加密隧道；快捷操作支持键盘 1–5 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。"
+                    : "仅在可信局域网使用。关闭 PortBridge 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–4 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。"}
                 </div>
               </section>
             </div>
@@ -971,7 +1336,7 @@ export function App({
           action={pending}
           finish={(yes) => {
             setPending(null);
-            if (yes) void perform("正在执行并核对系统状态…", pending.execute);
+            if (yes) void perform("正在执行并核对系统状态…", pending.execute, source || queryHost);
           }}
         />
       )}

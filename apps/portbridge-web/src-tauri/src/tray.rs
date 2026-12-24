@@ -70,7 +70,8 @@ fn restore(app: &tauri::AppHandle) {
 pub(super) fn install(app: &tauri::App, window: &tauri::WebviewWindow) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "show", "打开 PortBridge", true, None::<&str>)?;
     let exit = MenuItem::with_id(app, "exit", "退出 PortBridge", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &exit])?;
+    let pause = MenuItem::with_id(app, "pause", "紧急暂停全部安全共享", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &pause, &exit])?;
     let Some(icon) = app.default_window_icon().cloned() else {
         return Err(tauri::Error::AssetNotFound("icon".into()));
     };
@@ -97,6 +98,17 @@ pub(super) fn install(app: &tauri::App, window: &tauri::WebviewWindow) -> tauri:
         })
         .on_menu_event(|app, event| match event.id().as_ref() {
             "show" => restore(app),
+            "pause" => {
+                /* 不阻塞托盘线程。操作后显示主窗口，便于核对结果或手动恢复。 */
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let _ = crate::agent::call(
+                        "PAUSE_SHARING".into(),
+                        serde_json::json!({"paused":true}),
+                    );
+                    restore(&app);
+                });
+            }
             "exit" => {
                 if let Ok(_idle) = crate::AGENT_LOCK.try_read() {
                     crate::agent::shutdown(app.clone())

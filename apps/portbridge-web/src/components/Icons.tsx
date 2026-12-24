@@ -162,9 +162,9 @@ export function CloseIcon() {
 }
 
 /**
- * 正式桌面版（Live 4 栏）专用导航图标，统一 17px 视觉尺寸与语义辨识度。
+ * 正式桌面版导航图标（含 0.4 Windows 安全管理盾牌图标），统一 17px 视觉尺寸与语义辨识度。
  */
-export function LiveNavIcon({ page }: { page: "share" | "connect" | "ports" | "status" }) {
+export function LiveNavIcon({ page }: { page: "share" | "connect" | "ports" | "security" | "status" }) {
   switch (page) {
     case "share":
       return (
@@ -187,6 +187,12 @@ export function LiveNavIcon({ page }: { page: "share" | "connect" | "ports" | "s
         <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <rect x="4" y="4" width="16" height="10" rx="2" />
           <path d="M9 14v5h6v-5M8 9h8" />
+        </svg>
+      );
+    case "security":
+      return (
+        <svg className="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z" />
         </svg>
       );
     case "status":

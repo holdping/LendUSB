@@ -15,6 +15,7 @@ export interface HostDiscoveryPanelProps {
   errorText: string;
   disabled: boolean;
   localVersion?: string;
+  requireSecurity?: boolean;
   onScan: () => void;
   onPickHost: (host: string) => void;
 }
@@ -26,6 +27,7 @@ export function HostDiscoveryPanel({
   errorText,
   disabled,
   localVersion = APP_VERSION,
+  requireSecurity,
   onScan,
   onPickHost
 }: HostDiscoveryPanelProps) {
@@ -87,7 +89,12 @@ export function HostDiscoveryPanel({
                     </span>
                     <span className="pbv2-host-ip pbv2-mono">{item.host}</span>
                   </span>
-                  <PeerVersion local={localVersion} remote={item.appVersion} compact />
+                  <PeerVersion
+                    local={localVersion}
+                    remote={item.appVersion}
+                    requireSecurity={requireSecurity}
+                    compact
+                  />
                 </span>
               </button>
             ))}

@@ -46,10 +46,10 @@ SelectDirLabel3=此位置仅用于 PortBridge。USB 驱动和 WebView2 保留各
 SelectDirBrowseLabel=输入本机文件夹路径，或点击“浏览”选择位置。升级时建议沿用原目录。
 WizardSelectTasks=这台电脑要做什么？
 SelectTasksDesc=可同时使用两种功能。已安装的组件会保留。
-SelectTasksLabel2=请先保存工作。安装时 USB 可能短暂断开，缺少 WebView2 时需联网。%n共享服务向本地子网开放 TCP 3240，请仅在可信网络使用。
+SelectTasksLabel2=安装时 USB 可能短暂断开，缺少 WebView2 时需联网。%n勾选共享会阻止 TCP 3240 直连，旧版和 WSL 可能无法接入。
 ButtonInstall=立即安装(&I)
 FinishedHeadingLabel=PortBridge 已安装
-FinishedLabel=请从桌面打开 PortBridge。设备只有在你确认共享后才会开放。%n卸载应用会保留独立安装的系统驱动和现有共享。
+FinishedLabel=请从桌面打开 PortBridge。共享时请使用专用或域网络。%n卸载应用会保留驱动、共享登记和 TCP 3240 阻断规则。
 
 [Tasks]
 Name: "share"; Description: "共享插在这台电脑上的设备  ·  usbipd-win"; GroupDescription: "选择功能"
@@ -60,6 +60,8 @@ Name: "connect"; Description: "接入另一台电脑的设备  ·  usbip-win2"; 
 Source: "{#CacheDir}\{#hostFile}"; Flags: dontcopy nocompression
 Source: "{#CacheDir}\{#clientFile}"; Flags: dontcopy nocompression
 Source: "{#CacheDir}\{#webviewFile}"; Flags: dontcopy nocompression
+Source: "Guard.ps1"; Flags: dontcopy
+Source: "InstallFirewall.ps1"; Flags: dontcopy
 Source: "{#AppFile}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#CacheDir}\{#hostLicenseFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion
 Source: "{#CacheDir}\{#hostSourceFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion nocompression
@@ -68,6 +70,11 @@ Source: "{#CacheDir}\{#clientLicenseFile}"; DestDir: "{app}\ThirdParty\usbip-win
 [Icons]
 Name: "{commonprograms}\PortBridge"; Filename: "{app}\portbridge.exe"
 Name: "{commondesktop}\PortBridge"; Filename: "{app}\portbridge.exe"
+
+[UninstallRun]
+; 仅清理本安装器给 PortBridge 创建的两条入站许可。
+; usbipd-win 仍由系统保留，不能随应用卸载删除 TCP 3240 阻断或恢复旧的明文路径。
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -Command ""$env:PSModulePath = $PSHOME + '\Modules'; Get-NetFirewallRule -PolicyStore PersistentStore -Name 'PortBridge.*' | Where-Object {{ $_.Group -eq 'PortBridge.SecureLAN.4' -and $_.Name -in 'PortBridge.Agent.4','PortBridge.Discovery.4' } | Remove-NetFirewallRule"""; Flags: runhidden waituntilterminated; RunOnceId: "PortBridgeSecureLAN4"; Tasks: share
 
 [Code]
 const
@@ -125,9 +132,9 @@ begin
 end;
 
 { 文件校验占一步，每个缺失且已选的依赖占一步，已安装的角色不重复计入。 }
-function StepCount(HostPlan, ClientPlan: Integer; RuntimeMissing: Boolean): Integer;
+function StepCount(HostPlan, ClientPlan: Integer; RuntimeMissing, ProtectHost: Boolean): Integer;
 begin
-  Result := 1 + Ord(RuntimeMissing) + Ord(HostPlan = InstallNew) + Ord(ClientPlan = InstallNew);
+  Result := 1 + Ord(RuntimeMissing) + Ord(HostPlan = InstallNew) + Ord(ClientPlan = InstallNew) + 2 * Ord(ProtectHost);
 end;
 
 { 不伪造原厂安装包内部的百分比，只标记已经核验完成的步骤。 }
@@ -235,6 +242,14 @@ begin
     Result := '';
 end;
 
+{ Windows 防火墙的应用路径会解释环境变量。只在共享角色限制百分号，接入端保留原有路径。 }
+function SharePathProblem(Share: Boolean; Dir: String): String;
+begin
+  Result := '';
+  if Share and (Pos('%', Dir) > 0) then
+    Result := '共享功能的安装目录不能包含百分号（%）。请点“上一步”更换目录，或取消勾选共享功能。';
+end;
+
 { 交互模式在选择页提前提示，用户可以直接调整勾选，无需退出重开。 }
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
@@ -245,7 +260,8 @@ begin
   if (CurPageID = wpSelectDir) and Checking then
     Log('PB:DIR:SELECTED:' + WizardDirValue);
   if (CurPageID = wpSelectTasks) and not Checking then begin
-    Problem := PlanError(HostAction, ClientAction);
+    Problem := SharePathProblem(WizardIsTaskSelected('share'), WizardDirValue);
+    if Problem = '' then Problem := PlanError(HostAction, ClientAction);
     if Problem <> '' then begin
       MsgBox(Problem, mbError, MB_OK);
       Result := False;
@@ -323,6 +339,34 @@ begin
     RebootSuggested := True;
 end;
 
+{ 两个调用均禁止从预检进入。脚本只从经过校验的临时目录运行，目录作为文件参数传递，
+  不拼入 PowerShell 表达式。客户端单独安装不影响本机 usbipd 策略。 }
+function InstallFirewall(CheckLoopback: Boolean): String;
+var
+  Params, Title: String;
+  Code: Integer;
+begin
+  if Checking or not WizardIsTaskSelected('share') then
+    RaiseException('未选择交互安装共享功能。');
+  Result := '';
+  Params := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' +
+    ExpandConstant('{tmp}\InstallFirewall.ps1') + '"';
+  if CheckLoopback then begin
+    Params := Params + ' -CheckLoopback';
+    Title := '核验 USB/IP 隔离和本机连接';
+  end else begin
+    Params := Params + ' -Install -Application "' + ExpandConstant('{app}\portbridge.exe') + '"';
+    Title := '阻止 USB/IP 直连并配置安全共享';
+  end;
+  CompletedSteps := CompletedSteps + 1;
+  IndicateStep('正在' + Title + '…');
+  Log('PB:EXEC:firewall');
+  if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params,
+      ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Result := Title + '失败。请管理员检查 Windows 防火墙、usbipd 服务、有效策略读取权限，以及是否允许运行安装包中的 PowerShell 脚本。' +
+      '已应用的 TCP 3240 阻断将保留。修复后请重试，或只安装接入功能。';
+end;
+
 { 复现 B 机文件布局，默认目录中没有接入端。测试夹具只参与只读检查。 }
 function ClientOnSecondDrive(Path: String): Boolean;
 begin
@@ -359,6 +403,11 @@ var
   ProbeName: String;
 begin
   CheckClientDiscovery;
+  if (SharePathProblem(True, 'D:\100%\PortBridge') = '') or
+     (SharePathProblem(False, 'D:\100%\PortBridge') <> '') or
+     (SharePathProblem(True, 'D:\中文 目录\PortBridge') <> '') then
+    RaiseException('共享目录校验失败。');
+  Log('PB:SHAREPATH:OK');
   ProbeName := DesktopEvent + '.setup-selftest';
   Probe := MakeTestEvent(0, 0, 0, ProbeName);
   if Probe = 0 then RaiseException('无法检查运行实例。');
@@ -387,10 +436,11 @@ begin
      (Pos('驱动签名', PackageFailure('WebView2', 1)) <> 0) then
     RaiseException('安装恢复条件自检未通过。');
   Log('PB:RECOVERY:OK');
-  if (StepCount(Skip, Skip, False) <> 1) or
-     (StepCount(InstallNew, Skip, False) <> 2) or
-     (StepCount(Skip, InstallNew, True) <> 3) or
-     (StepCount(InstallNew, InstallNew, True) <> 4) then
+  if (StepCount(Skip, Skip, False, False) <> 1) or
+     (StepCount(InstallNew, Skip, False, True) <> 4) or
+     (StepCount(Skip, InstallNew, True, False) <> 3) or
+     (StepCount(Skip, Skip, False, True) <> 3) or
+     (StepCount(InstallNew, InstallNew, True, True) <> 6) then
     RaiseException('安装进度步骤检查失败。');
   Log('PB:PROGRESS:OK');
 end;
@@ -415,6 +465,10 @@ begin
     if Checking or RuntimeMissing then
       VerifyFile('webview', '{#webviewFile}', '{#webviewHash}');
     VerifyFile('app', 'portbridge.exe', '{#AppHash}');
+    if Checking or WizardIsTaskSelected('share') then begin
+      VerifyFile('guard', 'Guard.ps1', '{#GuardHash}');
+      VerifyFile('firewall', 'InstallFirewall.ps1', '{#InstallFirewallHash}');
+    end;
     if Checking then begin
       CheckDecisions;
       Log('PB:DIR:RESOLVED:' + ExpandConstant('{app}'));
@@ -437,11 +491,20 @@ begin
       Result := '尚未检测到系统 WebView2。请联网安装 Microsoft Edge WebView2 Runtime 后重试。';
     if Result <> '' then Exit;
   end;
+  { 先封闭直连，再安装服务，避免 MSI 第一次启动时将原生端口暴露在网络上。 }
+  if WizardIsTaskSelected('share') then begin
+    Result := InstallFirewall(False);
+    if Result <> '' then Exit;
+  end;
   if HostPlan = InstallNew then begin
     Result := RunPackage('usbipd-win', ExpandConstant('{sys}\msiexec.exe'),
       '/i "' + TempPath + '{#hostFile}" /qn /norestart');
     if (Result = '') and (HostAction <> Skip) then
       Result := '未检测到 usbipd-win 程序和服务，请检查安装结果。';
+    if Result <> '' then Exit;
+  end;
+  if WizardIsTaskSelected('share') then begin
+    Result := InstallFirewall(True);
     if Result <> '' then Exit;
   end;
   if ClientPlan = InstallNew then begin
@@ -467,7 +530,7 @@ begin
   ClientPlan := ClientAction;
   RuntimeMissing := not HasRuntime;
   CompletedSteps := 0;
-  TotalSteps := StepCount(HostPlan, ClientPlan, RuntimeMissing);
+  TotalSteps := StepCount(HostPlan, ClientPlan, RuntimeMissing, WizardIsTaskSelected('share'));
   if not Checking then Preparation.Show;
   try
     Result := InstallDependencies(HostPlan, ClientPlan, RuntimeMissing);

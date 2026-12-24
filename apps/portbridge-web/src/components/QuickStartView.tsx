@@ -54,6 +54,14 @@ export interface QuickStartViewProps {
   onClearSource?: () => void;
   /** 静默轮询异常且旧列表已清空时展示温和恢复占位，不冒充空列表 */
   staleSync?: boolean;
+  /** 0.4 Windows 安全共享启用标志，控制版本差异与加密提示文案 */
+  requireSecurity?: boolean;
+  /** guarded=false 时仅禁用本机新建共享（available），仍保留停止共享与接入能力 */
+  disableStartShare?: boolean;
+  /** 禁用新建本机共享时的原因提示 */
+  disableStartShareReason?: string;
+  /** 接入页安全引导与配对面板插槽 */
+  securityHintSlot?: ReactNode;
 }
 
 /** 渲染共享本机设备与接入远程设备两条主路径的工作区 */
@@ -82,7 +90,11 @@ export function QuickStartView({
   recentSlot,
   getDeviceDisplayAlias,
   onClearSource,
-  staleSync = false
+  staleSync = false,
+  requireSecurity = false,
+  disableStartShare = false,
+  disableStartShareReason = "",
+  securityHintSlot
 }: QuickStartViewProps) {
   const local = role === "share";
   const [query, setQuery] = useState("");
@@ -226,9 +238,15 @@ export function QuickStartView({
 
               {source && (
                 <div className="field-hint" role="status">
-                  对方 PortBridge <PeerVersion local={status.appVersion ?? APP_VERSION} remote={peerVersion} />
+                  对方 PortBridge{" "}
+                  <PeerVersion
+                    local={status.appVersion ?? APP_VERSION}
+                    remote={peerVersion}
+                    requireSecurity={requireSecurity}
+                  />
                 </div>
               )}
+              {securityHintSlot}
               {hasAddressError && (
                 <div id="connect-address-hint" className="field-hint field-hint-danger" role="status">
                   {addressCheck.message}
@@ -535,11 +553,21 @@ export function QuickStartView({
           </div>
         )}
 
+        {local && disableStartShare && selected?.state === "available" && (
+          <div className="notice-box notice-warn" role="alert">
+            <span>{disableStartShareReason || "当前端口隔离未就绪，不能新建本机共享。"}</span>
+          </div>
+        )}
+
         {label && selected && (
           <button
             type="button"
             className={`btn quickstart-start ${isDestructiveAction ? "btn-danger" : "btn-primary"}`}
-            disabled={disabled || (!local && (!source || Boolean(noClient)))}
+            disabled={
+              disabled ||
+              (local && disableStartShare && selected.state === "available") ||
+              (!local && (!source || Boolean(noClient)))
+            }
             onClick={() => onRequest(selected)}
           >
             {label}
@@ -590,9 +618,13 @@ export function QuickStartView({
         ) : null}
 
         <div className="notice-box notice-warn">
-          {local
-            ? "仅限可信局域网。原生 USB/IP 未加密，能访问本机 TCP 3240 端口的电脑也可能接入。"
-            : "仅限可信局域网。原生 USB/IP 未加密，能访问共享电脑 TCP 3240 端口的电脑也可能接入；请仅接入来源可信的设备。"}
+          {requireSecurity
+            ? local
+              ? "Windows 0.4 默认强制加密与按设备授权。暂停安全共享不会撤销已有系统绑定，退出会结束加密隧道。"
+              : "Windows 0.4 默认强制加密与按设备授权，不会自动退回明文；请仅向可信电脑申请配对并核对设备信息。"
+            : local
+              ? "仅限可信局域网。原生 USB/IP 未加密，能访问本机 TCP 3240 端口的电脑也可能接入。"
+              : "仅限可信局域网。原生 USB/IP 未加密，能访问共享电脑 TCP 3240 端口的电脑也可能接入；请仅接入来源可信的设备。"}
         </div>
       </aside>
     </div>

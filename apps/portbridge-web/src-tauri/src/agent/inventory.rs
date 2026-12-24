@@ -38,8 +38,8 @@ pub(super) fn valid_busid(s: &str) -> bool {
 pub(super) struct Device {
     pub id: String,
     pub busid: String,
-    vid_pid: String,
-    name: String,
+    pub(super) vid_pid: String,
+    pub(super) name: String,
     pub state: &'static str,
     pub allowed: bool,
     pub forced: bool,
@@ -87,7 +87,7 @@ fn remote_label(class: u8, interfaces: &[u8]) -> &'static str {
 }
 
 /** 只检查身份字段的结构，不按厂商或产品编号筛选。避免 sysfs 暂时读取失败时误开放。 */
-fn valid_product(vid_pid: &str) -> bool {
+pub(super) fn valid_product(vid_pid: &str) -> bool {
     vid_pid.split_once(':').is_some_and(|(vid, pid)| {
         vid.len() == 4
             && pid.len() == 4
@@ -122,6 +122,14 @@ fn device(busid: &str, vid_pid: &str, identity: &[u8], name: &str, state: &'stat
         client: None,
         guid: None,
     }
+}
+
+/** 仅从已校验且认证成功的设备摘要构建远端条目，设备标识同时绑定来源证书。 */
+#[cfg(windows)]
+pub(super) fn secured(id: String, busid: String, vid_pid: String, name: String) -> Device {
+    let mut d = device(&busid, &vid_pid, &[], &name, "remote");
+    d.id = id;
+    d
 }
 
 /** usbipd-win 的 JSON 使用 PersistedGuid 区分未共享与已共享，拔出设备可能只剩此字段。 */
@@ -392,6 +400,13 @@ pub(super) fn ports(sys: &impl Backend) -> Result<Vec<Port>> {
                 .parse::<Ipv4Addr>()
                 .ok()
                 .filter(|ip| ip.is_private() && tcp == 3240);
+            /* 真实环回代理的来源只能通过常驻进程持有的端口映射恢复。 */
+            #[cfg(windows)]
+            let host = if sys.secured() && name == "127.0.0.1" {
+                super::secure::owner(tcp, bus)
+            } else {
+                host
+            };
             result.push(Port {
                 port,
                 host,

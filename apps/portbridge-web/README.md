@@ -52,6 +52,8 @@ node tests/desktop-live.cjs
 
 ## 代码入口
 
+Windows 0.4.0 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts 调用常驻 Agent。首次配对后仍需按设备授权。旧版可被发现，无法建立安全连接时不会自动退回原生直连。退出托盘会断开加密隧道。升级共享电脑时请勾选[共享组件](../../docs/integration/windows-secure-install.md)。
+
 [0.3.0 的常驻 Agent](../../docs/api/desktop-0.3.md)复用本地 IPC v1，兼容 [0.2.0 的发现与诊断](../../docs/api/desktop-0.2.md)。主窗口在找到共享工具时启动 UDP 43240 发现应答。自动刷新、查找设备与运行诊断都不会接入或断开设备。Windows 关闭窗口后留在托盘，右键退出会结束本次监控。安装更新前请先退出旧版。
 
 | 路径 | 职责 |

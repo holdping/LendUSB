@@ -342,7 +342,13 @@ mod tests {
         query[..18].copy_from_slice(b"PB-LAN2?1234567890");
         let answer = reply(&query).unwrap();
         assert_eq!(&answer[8..18], &query[8..18]);
-        assert_eq!(&answer[18..], &[0, 0, 0, 3, 0, 0]);
+        /* 将真实应答逆向解码并与发布清单比对，避免升级时继续宣告旧版本。 */
+        let encoded = answer[18..]
+            .chunks_exact(2)
+            .map(|s| u16::from_be_bytes([s[0], s[1]]).to_string())
+            .collect::<Vec<_>>()
+            .join(".");
+        assert_eq!(encoded, env!("CARGO_PKG_VERSION"));
         query[23] = 1;
         assert!(reply(&query).is_none());
     }

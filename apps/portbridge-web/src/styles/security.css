@@ -1,0 +1,508 @@
+/* =====================================================================
+ * PortBridge 0.4.0 Windows 安全共享独立样式
+ * 全部类名使用 pbs- 前缀，复用 tokens.css 语义变量，严格三档字号 (16/14/13px)，
+ * 显式声明过渡属性，满足 WCAG AA (>= 4.5:1) 与 900px / 390px 窄屏零横向溢出。
+ * ===================================================================== */
+
+/* ---------------------------------------------------------------------
+ * 全局顶部待处理提示条（非安全管理页有待审批时始终可见）
+ * --------------------------------------------------------------------- */
+.pbs-attention-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px var(--page-gutter, 16px);
+  border-bottom: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--state-warn);
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.pbs-attention-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pbs-attention-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.pbs-attention-sub {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+/* ---------------------------------------------------------------------
+ * 接入页 B 端配对与审批引导块（无嵌套卡片笼，发丝分隔）
+ * --------------------------------------------------------------------- */
+.pbs-pair-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border-left: 3px solid var(--accent);
+  background-color: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+  color: var(--text-primary);
+}
+
+.pbs-pair-panel-warn {
+  border-left-color: var(--state-warn);
+}
+
+.pbs-pair-panel-danger {
+  border-left-color: var(--state-danger);
+}
+
+.pbs-pair-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pbs-pair-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.pbs-pair-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.pbs-pair-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pbs-pair-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pbs-code-input {
+  width: 148px;
+  min-width: 120px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--text-heading);
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pbs-code-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbs-code-input::placeholder {
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.pbs-inline-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.pbs-error-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--state-danger);
+  line-height: 1.4;
+}
+
+.pbs-notice-text {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--state-ok);
+  line-height: 1.4;
+}
+
+/* ---------------------------------------------------------------------
+ * 安全管理主视图（单栏分组，无多余边框嵌套）
+ * --------------------------------------------------------------------- */
+.pbs-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.pbs-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.pbs-summary-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  padding: 12px var(--card-inset, 16px);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+}
+
+.pbs-summary-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  min-width: 0;
+}
+
+.pbs-summary-meta strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.pbs-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--card-inset, 16px);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+  min-width: 0;
+}
+
+.pbs-section-urgent {
+  border-left: 3px solid var(--state-warn);
+}
+
+.pbs-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+
+.pbs-section-title {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.pbs-section-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.pbs-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pbs-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  min-width: 0;
+}
+
+.pbs-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.pbs-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pbs-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pbs-row-title {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.pbs-row-meta {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.pbs-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* ---------------------------------------------------------------------
+ * 临时 6 位配对码高亮块（仅驻留内存，醒目易抄写）
+ * --------------------------------------------------------------------- */
+.pbs-temp-code-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-surface);
+  color: var(--text-primary);
+}
+
+.pbs-temp-code-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pbs-temp-code-value {
+  font-family: var(--font-mono);
+  font-size: var(--text-heading);
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.pbs-temp-code-hint {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+/* ---------------------------------------------------------------------
+ * 已信任电脑及其设备授权策略子行
+ * --------------------------------------------------------------------- */
+.pbs-peer-policies {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.pbs-policy-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+}
+
+.pbs-policy-device {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.pbs-policy-id {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.pbs-select {
+  padding: 4px 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+/* ---------------------------------------------------------------------
+ * 连接记录与设置行
+ * --------------------------------------------------------------------- */
+.pbs-event-row {
+  display: grid;
+  grid-template-columns: 122px minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  font-size: var(--text-sm);
+}
+
+.pbs-event-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.pbs-event-time {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pbs-event-action {
+  font-weight: 500;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.pbs-event-target {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.pbs-setting-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.pbs-setting-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.pbs-setting-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pbs-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pbs-switch-input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.pbs-empty {
+  margin: 0;
+  padding: 10px 0 2px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.pbs-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.pbs-nav-badge-alert {
+  background-color: var(--danger-btn-bg);
+  color: #FFFFFF;
+}
+
+.pbs-btn-compact {
+  padding: 5px 10px;
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 640px) {
+  .pbs-row,
+  .pbs-setting-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .pbs-row-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .pbs-event-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .pbs-event-target {
+    text-align: left;
+  }
+
+  .pbs-code-input {
+    width: 100%;
+    max-width: 220px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pbs-attention-bar,
+  .pbs-pair-panel,
+  .pbs-section {
+    transition-duration: 0.01ms !important;
+  }
+}
