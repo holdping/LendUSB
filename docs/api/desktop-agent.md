@@ -47,7 +47,7 @@ sequenceDiagram
     G-->>UI: 更新列表或提示先刷新
 ```
 
-桌面程序通过 `--usbbridge-agent` 启动自身的独立子进程。每次调用一对匿名管道，`stdio://usbbridge-agent` 是逻辑端点。子进程不监听管理端口。网关只接受 `main` 窗口的控制请求，同一桌面进程同时只接受一个写操作，第二个写操作直接拒绝。0.2.0 的只读枚举最多并发三项，发现和诊断各限一项。工具路径由原生端确定，不接收 shell 命令。系统用户权限决定可执行的操作。
+从 [0.3.0](desktop-0.3.md) 开始，桌面程序通过 `--usbbridge-agent-resident` 启动自身的独立子进程，复用一对匿名管道。设备变更、握手和恢复状态走常驻管道。局域网发现、查询版本、设备和端口枚举、诊断由桌面网关的独立后台线程执行。`stdio://usbbridge-agent` 是逻辑端点。子进程不监听管理端口。网关只接受 `main` 窗口的控制请求，同一桌面进程同时只接受一个写操作，第二个写操作直接拒绝。工具路径由原生端确定，不接收 shell 命令。系统用户权限决定可执行的操作。
 
 确认框属于桌面交互。能直接运行程序的本地用户也能调用子进程，权限与直接调用原生工具相同。进程间无全局锁。工具调用前重读可以发现多数设备变化，但无法原子锁定系统总线，执行期间请避免拔插或在别的工具中操作。
 
@@ -58,7 +58,7 @@ sequenceDiagram
 - `get_runtime_info() -> RuntimeInfo` 返回 `platform`、`arch`、`agentIpcEndpoint` 字符串与 `transparentClientSupported`、`nativeVibrancyEnabled` 布尔值。接入能力只反映是否找到工具。
 - `agent_ipc_status() -> Status` 实际请求 `STATUS`。`connected: true` 只证明 Agent 能应答。`protocolVersion` 固定为 `1`，`platform` 为 `WINDOWS | LINUX | MACOS`，`addresses` 为私网 IPv4 字符串数组。`hostTool`、`clientTool` 为工具存在性布尔值。`endpoint`、`note` 为字符串。
 - `agent_control_call(command: string, payload: object) -> Promise<T>` 的参数名与下表一致。所有字段必填，不接受附加字段。Tauri 成功时直接返回结果，失败时拒绝 Promise 并返回 `{code, message, retryable, detailId}`。
-- 子进程从标准输入读取一个 UTF-8 JSON `{"command":"STATUS","payload":{}}`，以 EOF 结束。标准输出只有一份 `{"Ok":T}` 或 `{"Err":{...}}`。调用者必须检查 JSON。每帧上限 1 MiB，工具每条输出流也限制为 1 MiB。工具超时 8 秒，远程连接与单次读写超时各 3 秒，桌面等待子进程上限 60 秒。
+- 兼容入口 `--usbbridge-agent` 从标准输入读取一个 UTF-8 JSON `{"command":"STATUS","payload":{}}`，以 EOF 结束。常驻入口每行一帧，以 LF 结束。每帧返回一份 `{"Ok":T}` 或 `{"Err":{...}}`。调用者必须检查 JSON。每帧上限 1 MiB，工具每条输出流也限制为 1 MiB。工具超时 8 秒，远程连接、写请求与读取整份列表的超时各为 3 秒，桌面网关发出本地帧后最多等待 75 秒。
 
 | command | payload | 成功返回与约束 |
 | --- | --- | --- |

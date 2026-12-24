@@ -19,7 +19,13 @@ PrivilegesRequired=admin
 MinVersion=10.0.18362
 DisableWelcomePage=yes
 DisableProgramGroupPage=yes
-DisableDirPage=yes
+; 首装和升级均可更改应用目录。保留之前的位置作为默认值，第三方组件仍由原厂安装器管理。
+DisableDirPage=no
+UsePreviousAppDir=yes
+AppendDefaultDirName=yes
+AllowRootDirectory=no
+AllowNetworkDrive=no
+AllowUNCPath=no
 DisableReadyPage=yes
 ShowLanguageDialog=no
 UsePreviousTasks=yes
@@ -34,6 +40,10 @@ SetupMutex=PortBridgeDesktopSetup
 Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Messages]
+WizardSelectDir=选择安装位置
+SelectDirDesc=将 PortBridge 安装到哪个文件夹？
+SelectDirLabel3=此位置仅用于 PortBridge。USB 驱动和 WebView2 保留各自的安装位置。
+SelectDirBrowseLabel=输入本机文件夹路径，或点击“浏览”选择位置。升级时建议沿用原目录。
 WizardSelectTasks=这台电脑要做什么？
 SelectTasksDesc=可同时使用两种功能。已安装的组件会保留。
 SelectTasksLabel2=请先保存工作。安装时 USB 可能短暂断开，缺少 WebView2 时需联网。%n共享服务向本地子网开放 TCP 3240，请仅在可信网络使用。
@@ -64,6 +74,7 @@ const
   ClientUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{199505b0-b93d-4521-a8c7-897818e0205a}_is1';
   EdgeKey = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   ServicesKey = 'SYSTEM\CurrentControlSet\Services\';
+  DesktopEvent = 'Local\io.usbbridge.portbridge.show';
   HostUpgradeCode = '3265D1AE7A6EA4E429953E79226246F6';
   HostExe = '{pf64}\usbipd-win\usbipd.exe';
   ClientExe = '{pf64}\USBip\usbip.exe';
@@ -76,12 +87,56 @@ type
 
 var
   RebootSuggested: Boolean;
+  Preparation: TOutputProgressWizardPage;
+  CompletedSteps, TotalSteps: Integer;
+
+{ 与托盘共用同一会话事件。安装器仅查询，不发送唤醒信号或尝试终止程序。 }
+function OpenEvent(Access: Cardinal; Inherit: Integer; Name: String): NativeInt;
+  external 'OpenEventW@kernel32.dll stdcall';
+function MakeTestEvent(Attrs: NativeInt; Manual, State: Integer; Name: String): NativeInt;
+  external 'CreateEventW@kernel32.dll stdcall';
+function ReleaseEvent(Handle: NativeInt): Integer;
+  external 'CloseHandle@kernel32.dll stdcall';
+
+{ 先让用户从托盘退出，再进行依赖安装，防止安装到中途才发现程序文件被占用。 }
+function RunningProblem(Name: String): String;
+var
+  Handle: NativeInt;
+begin
+  Result := '';
+  Handle := OpenEvent($00100000, 0, Name);
+  if Handle <> 0 then begin
+    ReleaseEvent(Handle);
+    Result := 'PortBridge 正在运行。请右键系统托盘中的图标，选择“退出 PortBridge”，然后重试。';
+  end;
+end;
 
 { 静默启动仅允许自检。两种入口均在 PrepareToInstall 中返回非空结果，
   保证没有用户选择时不触发系统变更。 }
 function Checking: Boolean;
 begin
   Result := WizardSilent or (ExpandConstant('{param:CHECKONLY|0}') = '1');
+end;
+
+{ 单独展示文件验证和依赖安装，随后交给 Inno 内置的应用复制进度条。 }
+procedure InitializeWizard;
+begin
+  Preparation := CreateOutputProgressPage('准备安装 PortBridge', '正在检查安装文件和系统组件。');
+end;
+
+{ 文件校验占一步，每个缺失且已选的依赖占一步，已安装的角色不重复计入。 }
+function StepCount(HostPlan, ClientPlan: Integer; RuntimeMissing: Boolean): Integer;
+begin
+  Result := 1 + Ord(RuntimeMissing) + Ord(HostPlan = InstallNew) + Ord(ClientPlan = InstallNew);
+end;
+
+{ 不伪造原厂安装包内部的百分比，只标记已经核验完成的步骤。 }
+procedure IndicateStep(Title: String);
+begin
+  if Checking then Exit;
+  Preparation.SetText(Title, '第 ' + IntToStr(CompletedSteps + 1) + ' / ' +
+    IntToStr(TotalSteps) + ' 步。完成后将安装 PortBridge。');
+  Preparation.SetProgress(CompletedSteps, TotalSteps);
 end;
 
 { 避免安装程序在检测到已有组件时自动执行升级、卸载旧版或中断会话。 }
@@ -186,6 +241,9 @@ var
   Problem: String;
 begin
   Result := True;
+  { 在只读预检中记录向导实际经过的目录页，后续与最终应用目标核对。 }
+  if (CurPageID = wpSelectDir) and Checking then
+    Log('PB:DIR:SELECTED:' + WizardDirValue);
   if (CurPageID = wpSelectTasks) and not Checking then begin
     Problem := PlanError(HostAction, ClientAction);
     if Problem <> '' then begin
@@ -254,7 +312,8 @@ begin
   if Checking then
     RaiseException('检查期间禁止安装系统组件。');
   Log('PB:EXEC:' + Title);
-  WizardForm.PreparingLabel.Caption := '正在安装 ' + Title + '，请稍候…';
+  CompletedSteps := CompletedSteps + 1;
+  IndicateStep('正在安装 ' + Title + '，请稍候…');
   Result := '';
   if not Exec(ProgramPath, Params, ExpandConstant('{tmp}'), SW_HIDE, ewWaitUntilTerminated, Code) then
     Result := Title + ' 无法启动。' + SysErrorMessage(Code)
@@ -295,8 +354,22 @@ end;
 
 { 随发布包验证实际使用的判断逻辑。缺少文件、服务或只剩登记时一律不覆盖。 }
 procedure CheckDecisions;
+var
+  Probe: NativeInt;
+  ProbeName: String;
 begin
   CheckClientDiscovery;
+  ProbeName := DesktopEvent + '.setup-selftest';
+  Probe := MakeTestEvent(0, 0, 0, ProbeName);
+  if Probe = 0 then RaiseException('无法检查运行实例。');
+  try
+    if Pos('托盘', RunningProblem(ProbeName)) = 0 then
+      RaiseException('未识别已运行的实例。');
+  finally
+    ReleaseEvent(Probe);
+  end;
+  if RunningProblem(ProbeName) <> '' then RaiseException('未正确释放运行实例。');
+  Log('PB:INSTANCE:OK');
   if (Decide(False, True, False, True) <> Skip) or
      (Decide(False, False, False, False) <> Skip) or
      (Decide(True, True, True, True) <> Skip) or
@@ -314,20 +387,22 @@ begin
      (Pos('驱动签名', PackageFailure('WebView2', 1)) <> 0) then
     RaiseException('安装恢复条件自检未通过。');
   Log('PB:RECOVERY:OK');
+  if (StepCount(Skip, Skip, False) <> 1) or
+     (StepCount(InstallNew, Skip, False) <> 2) or
+     (StepCount(Skip, InstallNew, True) <> 3) or
+     (StepCount(InstallNew, InstallNew, True) <> 4) then
+    RaiseException('安装进度步骤检查失败。');
+  Log('PB:PROGRESS:OK');
 end;
 
 { 先验证所有材料，再顺序安装所缺组件。每一步都检查注册状态，失败时停止，
   已成功的独立组件由系统保留，重试时重新探测，避免二次安装。 }
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+function InstallDependencies(HostPlan, ClientPlan: Integer; RuntimeMissing: Boolean): String;
 var
-  HostPlan, ClientPlan: Integer;
   TempPath, Choice: String;
-  RuntimeMissing: Boolean;
 begin
   Result := '';
-  HostPlan := HostAction;
-  ClientPlan := ClientAction;
-  RuntimeMissing := not HasRuntime;
+  IndicateStep('正在校验安装文件…');
   Log('PB:PLAN:share=' + PlanText(WizardIsTaskSelected('share'), HostPlan) +
     ' connect=' + PlanText(WizardIsTaskSelected('connect'), ClientPlan) +
     ' webview=' + PlanText(True, Ord(RuntimeMissing)));
@@ -342,6 +417,7 @@ begin
     VerifyFile('app', 'portbridge.exe', '{#AppHash}');
     if Checking then begin
       CheckDecisions;
+      Log('PB:DIR:RESOLVED:' + ExpandConstant('{app}'));
       Choice := IntToStr(Ord(WizardIsTaskSelected('share'))) + IntToStr(Ord(WizardIsTaskSelected('connect')));
       Log('PB:CHECK:OK:' + Choice);
       Result := '只读自检完成，未安装任何组件。';
@@ -377,9 +453,36 @@ begin
   end;
 end;
 
+{ 失败和重试均回到安装向导，不留下覆盖错误提示的进度页。 }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  HostPlan, ClientPlan: Integer;
+  RuntimeMissing: Boolean;
+begin
+  if not Checking then begin
+    Result := RunningProblem(DesktopEvent);
+    if Result <> '' then Exit;
+  end;
+  HostPlan := HostAction;
+  ClientPlan := ClientAction;
+  RuntimeMissing := not HasRuntime;
+  CompletedSteps := 0;
+  TotalSteps := StepCount(HostPlan, ClientPlan, RuntimeMissing);
+  if not Checking then Preparation.Show;
+  try
+    Result := InstallDependencies(HostPlan, ClientPlan, RuntimeMissing);
+    if (Result = '') and not Checking then
+      Preparation.SetProgress(TotalSteps, TotalSteps);
+  finally
+    if not Checking then Preparation.Hide;
+  end;
+end;
+
 { 使用者自行选择重启时间。不在提权进程中自动启动桌面应用。 }
 procedure CurPageChanged(PageID: Integer);
 begin
+  if PageID = wpInstalling then
+    WizardForm.PageDescriptionLabel.Caption := '正在安装 PortBridge 应用和快捷方式。';
   if (PageID = wpFinished) and RebootSuggested then
     WizardForm.FinishedLabel.Caption := '安装完成。请保存工作并手动重启 Windows，再从桌面打开 PortBridge。' + #13#10#13#10 +
       '程序不会自动共享 USB 设备。卸载应用时将保留系统驱动。';

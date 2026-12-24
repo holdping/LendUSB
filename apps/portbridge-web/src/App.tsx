@@ -15,6 +15,9 @@ import {
   ThemeIcon
 } from "./components/Icons";
 import { QuickStartView } from "./components/QuickStartView";
+import { AppVersion, RecoveryPanel } from "./components/ReleaseInfo";
+import { APP_VERSION, desktopV3, type RecoveryItem } from "./services/desktopV3";
+import { useRecovery } from "./services/useRecovery";
 import { RecentDevicesList } from "./components/RecentDevicesList";
 import { SyncStatusBar } from "./components/SyncStatusBar";
 import { Diagnostics, Discovery } from "./services/DesktopProbes";
@@ -193,6 +196,7 @@ export function App({
   const [address, setAddress] = useState("");
   /* 已提交的查找地址可用于手动刷新。只有成功取得当前列表才允许作为设备来源。 */
   const [queryHost, setQueryHost] = useState("");
+  const [peerVersion, setPeerVersion] = useState<string | null>(null);
   const source = page === "connect" && devices !== null && address.trim() === queryHost ? queryHost : "";
   const [recentHosts, setRecentHosts] = useState<string[]>(() => loadRecentHosts());
   const [memory, setMemory] = useState(() => readMemory());
@@ -209,6 +213,8 @@ export function App({
   const copyTimer = useRef<number | null>(null);
   const focusInputRef = useRef<HTMLInputElement | null>(null);
   const desktop = isTauriEnvironment();
+  const appVersion = status?.appVersion ?? APP_VERSION;
+  const recovery = useRecovery(Boolean(status?.connected && status.resident), Boolean(busy || pending));
 
   /** 最近设备的修改只写本机存储。即使保存失败，也不重复执行设备操作。 */
   function saveMemory(next: DeviceMemory[]) {
@@ -341,6 +347,7 @@ export function App({
     setDevices(null);
     setPorts(null);
     setQueryHost(next === "connect" ? host : "");
+    setPeerVersion(null);
     void perform("正在读取设备与系统状态…", async () => {
       setStatus(null);
       const info = await getTauriAgentStatus();
@@ -354,7 +361,11 @@ export function App({
       } else if (next === "ports" && info.clientTool) {
         updatePorts(await desktopAgent.ports());
       } else if (next === "connect" && host) {
-        const list = await desktopAgent.remote(host);
+        /* 版本探测独立失败时继续显示 USB/IP 列表。只对用户已选择的目标发起请求。 */
+        const [list, version] = await Promise.all([
+          desktopAgent.remote(host), desktopV3.peerVersion(host).catch(() => null)
+        ]);
+        setPeerVersion(version);
         setDevices(list);
         setRecentHosts(saveRecentHost(host));
         setLastSyncedAt(formatSyncTime(new Date()));
@@ -410,16 +421,37 @@ export function App({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [desktop, pending, page, queryHost, load]);
 
+  /** 根据当前页面解析设备对应的本地展示别名（仅用于辨认，不替代真实设备身份）。 */
+  function resolveDeviceAlias(device: UsbDevice): string {
+    if (getDeviceDisplayAlias) {
+      return getDeviceDisplayAlias(device).trim();
+    }
+    if (page === "connect" && source) {
+      return memory.find((entry) => matchesDevice(entry, source, device))?.alias ?? "";
+    }
+    return "";
+  }
+
   /** 确认时锁定枚举结果与主机，写入成功后仅采用 Agent 已核实的返回值。 */
   function requestDevice(device: UsbDevice) {
     if (page === "share" && !status?.hostTool) return;
-    const baseMeta: ConfirmationMetaItem[] = [
-      { label: "设备名称", value: device.name },
-      { label: "型号 (VID:PID)", value: device.vidPid || "未知型号", mono: true },
-      { label: "接口编号", value: device.busid || "离线登记", mono: true }
-    ];
+    const alias = resolveDeviceAlias(device);
+    const hasDistinctAlias = Boolean(alias && alias !== device.name);
+    const baseMeta: ConfirmationMetaItem[] = hasDistinctAlias
+      ? [
+          { label: "设备别名", value: alias },
+          { label: "设备原名", value: device.name },
+          { label: "型号 (VID:PID)", value: device.vidPid || "未知型号", mono: true },
+          { label: "接口编号", value: device.busid || "离线登记", mono: true }
+        ]
+      : [
+          { label: "设备名称", value: device.name },
+          { label: "型号 (VID:PID)", value: device.vidPid || "未知型号", mono: true },
+          { label: "接口编号", value: device.busid || "离线登记", mono: true }
+        ];
 
     if (page === "connect" && source && device.state === "remote" && device.allowed && status?.clientTool) {
+      const displayLabel = hasDistinctAlias ? `${alias}（${device.name}）` : device.name;
       setPending({
         label: "接入到本机",
         tone: "primary",
@@ -435,7 +467,7 @@ export function App({
           setQueryHost("");
           setSelected("");
           setPage("ports");
-          return `${device.name} 已接入本机，可在下方核对虚拟端口。`;
+          return `${displayLabel} 已接入本机，可在下方核对虚拟端口。`;
         }
       });
     } else if (page === "share" && device.state === "available" && device.allowed) {
@@ -470,16 +502,38 @@ export function App({
     }
   }
 
+  /** 按来源主机与接口编号查找最近一次接入记录，仅作断开前或恢复核对时的辅助辨认提示。 */
+  function findPortMemory(port: Pick<ImportedPort, "host" | "busid">): DeviceMemory | undefined {
+    return memory.find((entry) => entry.host === port.host && entry.busid === port.busid);
+  }
+
+  /** 为断连恢复面板解析历史设备名称或本地别名，无匹配时返回 undefined，不串用其他接口。 */
+  function getRecoveryDeviceLabel(item: RecoveryItem): string | undefined {
+    const remembered = findPortMemory(item);
+    if (!remembered) return undefined;
+    return remembered.alias ? `${remembered.alias}（${remembered.name}）` : remembered.name;
+  }
+
   /** 指定完整端口归属三元组，避免驱动复用端口后误断开。 */
   function requestDisconnect(port: ImportedPort) {
+    const remembered = findPortMemory(port);
+    const meta: ConfirmationMetaItem[] = [
+      ...(remembered
+        ? [
+            {
+              label: "最近记录设备",
+              value: remembered.alias ? `${remembered.alias}（${remembered.name}）` : remembered.name
+            }
+          ]
+        : []),
+      { label: "共享来源主机", value: port.host, mono: true },
+      { label: "远端接口编号", value: port.busid, mono: true },
+      { label: "本机虚拟端口", value: `端口 ${port.port}`, mono: true }
+    ];
     setPending({
       label: "断开连接",
       tone: "danger",
-      meta: [
-        { label: "共享来源主机", value: port.host, mono: true },
-        { label: "远端接口编号", value: port.busid, mono: true },
-        { label: "本机虚拟端口", value: `端口 ${port.port}`, mono: true }
-      ],
+      meta,
       riskHints: [],
       warning:
         "断开前请先关闭正在使用该设备的程序；若为存储设备请先安全卸载卷以避免数据损坏。断开后共享电脑仍会保留共享登记。",
@@ -548,7 +602,7 @@ export function App({
             <BrandIcon />
           </div>
           <div>
-            <div className="brand-title">PortBridge</div>
+            <div className="brand-title">PortBridge<AppVersion version={appVersion} compact /></div>
             <div className="brand-sub">局域网 USB 共享</div>
           </div>
         </div>
@@ -591,7 +645,7 @@ export function App({
             <strong>{status?.connected ? "本地 Agent 已连接" : busy ? "正在探测…" : "未连接 Agent"}</strong>
           </div>
           <span className="sidebar-proto">
-            {status ? `${status.platform} · IPC v${status.protocolVersion}` : "请点击右上角刷新重试"}
+            {status?.trayActive ? "关闭窗口后在托盘运行" : status ? `${status.platform} · IPC v${status.protocolVersion}` : "请点击右上角刷新重试"}
           </span>
         </div>
       </aside>
@@ -693,6 +747,11 @@ export function App({
             </div>
           )}
 
+          <RecoveryPanel items={recovery.items} disabled={disabled || recovery.dismissing}
+            getDeviceLabel={getRecoveryDeviceLabel}
+            onRetry={findHost} onDismiss={recovery.dismiss} />
+          {recovery.error && <p className="field-hint field-hint-danger" role="status">{recovery.error}</p>}
+
           {(page === "share" || page === "connect") && status && (
             <QuickStartView
               role={page}
@@ -702,19 +761,21 @@ export function App({
               status={status}
               address={address}
               source={source}
+              peerVersion={peerVersion}
               noClient={noClient}
               recentHosts={recentHosts.filter(host => !memory.some(entry => entry.host === host))}
               lastSyncedAt={lastSyncedAt}
               copiedValue={copiedValue}
               focusInputRef={focusInputRef}
-              discoverySlot={page === "connect" && (!queryHost || errorGuidance) ?
-                discoverySlot ?? <Discovery disabled={disabled} pick={findHost} /> : undefined}
-              recentSlot={page === "connect" && (!queryHost || errorGuidance) ?
+              staleSync={sync.stale}
+              onClearSource={page === "connect" ? () => editAddress("") : undefined}
+              discoverySlot={page === "connect" && (!queryHost || Boolean(errorGuidance) || sync.stale) ?
+                discoverySlot ?? <Discovery localVersion={appVersion} disabled={disabled} pick={findHost} /> : undefined}
+              recentSlot={page === "connect" && (!queryHost || Boolean(errorGuidance) || sync.stale) ?
                 recentSlot ?? (memory.length > 0 && <RecentDevicesList entries={memory} disabled={disabled}
                   onFillHost={findHost} onRename={(entry, alias) => saveMemory(renameDevice(memory, entry, alias))}
                   onForget={forgetDevice} />) : undefined}
-              getDeviceDisplayAlias={getDeviceDisplayAlias ?? (device => page === "connect" ?
-                memory.find(entry => matchesDevice(entry, source, device))?.alias ?? "" : "")}
+              getDeviceDisplayAlias={resolveDeviceAlias}
               onCopyText={handleCopyText}
               onSelect={setSelected}
               onRequest={requestDevice}
@@ -732,6 +793,12 @@ export function App({
                 <p>断开前请先关闭正在使用设备的程序，存储设备请先安全卸载卷。</p>
               </div>
               {noClient && <div className="notice-box notice-warn">{noClient}</div>}
+              {ports === null && sync.stale && (
+                <div className="quickstart-empty" role="status">
+                  <strong>正在重新读取已接入端口</strong>
+                  <span>上次自动同步未收到完整响应，请稍候或点击上方「刷新」核对当前连接。</span>
+                </div>
+              )}
               {ports?.length === 0 && (
                 <div className="quickstart-empty" role="status">
                   <strong>当前尚未接入远程设备</strong>
@@ -739,7 +806,7 @@ export function App({
                   <div>
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className={`btn ${recovery.items.length > 0 ? "btn-secondary" : "btn-primary"}`}
                       disabled={disabled}
                       onClick={() => load("connect")}
                     >
@@ -750,33 +817,41 @@ export function App({
               )}
               {ports && ports.length > 0 && (
                 <div className="policy-list">
-                  {ports.map((port) => (
-                    <div className="policy-row" key={port.port}>
-                      <div className="port-row-main">
-                        <div className="port-row-title">
-                          <strong className="mono">
-                            {port.host ?? "外部连接"} · {port.busid}
-                          </strong>
-                          <span className={`status-cell ${port.host === null ? "status-neutral" : "status-ok"}`}>
-                            {port.host === null ? "外部工具接入" : "已接入"}
-                          </span>
+                  {ports.map((port) => {
+                    const remembered = port.host !== null ? findPortMemory(port) : undefined;
+                    return (
+                      <div className="policy-row" key={port.port}>
+                        <div className="port-row-main">
+                          <div className="port-row-title">
+                            <strong className="mono">
+                              {port.host ?? "外部连接"} · {port.busid}
+                            </strong>
+                            <span className={`status-cell ${port.host === null ? "status-neutral" : "status-ok"}`}>
+                              {port.host === null ? "外部工具接入" : "已接入"}
+                            </span>
+                          </div>
+                          <div className="policy-desc">
+                            本机虚拟端口 {port.port}
+                            {remembered
+                              ? ` · 最近记录：${remembered.alias ? `${remembered.alias}（${remembered.name}）` : remembered.name}`
+                              : ""}
+                          </div>
                         </div>
-                        <div className="policy-desc">本机虚拟端口 {port.port}</div>
+                        {port.host === null ? (
+                          <span className="policy-desc">请使用原接入工具断开</span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            disabled={disabled}
+                            onClick={() => requestDisconnect(port)}
+                          >
+                            断开连接
+                          </button>
+                        )}
                       </div>
-                      {port.host === null ? (
-                        <span className="policy-desc">请使用原接入工具断开</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-danger"
-                          disabled={disabled}
-                          onClick={() => requestDisconnect(port)}
-                        >
-                          断开连接
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </section>
@@ -823,9 +898,13 @@ export function App({
 
                 <div className="policy-list">
                   <div className="policy-row">
+                    <strong>PortBridge v{appVersion}</strong>
+                    <span>{status.trayActive ? "关窗后在托盘运行。右键托盘图标可退出，已有 USB 连接会保留。" : "关闭窗口后退出应用。"}</span>
+                  </div>
+                  <div className="policy-row">
                     <strong>本地 Agent</strong>
                     <span className="mono">
-                      {status.platform} · IPC v{status.protocolVersion} · {status.endpoint}
+                      {status.platform} · {status.resident ? "会话常驻" : "按需启动"} · IPC v{status.protocolVersion} · {status.endpoint}
                     </span>
                   </div>
 
@@ -882,8 +961,6 @@ export function App({
                   仅在可信局域网使用。关闭 PortBridge 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–4 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。
                 </div>
               </section>
-
-              {/* 0.2.0 一键环境诊断组件挂载区 */}
             </div>
           )}
         </div>

@@ -259,4 +259,50 @@ describe("Live UX 辅助逻辑", () => {
     expect(slotHtml).toContain("045e:028e");
     expect(slotHtml).toContain("接口 7-3");
   });
+
+  it("已查找态支持一键更换电脑，静默刷新异常展示恢复占位且不冒充空列表", () => {
+    const emptyConnectHtml = renderToStaticMarkup(
+      createElement(QuickStartView, {
+        role: "connect",
+        devices: [],
+        selectedId: "",
+        disabled: false,
+        status: BASE_STATUS,
+        address: "192.168.88.21",
+        source: "192.168.88.21",
+        noClient: "",
+        recentHosts: ["192.168.88.50"],
+        onClearSource: vi.fn(),
+        onSelect: vi.fn(),
+        onRequest: vi.fn(),
+        onAddress: vi.fn(),
+        onSearch: vi.fn()
+      })
+    );
+
+    expect(emptyConnectHtml).toContain("更换电脑");
+    expect(emptyConnectHtml).toContain("返回局域网发现并更换其他电脑");
+    expect(emptyConnectHtml).not.toContain("192.168.88.50");
+
+    const staleShareHtml = renderToStaticMarkup(
+      createElement(QuickStartView, {
+        role: "share",
+        devices: null,
+        selectedId: "",
+        disabled: false,
+        status: BASE_STATUS,
+        address: "",
+        source: "",
+        noClient: "",
+        staleSync: true,
+        onSelect: vi.fn(),
+        onRequest: vi.fn(),
+        onAddress: vi.fn(),
+        onSearch: vi.fn()
+      })
+    );
+
+    expect(staleShareHtml).toContain("正在重新读取设备状态");
+    expect(staleShareHtml).not.toContain("没有检测到在线 USB 设备");
+  });
 });

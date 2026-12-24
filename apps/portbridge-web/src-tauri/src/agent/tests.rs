@@ -42,7 +42,7 @@ fn reject_self_as_remote_target() {
         own_ip: true,
         ..Fake::default()
     };
-    for command in ["REMOTE_LIST", "DIAGNOSE"] {
+    for command in ["REMOTE_LIST", "DIAGNOSE", "PEER_VERSION"] {
         assert_eq!(
             dispatch(&sys, command, json!({"host":"192.168.88.21"}))
                 .unwrap_err()
@@ -59,6 +59,7 @@ const PORT:&str="Imported USB devices\n====================\nPort 01: device in 
 /** 保存系统命令和后续回读，模拟设备热插拔。 */
 #[derive(Default)]
 struct Fake {
+    tracker: recovery::Tracker,
     state: RefCell<String>,
     ports: RefCell<String>,
     remote: Option<Vec<u8>>,
@@ -70,6 +71,10 @@ struct Fake {
 
 /** 模拟 Windows 本机，不信任网页传入的状态。 */
 impl Backend for Fake {
+    /** 每个模拟设备环境拥有独立会话，避免测试互相影响。 */
+    fn tracker(&self) -> Option<&recovery::Tracker> {
+        Some(&self.tracker)
+    }
     /** 只在自连接测试中返回本机地址。 */
     fn addresses(&self) -> Vec<Ipv4Addr> {
         if self.own_ip {
@@ -215,6 +220,80 @@ fn import_and_exact_release() {
         *sys.calls.borrow(),
         ["attach -r 192.168.88.21 -b 7-2", "detach -p 1"]
     );
+    sys.tracker.tick(&sys);
+    assert_eq!(
+        dispatch(&sys, "RECOVERY_LIST", json!({})).unwrap(),
+        json!([])
+    );
+}
+
+/** 端口查询失败、设备更换、失联与恢复均不应触发第二次写操作。 */
+#[test]
+fn recovery_requires_confirmation() {
+    let mut sys = Fake::default();
+    let host = "192.168.88.21";
+    let remote = dispatch(&sys, "REMOTE_LIST", json!({"host":host})).unwrap();
+    dispatch(&sys, "CLAIM", json!({"host":host,"id":remote[0]["id"]})).unwrap();
+    let snapshot = |sys: &Fake| {
+        sys.tracker.tick(sys);
+        dispatch(sys, "RECOVERY_LIST", json!({})).unwrap()
+    };
+    assert_eq!(snapshot(&sys), json!([]));
+    sys.ports.replace("Port bad: invalid".into());
+    assert_eq!(snapshot(&sys), json!([]));
+    sys.ports.replace(String::new());
+    sys.remote = Some(vec![]);
+    assert_eq!(snapshot(&sys)[0]["state"], "offline");
+    sys.remote = Some(vec![1, 17, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(snapshot(&sys)[0]["state"], "missing");
+    let mut changed = response();
+    changed[312] ^= 1;
+    sys.remote = Some(changed);
+    assert_eq!(snapshot(&sys)[0]["state"], "changed");
+    sys.remote = None;
+    assert_eq!(snapshot(&sys)[0]["state"], "ready");
+    assert_eq!(
+        dispatch(
+            &sys,
+            "DISMISS_RECOVERY",
+            json!({"host":host,"busid":"7-2","port":1})
+        )
+        .unwrap(),
+        json!([])
+    );
+    assert_eq!(snapshot(&sys), json!([]));
+    assert_eq!(*sys.calls.borrow(), ["attach -r 192.168.88.21 -b 7-2"]);
+}
+
+/** 后台轮流复查两个来源时，显示行不能因为复查顺序而交换位置。 */
+#[test]
+fn stable_recovery_order() {
+    let sys = Fake::default();
+    for port in [1, 2] {
+        let host = Ipv4Addr::new(192, 168, 88, port);
+        let d = sys.discover(host).unwrap().remove(0);
+        sys.tracker.watch(host, &d, u16::from(port));
+    }
+    for _ in 0..3 {
+        sys.tracker.tick(&sys);
+        let state = dispatch(&sys, "RECOVERY_LIST", json!({})).unwrap();
+        assert_eq!(state[0]["port"], 1);
+        assert_eq!(state[1]["port"], 2);
+    }
+}
+
+/** 驱动诊断须逐项查询运行状态，登记项不等价于正在运行。 */
+#[cfg(windows)]
+#[test]
+fn windows_driver_status() {
+    let report = dispatch(&Fake::default(), "DIAGNOSE", json!({})).unwrap();
+    for id in ["usbipd", "VBoxUSBMon", "usbip2_ude", "usbip2_filter"] {
+        assert!(report
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == id || r["detail"].as_str().unwrap().contains(id)));
+    }
 }
 
 /** 网关拒绝任意命令、错误参数、异常报文和非私网地址。 */

@@ -35,7 +35,7 @@ export function DiagnosticsPanel({
       <div className="pbv2-head">
         <div className="pbv2-title-group">
           <h2 className="pbv2-title-lg">本机环境诊断</h2>
-          <p className="pbv2-sub">只读检查网络、共享工具、接入工具与系统权限，不修改系统配置。</p>
+          <p className="pbv2-sub">只读检查网络、共享与接入工具、驱动与服务状态及系统权限，不修改系统配置。</p>
         </div>
         <button
           type="button"
@@ -61,7 +61,7 @@ export function DiagnosticsPanel({
 
       {!errorText.trim() && !busy && checks === null && (
         <p className="pbv2-empty">
-          点击一键诊断，检查网络、共享工具、接入工具与系统权限。
+          点击一键诊断，只读检查网络、工具、驱动与服务状态及系统权限。
         </p>
       )}
 

@@ -31,17 +31,30 @@ function Get-InstallSnapshot {
   /CHECKONLY=1 要求在 PrepareToInstall 主动中止，因此预期为 7。
   只认可本次唯一日志中包含的全部哈希、决策测试和选择结果，普通失败不得通过。
 #>
-function Test-InstallerChoice([string]$Tasks, [string]$Expected) {
+function Test-InstallerChoice([string]$Tasks, [string]$Expected, [string]$Directory = '') {
     $log = Join-Path $build ('check-' + [guid]::NewGuid().ToString('N') + '.log')
     $argsList = @('/CHECKONLY=1','/VERYSILENT','/SP-','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + $log + '"'))
     if ($Tasks) { $argsList += '/TASKS="' + $Tasks + '"' }
+    if ($Directory) { $argsList += '/DIR="' + $Directory + '"' }
     $p = Start-Process -FilePath $setup -ArgumentList $argsList -WindowStyle Hidden -PassThru -Wait
     if ($p.ExitCode -ne 7) { throw "Expected preflight abort 7, got $($p.ExitCode). See $log" }
     $content = Get-Content -LiteralPath $log -Raw -Encoding UTF8
     foreach ($needle in @('PB:HASH:host','PB:HASH:client','PB:HASH:webview','PB:HASH:app',
-                          'PB:PATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
+                          'PB:PATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PROGRESS:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
         if (-not $content.Contains($needle)) { throw "Missing $needle in $log" }
     }
+    if (-not $content.Contains('PB:INSTANCE:OK')) { throw 'Missing running-instance check' }
+    <#
+      只有真实安装目录页被访问才写入第一条记录。最终的 {app} 必须与输入一致，
+      防止只接受命令行参数、向导仍然隐藏，或在后续步骤偷偷退回默认目录。
+    #>
+    $selected = [regex]::Match($content, 'PB:DIR:SELECTED:([^\r\n]+)').Groups[1].Value
+    $resolved = [regex]::Match($content, 'PB:DIR:RESOLVED:([^\r\n]+)').Groups[1].Value
+    if (-not $selected -or $selected -ne $resolved) { throw "Missing or inconsistent directory selection in $log" }
+    if ($Directory -and ($resolved -ne $Directory -or (Test-Path -LiteralPath $Directory))) {
+        throw "Custom directory mismatch or unexpected file creation in $log"
+    }
+    if ($Directory) { Write-Output 'PASS custom application path with spaces and Unicode, no directory created' }
     if ($content.Contains('PB:EXEC:')) { throw 'Read-only preflight tried to launch an installer' }
     Write-Output ([regex]::Match($content, 'PB:PLAN:[^\r\n]*').Value)
     Write-Output "PASS $Expected, verified embedded files and decisions"
@@ -60,6 +73,9 @@ try {
     Test-InstallerChoice 'share' '10'
     Test-InstallerChoice 'connect' '01'
     Test-InstallerChoice '!share,!connect' '00'
+    <# 独立路径使用中文和空格，不创建实际目录、不触发安装。 #>
+    $custom = Join-Path $build ('自定义 目录 ' + [guid]::NewGuid().ToString('N') + '\PortBridge')
+    Test-InstallerChoice 'share,connect' '11' $custom
 } finally {
     $after = Get-InstallSnapshot
     if (($before -join ',') -ne ($after -join ',')) { throw 'Machine state changed during verification' }

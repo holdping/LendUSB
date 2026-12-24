@@ -6,17 +6,18 @@ use super::{dispatch, fail, inventory, parse, Backend, Device, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpStream},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    sync::{mpsc, Mutex},
     time::{Duration, Instant},
 };
 
 pub(crate) const ENDPOINT: &str = "stdio://usbbridge-agent";
 const LIMIT: usize = 1 << 20;
 
-/** 每次只收一个命令，EOF 表示帧结束。 */
+/** 单次入口用 EOF 分帧，常驻入口按行拆分紧凑 JSON。 */
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Envelope {
@@ -51,22 +52,14 @@ fn too_large() -> crate::IpcErrorPayload {
 }
 
 /** 后台并行收集输出，避免阻塞管道。超时时回收子进程，绝不自动重放。 */
-fn execute(
-    mut cmd: Command,
-    input: Option<Vec<u8>>,
-    seconds: u64,
-) -> Result<(bool, Vec<u8>, Vec<u8>)> {
+fn execute(mut cmd: Command, seconds: u64) -> Result<(bool, Vec<u8>, Vec<u8>)> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
     }
     let mut child = cmd
-        .stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -81,11 +74,6 @@ fn execute(
     let err = child.stderr.take().ok_or_else(failed)?;
     let stdout = std::thread::spawn(move || limited(out));
     let stderr = std::thread::spawn(move || limited(err));
-    if let (Some(data), Some(mut writer)) = (input, child.stdin.take()) {
-        std::thread::spawn(move || {
-            let _ = writer.write_all(&data);
-        });
-    }
     let deadline = Instant::now() + Duration::from_secs(seconds);
     loop {
         match child.try_wait() {
@@ -146,6 +134,10 @@ impl Native {
 
 /** 将系统命令失败分类，驱动冲突只给提示，不自动采用 force。 */
 impl Backend for Native {
+    /** 只有常驻进程初始化会话，旧版 CLI 和网络预览不参与监控。 */
+    fn tracker(&self) -> Option<&super::recovery::Tracker> {
+        super::recovery::SESSION.get()
+    }
     /** 检查本机是否存在共享工具，避免缺少角色时诊断无关的环回服务。 */
     fn has_host_tool(&self) -> bool {
         Self::tool(true).is_some()
@@ -183,7 +175,7 @@ impl Backend for Native {
             cmd.env("LC_ALL", "C")
                 .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
         }
-        let (ok, out, err) = execute(cmd, None, 8)?;
+        let (ok, out, err) = execute(cmd, 8)?;
         let text = String::from_utf8_lossy(&out).into_owned();
         if !ok {
             let detail = format!("{} {}", text, String::from_utf8_lossy(&err)).to_lowercase();
@@ -242,40 +234,237 @@ impl Backend for Native {
         socket
             .write_all(&[1, 17, 128, 5, 0, 0, 0, 0])
             .map_err(unavailable)?;
-        inventory::decode_list(host, socket)
+        inventory::decode_list(host, DeadlineReader(socket, Instant::now() + timeout))
     }
 }
 
-/** 由桌面端调用，重新打开当前程序本身，不依赖开发目录或额外安装的解释器。 */
+/** 逐次收紧剩余超时，防止慢速分片让恢复线程永久等待。 */
+struct DeadlineReader(TcpStream, Instant);
+impl Read for DeadlineReader {
+    /** TCP 读取共享单一截止时间，不为每条 USB 记录重新计时。 */
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let remaining = self.1.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        self.0.set_read_timeout(Some(remaining))?;
+        self.0.read(buf)
+    }
+}
+
+/** 限制单行大小，截断的最后一帧不能被当成完整写请求。 */
+fn line(input: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::new();
+    let n = input
+        .take((LIMIT + 2) as u64)
+        .read_until(b'\n', &mut bytes)
+        .map_err(|_| failed())?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if n > LIMIT + 1 {
+        return Err(too_large());
+    }
+    if bytes.pop() != Some(b'\n') {
+        return Err(failed());
+    }
+    Ok(Some(bytes))
+}
+
+/** 同一时间只交换一个本地帧。信道断开或超时后销毁旧管道，避免错配迟到的响应。 */
+struct Session {
+    child: Child,
+    requests: mpsc::Sender<Vec<u8>>,
+    replies: mpsc::Receiver<Result<Vec<u8>>>,
+}
+static RESIDENT: Mutex<Option<Session>> = Mutex::new(None);
+
+#[cfg(windows)]
+static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/** 调用方已排除设备写入。在退出前停止接受新请求，后台回收子进程后再退出桌面。 */
+#[cfg(windows)]
+pub(crate) fn shutdown(app: tauri::AppHandle) {
+    if !EXITING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        std::thread::spawn(move || {
+            if let Ok(mut slot) = RESIDENT.lock() {
+                *slot = None;
+            }
+            app.exit(0);
+        });
+    }
+}
+
+impl Session {
+    /** 只启动当前程序自身，匿名管道独占，无网络管理口或命令解释器。 */
+    fn open() -> Result<Self> {
+        let mut cmd = Command::new(std::env::current_exe().map_err(|_| failed())?);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x08000000);
+        }
+        let mut child = cmd
+            .arg("--usbbridge-agent-resident")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| failed())?;
+        let mut tx = child.stdin.take().ok_or_else(failed)?;
+        let mut rx = BufReader::new(child.stdout.take().ok_or_else(failed)?);
+        let (requests, inbox) = mpsc::channel::<Vec<u8>>();
+        let (outbox, replies) = mpsc::channel();
+        std::thread::spawn(move || {
+            for bytes in inbox {
+                if tx
+                    .write_all(&bytes)
+                    .and_then(|_| tx.write_all(b"\n"))
+                    .and_then(|_| tx.flush())
+                    .is_err()
+                {
+                    break;
+                }
+                match line(&mut rx) {
+                    Ok(Some(raw)) => {
+                        if outbox.send(Ok(raw)).is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = outbox.send(Err(e));
+                        break;
+                    }
+                    Ok(None) => break,
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            requests,
+            replies,
+        })
+    }
+
+    /** 外层错误代表管道失效，内层错误由 Agent 正常返回，不应清空监控状态。 */
+    fn exchange(&self, bytes: Vec<u8>, seconds: u64) -> Result<Result<Value>> {
+        self.requests.send(bytes).map_err(|_| failed())?;
+        let raw = self
+            .replies
+            .recv_timeout(Duration::from_secs(seconds))
+            .map_err(|_| failed())??;
+        serde_json::from_slice(&raw).map_err(|_| failed())
+    }
+}
+
+/** 管道中断或显式退出时回收子进程，桌面意外关闭时另由 stdin 的 EOF 结束。 */
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/** 统一公开等待预算供路由和测试使用，独立执行的读取无需获取管道。 */
+fn pipe_timeout(command: &str) -> Option<u64> {
+    match command {
+        "PEER_VERSION" | "DISCOVER_HOSTS" | "REMOTE_LIST" | "DIAGNOSE" | "DEVICE_LIST"
+        | "PORT_LIST" => None,
+        "STATUS" | "RECOVERY_LIST" | "DISMISS_RECOVERY" => Some(12),
+        _ => Some(75),
+    }
+}
+
+/** 慢诊断不得占用监控会话，写等待预算应覆盖后台端口检查和完整回读。 */
+#[test]
+fn independent_reads_and_write_deadline() {
+    assert_eq!(pipe_timeout("DIAGNOSE"), None);
+    assert_eq!(pipe_timeout("DEVICE_LIST"), None);
+    assert_eq!(pipe_timeout("PORT_LIST"), None);
+    assert_eq!(pipe_timeout("STATUS"), Some(12));
+}
+
+/** 后台检查八秒、网络三次三秒以及六次工具八秒，再加两秒回读间隔。 */
+#[test]
+fn write_covers_monitor_and_confirmation() {
+    assert!(pipe_timeout("CLAIM").unwrap() > 8 + 9 + 6 * 8 + 2);
+}
+
+/** 无会话状态的读取使用独立阻塞线程，保留网关读锁、参数白名单和工具超时。 */
 pub(crate) fn call(command: String, payload: Value) -> Result<Value> {
     let frame = Envelope { command, payload };
     let bytes = serde_json::to_vec(&frame).map_err(|_| failed())?;
     if bytes.len() > LIMIT {
         return Err(too_large());
     }
-    parse(&frame.command, frame.payload)?;
-    let mut cmd = Command::new(std::env::current_exe().map_err(|_| failed())?);
-    cmd.arg("--usbbridge-agent");
-    /* 最长接入路径包含网络发现、写前端口表、一次写命令和最多四次只读复核。 */
-    let seconds = match frame.command.as_str() {
-        "DISCOVER_HOSTS" => 5,
-        "REMOTE_LIST" | "DEVICE_LIST" | "PORT_LIST" | "STATUS" => 12,
-        "DIAGNOSE" => 35,
-        _ => 60,
+    let Some(seconds) = pipe_timeout(&frame.command) else {
+        return dispatch(&Native, &frame.command, frame.payload);
     };
-    let (ok, out, _) = execute(cmd, Some(bytes), seconds)?;
-    if !ok {
+    parse(&frame.command, frame.payload)?;
+    let mut slot = RESIDENT.lock().map_err(|_| failed())?;
+    #[cfg(windows)]
+    if EXITING.load(std::sync::atomic::Ordering::Acquire) {
         return Err(failed());
     }
-    serde_json::from_slice::<Result<Value>>(&out).map_err(|_| failed())?
+    if slot.is_none() {
+        *slot = Some(Session::open()?);
+    }
+    let result = slot.as_ref().ok_or_else(failed)?.exchange(bytes, seconds);
+    if result.is_err() {
+        *slot = None;
+    }
+    result?
 }
 
-/** 独立 Agent 进程的入口。结构化返回 Result，不启动 WebView，不持久化硬件信息。 */
-pub(crate) fn serve() {
-    let result = limited(std::io::stdin().lock()).and_then(|raw| {
-        let req: Envelope = serde_json::from_slice(&raw)
-            .map_err(|_| fail("INVALID_ARGUMENT", "无法读取本地 IPC 请求。"))?;
-        dispatch(&Native, &req.command, req.payload)
-    });
-    let _ = serde_json::to_writer(std::io::stdout().lock(), &result);
+/** 监控端口枚举与设备变更互斥，查询发现和渲染无需持有监控锁。 */
+fn handle(raw: &[u8]) -> Result<Value> {
+    let req: Envelope = serde_json::from_slice(raw)
+        .map_err(|_| fail("INVALID_ARGUMENT", "无法读取本地 IPC 请求。"))?;
+    let _guard = if matches!(
+        req.command.as_str(),
+        "CLAIM" | "RELEASE" | "EXPORT_DEVICE" | "UNEXPORT_DEVICE"
+    ) {
+        Native.tracker().map(|t| t.1.lock().unwrap())
+    } else {
+        None
+    };
+    dispatch(&Native, &req.command, req.payload)
+}
+
+/** 兼容旧版 EOF 单帧。常驻入口在请求之间保持监控，任意 EOF 都会退出。 */
+pub(crate) fn serve(resident: bool) {
+    let mut input = std::io::stdin().lock();
+    let mut output = std::io::stdout().lock();
+    if !resident {
+        let result = limited(input).and_then(|raw| handle(&raw));
+        let _ = serde_json::to_writer(output, &result);
+        return;
+    }
+    super::recovery::start();
+    loop {
+        let raw = match line(&mut input) {
+            Ok(Some(raw)) => raw,
+            Ok(None) => break,
+            Err(e) => {
+                let _ = writeln!(output, "{}", serde_json::json!({"Err":e}));
+                break;
+            }
+        };
+        let Ok(mut bytes) = serde_json::to_vec(&handle(&raw)) else {
+            break;
+        };
+        if bytes.len() > LIMIT {
+            bytes = serde_json::json!({"Err":too_large()})
+                .to_string()
+                .into_bytes();
+        }
+        bytes.push(b'\n');
+        if output
+            .write_all(&bytes)
+            .and_then(|_| output.flush())
+            .is_err()
+        {
+            break;
+        }
+    }
 }

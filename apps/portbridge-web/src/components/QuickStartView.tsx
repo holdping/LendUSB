@@ -19,6 +19,9 @@ import {
 } from "../utils/liveUx";
 import { CheckIcon, CloseIcon, CopyIcon, SearchIcon, UsbDeviceGlyph } from "./Icons";
 
+import { PeerVersion } from "./ReleaseInfo";
+import { APP_VERSION } from "../services/desktopV3";
+
 /** source 仅在响应与最近一次查询地址一致时存在，防止修改地址后误接入。 */
 export interface QuickStartViewProps {
   role: "share" | "connect";
@@ -28,6 +31,7 @@ export interface QuickStartViewProps {
   status: TauriAgentIpcStatus;
   address: string;
   source: string;
+  peerVersion?: string | null;
   noClient: string;
   onSelect: (id: string) => void;
   onRequest: (device: UsbDevice) => void;
@@ -46,6 +50,10 @@ export interface QuickStartViewProps {
   recentSlot?: ReactNode;
   /** 可选本地别名解析器（仅用于展示，不改变真实设备身份与 VID:PID 展示） */
   getDeviceDisplayAlias?: (device: UsbDevice) => string;
+  /** 接入页已选定远端来源时的一键更换电脑回调，清空当前查找并回到候选列表 */
+  onClearSource?: () => void;
+  /** 静默轮询异常且旧列表已清空时展示温和恢复占位，不冒充空列表 */
+  staleSync?: boolean;
 }
 
 /** 渲染共享本机设备与接入远程设备两条主路径的工作区 */
@@ -57,6 +65,7 @@ export function QuickStartView({
   status,
   address,
   source,
+  peerVersion,
   noClient,
   onSelect,
   onRequest,
@@ -71,7 +80,9 @@ export function QuickStartView({
   focusInputRef,
   discoverySlot,
   recentSlot,
-  getDeviceDisplayAlias
+  getDeviceDisplayAlias,
+  onClearSource,
+  staleSync = false
 }: QuickStartViewProps) {
   const local = role === "share";
   const [query, setQuery] = useState("");
@@ -201,8 +212,23 @@ export function QuickStartView({
                 >
                   查找设备
                 </button>
+                {source && onClearSource && (
+                  <button
+                    className="btn btn-secondary"
+                    type="button"
+                    disabled={disabled}
+                    onClick={onClearSource}
+                  >
+                    更换电脑
+                  </button>
+                )}
               </form>
 
+              {source && (
+                <div className="field-hint" role="status">
+                  对方 PortBridge <PeerVersion local={status.appVersion ?? APP_VERSION} remote={peerVersion} />
+                </div>
+              )}
               {hasAddressError && (
                 <div id="connect-address-hint" className="field-hint field-hint-danger" role="status">
                   {addressCheck.message}
@@ -327,7 +353,14 @@ export function QuickStartView({
             </div>
           )}
 
-          {!local && !source && devices === null && !hasConnectExtSlots && (
+          {devices === null && staleSync && (
+            <div className="quickstart-empty" role="status">
+              <strong>正在重新读取设备状态</strong>
+              <span>上次自动同步未收到完整响应，为避免展示过期信息已暂清列表，请稍候或点击上方「刷新」核对。</span>
+            </div>
+          )}
+
+          {!local && !source && devices === null && !staleSync && !hasConnectExtSlots && (
             <div className="quickstart-empty connect-guide" role="note">
               <strong>如何接入另一台电脑的 USB 设备</strong>
               <ol className="connect-steps">
@@ -342,6 +375,16 @@ export function QuickStartView({
             <div className="quickstart-empty" role="status">
               <strong>{source} 没有可接入的设备</strong>
               <span>请确认设备已插好、已开启共享，并且没有被其他电脑占用。</span>
+              {onClearSource && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  disabled={disabled}
+                  onClick={onClearSource}
+                >
+                  返回局域网发现并更换其他电脑
+                </button>
+              )}
             </div>
           )}
 

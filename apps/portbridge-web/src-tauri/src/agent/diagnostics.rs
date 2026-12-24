@@ -50,31 +50,72 @@ fn elevated() -> bool {
     }
 }
 
-/** 内核驱动不一定出现在普通服务列表中，单独查机器级登记并回读实际端口。 */
+/** 服务控制管理器同时覆盖内核驱动和用户态服务，仅请求连接与查询权限。 */
+#[cfg(windows)]
+fn service_state(name: &str) -> std::io::Result<u32> {
+    use windows_sys::Win32::System::Services::*;
+    let name: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
+    /* 字符串以 NUL 结束，所有有效句柄在本次调用结束前关闭。失败码必须先于关闭操作读取。 */
+    unsafe {
+        let manager = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let service = OpenServiceW(manager, name.as_ptr(), SERVICE_QUERY_STATUS);
+        let result = if service.is_null() {
+            Err(std::io::Error::last_os_error())
+        } else {
+            let mut status = SERVICE_STATUS::default();
+            let result = if QueryServiceStatus(service, &mut status) == 0 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(status.dwCurrentState)
+            };
+            CloseServiceHandle(service);
+            result
+        };
+        CloseServiceHandle(manager);
+        result
+    }
+}
+
+/** 登记、已停止和运行中分开呈现，缺少可选角色不阻止另一端使用。 */
 #[cfg(windows)]
 fn windows_checks(report: &mut Vec<Value>) {
+    use windows_sys::Win32::System::Services::{SERVICE_RUNNING, SERVICE_STOPPED};
     use winreg::{
         enums::{HKEY_LOCAL_MACHINE, KEY_READ},
         RegKey,
     };
     let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
-    if machine
-        .open_subkey_with_flags(r"SYSTEM\CurrentControlSet\Services\usbip2_ude", KEY_READ)
-        .is_err()
-    {
-        report.push(row(
-            "ude",
-            "虚拟 USB 驱动",
-            "warn",
-            "未确认 usbip2_ude 登记。如需接入，请安装或修复 usbip-win2 后重启。",
-        ));
-    } else {
-        report.push(row(
-            "ude",
-            "虚拟 USB 驱动",
-            "ok",
-            "找到 usbip2_ude 登记。请结合接入端口结果判断可用性。",
-        ));
+    for (id, label, name, package) in [
+        ("usbipd", "共享服务", "usbipd", "usbipd-win"),
+        ("VBoxUSBMon", "共享监控驱动", "VBoxUSBMon", "usbipd-win"),
+        ("ude", "虚拟 USB 驱动", "usbip2_ude", "usbip-win2"),
+        (
+            "usbip2_filter",
+            "接入过滤驱动",
+            "usbip2_filter",
+            "usbip-win2",
+        ),
+    ] {
+        let (state, detail) = match service_state(name) {
+            Ok(SERVICE_RUNNING) => ("ok", format!("{name} 正在运行。")),
+            Ok(SERVICE_STOPPED) => (
+                "warn",
+                format!("{name} 已登记，当前已停止。若功能异常，请重启后复查 {package}。"),
+            ),
+            Ok(_) => ("warn", format!("{name} 已登记，尚未就绪。请稍后重新诊断。")),
+            Err(e) if e.raw_os_error() == Some(1060) => (
+                "warn",
+                format!("未找到 {name}。如需此功能，请安装或修复 {package}。"),
+            ),
+            Err(_) => (
+                "warn",
+                format!("无法读取 {name} 状态，请核对服务查询权限。"),
+            ),
+        };
+        report.push(row(id, label, state, &detail));
     }
     let filters = machine
         .open_subkey_with_flags(

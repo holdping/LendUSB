@@ -46,10 +46,10 @@ function useProbe<T>(read: () => Promise<T>, automatic: boolean) {
 }
 
 /** 只把地址交还给正常的设备查找流程，不传入设备标识。 */
-export function Discovery({ disabled, pick }: { disabled: boolean; pick: (host: string) => void }) {
+export function Discovery({ disabled, pick, localVersion }: { disabled: boolean; pick: (host: string) => void; localVersion?: string }) {
   const query = useProbe(scanOnce, true);
   return <HostDiscoveryPanel hosts={query.value} state={query.error ? "error" : query.busy ? "scanning" : "ready"}
-    disabled={disabled} errorText={query.error} onScan={query.run} onPickHost={pick} />;
+    localVersion={localVersion} disabled={disabled} errorText={query.error} onScan={query.run} onPickHost={pick} />;
 }
 
 /** 不复用之前在接入页输入的地址，诊断按钮默认只检查本机。 */

@@ -16,6 +16,10 @@ export interface TauriRuntimeInfo {
 
 /** 每次调用都会向实际 Agent 发起一次握手。工具路径与设备实例路径只在原生端使用。 */
 export interface TauriAgentIpcStatus {
+  /** 旧版可缺省，托盘不可用时按正常关窗退出。 */
+  appVersion?: string;
+  resident?: boolean;
+  trayActive?: boolean;
   platform: Platform;
   addresses: string[];
   hostTool: boolean;

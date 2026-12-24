@@ -4,24 +4,28 @@
  * 候选地址仅供用户点击以查找设备，绝不自动发起接入或作为身份认证凭据。
  */
 import type { LanHost } from "../services/desktopV2";
+import { APP_VERSION } from "../services/desktopV3";
+import { PeerVersion } from "./ReleaseInfo";
 import "../styles/desktopV2.css";
 
-/** HostDiscoveryPanel 必需属性定义。 */
+/** HostDiscoveryPanel 属性定义（localVersion 默认为当前 APP_VERSION）。 */
 export interface HostDiscoveryPanelProps {
   hosts: LanHost[] | null;
   state: "idle" | "scanning" | "error" | "ready";
   errorText: string;
   disabled: boolean;
+  localVersion?: string;
   onScan: () => void;
   onPickHost: (host: string) => void;
 }
 
-/** 渲染紧凑的局域网候选电脑列表与重新扫描入口。 */
+/** 渲染紧凑的局域网候选电脑列表、对端版本提示与重新扫描入口。 */
 export function HostDiscoveryPanel({
   hosts,
   state,
   errorText,
   disabled,
+  localVersion = APP_VERSION,
   onScan,
   onPickHost
 }: HostDiscoveryPanelProps) {
@@ -76,10 +80,15 @@ export function HostDiscoveryPanel({
                 aria-label={`查找 ${item.name} (${item.host}) 上的设备`}
                 onClick={() => onPickHost(item.host)}
               >
-                <span className="pbv2-host-name" title={item.name}>
-                  {item.name}
+                <span className="pbr-host-row-body">
+                  <span className="pbr-host-row-main">
+                    <span className="pbv2-host-name" title={item.name}>
+                      {item.name}
+                    </span>
+                    <span className="pbv2-host-ip pbv2-mono">{item.host}</span>
+                  </span>
+                  <PeerVersion local={localVersion} remote={item.appVersion} compact />
                 </span>
-                <span className="pbv2-host-ip pbv2-mono">{item.host}</span>
               </button>
             ))}
           </div>

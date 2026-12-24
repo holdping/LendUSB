@@ -5,6 +5,7 @@
 pub(crate) mod diagnostics;
 pub(crate) mod discovery;
 mod inventory;
+mod recovery;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -16,6 +17,8 @@ use inventory::{local, ports, Device, Port};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::Ipv4Addr;
+#[cfg(windows)]
+pub(crate) use transport::shutdown;
 use transport::Native;
 pub(crate) use transport::ENDPOINT;
 pub(crate) use transport::{call, serve};
@@ -35,6 +38,15 @@ type Result<T> = std::result::Result<T, IpcErrorPayload>;
 )]
 enum Request {
     Status {},
+    PeerVersion {
+        host: Ipv4Addr,
+    },
+    RecoveryList {},
+    DismissRecovery {
+        host: Ipv4Addr,
+        busid: String,
+        port: u16,
+    },
     DiscoverHosts {},
     Diagnose {
         host: Option<Ipv4Addr>,
@@ -63,6 +75,10 @@ enum Request {
 
 /** 封装只读发现和固定工具调用，便于在无驱动机器上复现热插拔。 */
 trait Backend {
+    /** 仅常驻会话记录确认过的端口，单次诊断不建立监控。 */
+    fn tracker(&self) -> Option<&recovery::Tracker> {
+        None
+    }
     fn windows(&self) -> bool;
     /** 测试后端不读取运行机器的程序登记。 */
     fn has_host_tool(&self) -> bool {
@@ -98,6 +114,9 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
     if !matches!(
         command,
         "STATUS"
+            | "PEER_VERSION"
+            | "RECOVERY_LIST"
+            | "DISMISS_RECOVERY"
             | "DIAGNOSE"
             | "DISCOVER_HOSTS"
             | "DEVICE_LIST"
@@ -119,6 +138,8 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
         .map_err(|_| invalid())?;
     match &request {
         Request::Diagnose { host: Some(host) }
+        | Request::PeerVersion { host }
+        | Request::DismissRecovery { host, .. }
         | Request::RemoteList { host }
         | Request::Claim { host, .. }
         | Request::Release { host, .. }
@@ -126,7 +147,11 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
         {
             return Err(invalid())
         }
-        Request::Release { busid, .. } if !inventory::valid_busid(busid) => return Err(invalid()),
+        Request::Release { busid, .. } | Request::DismissRecovery { busid, .. }
+            if !inventory::valid_busid(busid) =>
+        {
+            return Err(invalid())
+        }
         _ => {}
     }
     Ok(request)
@@ -260,7 +285,21 @@ fn connect(sys: &impl Backend, host: Ipv4Addr, id: String) -> Result<Value> {
         return Err(fail("ALREADY_CLAIMED", "此设备已接入，请查看已连接设备。"));
     }
     sys.run(false, &["attach", "-r", &host.to_string(), "-b", &d.busid])?;
-    verify(|| ports(sys), exists)
+    verify(
+        || ports(sys),
+        |current| {
+            let Some(port) = current
+                .iter()
+                .find(|p| p.host == Some(host) && p.busid == d.busid)
+            else {
+                return false;
+            };
+            if let Some(tracker) = sys.tracker() {
+                tracker.watch(host, &d, port.port);
+            }
+            true
+        },
+    )
 }
 
 /** usbip-win2 的端口 0 有批量断开语义。Linux 的 0 则是正常虚拟端口。 */
@@ -273,6 +312,10 @@ fn release(sys: &impl Backend, target: Port) -> Result<Value> {
         return Err(fail("DEVICE_GONE", "端口归属已变化，请刷新后再断开。"));
     }
     sys.run(false, &["detach", "-p", &target.port.to_string()])?;
+    /* 已主动提交断开，即使回读暂时失败也不应提示用户重新连接。 */
+    if let (Some(tracker), Some(host)) = (sys.tracker(), target.host) {
+        tracker.forget(host, &target.busid, target.port, false);
+    }
     verify(
         || ports(sys),
         |items| {
@@ -286,16 +329,28 @@ fn release(sys: &impl Backend, target: Port) -> Result<Value> {
 /** 命令边界负责数据校验和状态机调度，STATUS 只报告进程与本地工具探测结果。 */
 fn dispatch(sys: &impl Backend, command: &str, payload: Value) -> Result<Value> {
     let request = parse(command, payload)?;
-    if let Request::RemoteList { host } | Request::Diagnose { host: Some(host) } = &request {
+    if let Request::PeerVersion { host }
+    | Request::RemoteList { host }
+    | Request::Diagnose { host: Some(host) } = &request
+    {
         if sys.addresses().contains(host) {
             return Err(fail("INVALID_ARGUMENT", "请填写另一台电脑的 IP 地址。"));
         }
     }
     match request {
-        Request::DiscoverHosts {} => output(discovery::discover()?),
+        Request::DiscoverHosts {} => output(discovery::discover(None)?),
+        Request::PeerVersion { host } => output(discovery::peer_version(host)?),
+        Request::RecoveryList {} => Ok(recovery::list(sys)),
+        Request::DismissRecovery { host, busid, port } => {
+            if let Some(tracker) = sys.tracker() {
+                tracker.forget(host, &busid, port, true);
+            }
+            Ok(recovery::list(sys))
+        }
         Request::Diagnose { host } => output(diagnostics::checks(sys, host)),
         Request::Status {} => Ok(json!({
             "connected":true,"protocolVersion":1,"endpoint":transport::ENDPOINT,
+            "appVersion":env!("CARGO_PKG_VERSION"),"resident":sys.tracker().is_some(),
             "platform":crate::contract_platform_name(),"addresses":sys.addresses(),
             "hostTool":Native::tool(true).is_some(),"clientTool":Native::tool(false).is_some(),
             "note":"本地 Agent 已响应。"

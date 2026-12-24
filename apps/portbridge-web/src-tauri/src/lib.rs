@@ -6,7 +6,10 @@
  * 3. 与 docs/api/control-plane-v0.md 对齐错误码与 detail_id 返回结构。
  */
 mod agent;
+#[cfg(windows)]
+mod tray;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
 
 /** 前端与原生壳共享的结构化错误响应 */
@@ -32,6 +35,7 @@ pub struct RuntimeInfo {
 
 /** 同一桌面进程内只允许一项硬件事务，防止重复点击并发修改同一端口。 */
 static AGENT_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+static TRAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /** 后台刷新、发现与诊断各有独立的只读通道。硬件写入始终独占且不排队。 */
 static READ_SLOTS: [std::sync::Mutex<()>; 3] = [
@@ -82,7 +86,8 @@ fn with_device_access<T>(
 ) -> Result<T, IpcErrorPayload> {
     let busy = || agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。");
     let _slot = match command {
-        "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" => {
+        "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" | "PEER_VERSION"
+        | "RECOVERY_LIST" | "DISMISS_RECOVERY" => {
             READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok())
         }
         "DISCOVER_HOSTS" => DISCOVERY_LOCK.try_lock().ok(),
@@ -127,6 +132,9 @@ async fn invoke_agent(
         let mut result = with_device_access(&command, || agent::call(command.clone(), payload))?;
         if diagnose {
             agent::diagnostics::append_discovery(&mut result);
+        }
+        if command == "STATUS" {
+            result["trayActive"] = TRAY_ACTIVE.load(Ordering::Acquire).into();
         }
         Ok(result)
     })
@@ -179,15 +187,32 @@ fn configure_native_vibrancy(window: &tauri::WebviewWindow) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     /* 同一程序的私有管道入口必须先于 Tauri 初始化，避免弹出第二个窗口。 */
-    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--usbbridge-agent")) {
-        agent::serve();
+    if let Some(arg @ ("--usbbridge-agent" | "--usbbridge-agent-resident")) = std::env::args_os()
+        .nth(1)
+        .as_deref()
+        .and_then(|s| s.to_str())
+    {
+        agent::serve(arg == "--usbbridge-agent-resident");
+        return;
+    }
+    /* 管道子进程不参与桌面单实例判断，避免将每次 Agent 启动误当成打开窗口。 */
+    #[cfg(windows)]
+    let activation = tray::activate();
+    #[cfg(windows)]
+    if matches!(activation, tray::Activation::Restored) {
         return;
     }
     let builder = tauri::Builder::default()
-        .setup(|app| {
+        .setup(move |app| {
             agent::discovery::start();
             if let Some(window) = app.get_webview_window("main") {
                 configure_native_vibrancy(&window);
+                #[cfg(windows)]
+                tray::listen(app.handle().clone(), activation);
+                #[cfg(windows)]
+                if tray::install(app, &window).is_ok() {
+                    TRAY_ACTIVE.store(true, Ordering::Release);
+                }
             }
             Ok(())
         })

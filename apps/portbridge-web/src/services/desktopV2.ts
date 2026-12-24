@@ -7,6 +7,8 @@ import { invokeAgentControlCall } from "./tauriClient";
 export interface LanHost {
   host: string;
   name: string;
+  /** 0.2 应答或无版本应答保留空值，不能推断具体版本。 */
+  appVersion?: string | null;
 }
 
 /** 每项只读探测单独报告状态，缺失的角色不妨碍另一个角色使用。 */

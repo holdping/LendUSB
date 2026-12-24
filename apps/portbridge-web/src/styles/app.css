@@ -1890,7 +1890,7 @@ table.data-table {
 
 /* 0.2.0 扩展组件零嵌套插槽承载区与别名原名样式 */
 .v2-sync-slot {
-  padding: 0 var(--page-gutter);
+  padding: 8px var(--page-gutter);
   border-bottom: 1px solid var(--border-hairline);
   background-color: var(--bg-toolbar);
 }
@@ -1905,6 +1905,12 @@ table.data-table {
 
 .v2-slot-section:last-child {
   border-bottom: 0;
+}
+
+/* 消除外层插槽与内部 pbv2-section 叠加产生的双发丝分割线与多余顶部留白 */
+.v2-slot-section > .pbv2-section {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .device-alias-orig {

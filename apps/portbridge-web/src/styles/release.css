@@ -1,0 +1,325 @@
+/* =====================================================================
+ * PortBridge 0.3.0 版本提示与断连恢复面板样式
+ * 全部选择器使用 pbr- 独立前缀，复用 tokens.css 语义变量，
+ * 满足 WCAG AA (>= 4.5:1)、>= 13px 字号下限、窄屏换行与 reduced-motion。
+ * ===================================================================== */
+
+.pbr-app-version {
+  display: inline-block;
+  margin-left: 6px;
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.pbr-app-version-compact {
+  margin-left: 4px;
+  font-weight: 400;
+}
+
+/* ---------------------------------------------------------------------
+ * 对端版本比较提示（仅提醒，不阻断手动查找或接入）
+ * --------------------------------------------------------------------- */
+.pbr-peer-version {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+.pbr-peer-compact {
+  margin-top: 2px;
+}
+
+.pbr-peer-same {
+  color: var(--text-muted);
+}
+
+.pbr-peer-unknown {
+  color: var(--text-muted);
+}
+
+.pbr-peer-diff {
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--state-warn-bg);
+  color: var(--state-warn);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.pbr-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------------
+ * HostDiscoveryPanel 候选行双层结构（保持 IP 与名称不被版本文字挤压）
+ * --------------------------------------------------------------------- */
+.pbr-host-row-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pbr-host-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------------
+ * 断连恢复紧凑列表（无嵌套卡片笼，使用 1px 分割线组织）
+ * --------------------------------------------------------------------- */
+.pbr-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  border-left: 3px solid var(--state-warn);
+  background-color: var(--bg-surface);
+  box-shadow: var(--card-shadow);
+  color: var(--text-primary);
+}
+
+.pbr-recovery-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.pbr-recovery-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--state-warn);
+  line-height: 1.35;
+}
+
+.pbr-recovery-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.pbr-recovery-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pbr-recovery-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.pbr-recovery-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.pbr-recovery-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pbr-recovery-history {
+  font-size: var(--text-body);
+  line-height: 1.4;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.pbr-recovery-history-prefix {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.pbr-recovery-history-name {
+  font-weight: 600;
+}
+
+.pbr-recovery-target {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.pbr-recovery-token {
+  white-space: nowrap;
+}
+
+.pbr-recovery-state {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.pbr-recovery-state-checking {
+  background-color: var(--accent-surface);
+  color: var(--accent-text);
+}
+
+.pbr-recovery-state-offline,
+.pbr-recovery-state-missing {
+  background-color: var(--state-neutral-bg);
+  color: var(--state-neutral);
+}
+
+.pbr-recovery-state-changed {
+  background-color: var(--state-danger-bg);
+  color: var(--state-danger);
+}
+
+.pbr-recovery-state-ready {
+  background-color: var(--state-ok-bg);
+  color: var(--state-ok);
+}
+
+.pbr-recovery-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pbr-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), opacity 150ms var(--ease);
+}
+
+.pbr-btn:hover:not(:disabled) {
+  background-color: var(--bg-inset);
+  border-color: var(--border-strong);
+}
+
+.pbr-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbr-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.pbr-btn-primary {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.pbr-btn-primary:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background-color: var(--accent-hover);
+}
+
+/* 暗色主操作按钮沿用 tokens.css 的 #0062CC + 白字以保障对比度 >= 6.0:1 */
+html[data-theme="dark"] .pbr-btn-primary {
+  border-color: #0062CC;
+  background-color: #0062CC;
+  color: #FFFFFF;
+}
+
+html[data-theme="dark"] .pbr-btn-primary:hover:not(:disabled) {
+  border-color: #0072EB;
+  background-color: #0072EB;
+}
+
+.pbr-btn-quiet {
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), opacity 150ms var(--ease);
+}
+
+.pbr-btn-quiet:hover:not(:disabled) {
+  background-color: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.pbr-btn-quiet:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbr-btn-quiet:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (max-width: 560px) {
+  .pbr-host-row-main,
+  .pbr-recovery-row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .pbr-recovery-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pbr-btn,
+  .pbr-btn-quiet {
+    transition-duration: 0.01ms !important;
+  }
+}

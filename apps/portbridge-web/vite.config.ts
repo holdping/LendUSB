@@ -15,6 +15,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.ts"]
+    /* 组件渲染测试包含 JSX，须与普通 TypeScript 测试一起纳入默认回归。 */
+    include: ["src/**/*.test.{ts,tsx}"]
   }
 });

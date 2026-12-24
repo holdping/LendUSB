@@ -4,13 +4,23 @@ tags: [USB, Windows, installer, PortBridge]
 project: USB-IP
 category: integration
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 source_repo: USB-IP
 ---
 
 # 安装 PortBridge 和 USB 驱动
 
-在两台 Windows x64 电脑上分别运行同一份 `PortBridge-Setup-x64.exe`。请提前保存工作并关闭串口监视器和烧录工具。安装虚拟 USB 驱动可能造成 USB 设备短暂断开。安装需要管理员权限。
+从 0.3.0 开始，更新前请右键托盘图标选择“退出 PortBridge”。如需停止共享或断开接入，请在退出前单独操作。安装器先用进度条显示文件校验和所选缺失组件的安装步骤，再显示应用文件的复制进度。原厂安装程序执行期间保持在当前步骤，完成并复查后才前进。已安装的驱动不重复计入。
+
+在两台 Windows x64 电脑上分别运行同一份 PortBridge 安装包。请提前保存工作并关闭串口监视器和烧录工具。安装虚拟 USB 驱动可能造成 USB 设备短暂断开。安装需要管理员权限。
+
+## 选择安装位置
+
+1. 首次安装默认使用 `C:\Program Files\PortBridge`。在“选择安装位置”页面点击“浏览”，也可以直接输入完整的本机文件夹路径，例如 `D:\应用程序\USB 工具\PortBridge`。支持中文和空格，不接受盘符根目录、网络驱动器或 UNC 共享路径。
+2. 点击“下一步”选择这台电脑的用途。如果要修改目录，点“上一步”。桌面和开始菜单快捷方式会指向所选文件夹下的 `portbridge.exe`。随包许可证和源码归档也保存在该文件夹中。
+3. 升级时向导会[优先使用上次安装位置](https://jrsoftware.org/inno-setup/documentation/topic_setup_usepreviousappdir.htm)。建议沿用原目录。更换目录不会自动清理旧目录，USB 驱动、WebView2 和既有 USBip 程序仍使用各自的位置。
+
+## 选择功能
 
 | 这台电脑的用途 | 勾选项 | 随包组件 |
 | --- | --- | --- |
@@ -30,7 +40,8 @@ source_repo: USB-IP
 
 ```mermaid
 flowchart TD
-    A["启动安装程序并确认管理员权限"] --> B["选择共享、接入或两者"]
+    A["启动安装程序并确认管理员权限"] --> P["确认或更改应用安装目录"]
+    P --> B["选择共享、接入或两者"]
     B --> C["核对内嵌文件摘要和系统登记"]
     C --> D{"所选工具与服务是否完整"}
     D -->|已有| E["保留现有安装"]
@@ -66,8 +77,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath build/windows/PortBridge-Setup-x64.e
 
 `PB:PLAN` 的 `reuse` 表示复用，`install` 表示待安装，`repair` 表示需先修复，`off` 表示未选。`PB:PATH:OK` 表示路径回归样本通过。请用 `PB:PLAN` 判断当前电脑实际探测结果。内层成功返回码只接受 0 和 3010。后者表示需要重启。驱动程序安装结束后再次检查程序和服务登记。
 
+只读自检的 `PB:PROGRESS:OK` 覆盖仅校验、安装一项、两项和三项依赖时的步骤数。`PB:INSTANCE:OK` 核对运行事件存在与释放后的判断。交互安装会先检查当前 Windows 会话的 0.3.0 托盘实例，提示退出后再试。更新 0.2.0 或更早的版本时，请先关闭旧程序。验收真实进度显示还需要在测试电脑上交互安装。
+
+目录回归会在只读模式下传入带中文和空格的本机目录，核对向导实际经过的选择页与最终应用目录一致，并检查目标目录没有被创建。测试日志中的 `PB:DIR:SELECTED`、`PB:DIR:RESOLVED` 只在预检中记录。对外分享日志前请隐去本地路径。
+
 ### 发布材料
 
-[依赖清单](../../packaging/windows/packages.json)锁定原始 URL、SHA-256 和签名发布者。首次构建获取便携 Inno Setup 7.1.1、原厂安装文件、许可证及 usbipd-win 对应源码，缓存位于 `build/windows/cache`。遇到文件变更先复查上游发行版本，不跳过验证。安装后可在 `%ProgramFiles%\PortBridge\ThirdParty` 找到 usbip-win2 的 BSD 许可证、usbipd-win 的 GPL 许可证和源代码归档。
+[依赖清单](../../packaging/windows/packages.json)锁定原始 URL、SHA-256 和签名发布者。首次构建获取便携 Inno Setup 7.1.1、原厂安装文件、许可证及 usbipd-win 对应源码，缓存位于 `build/windows/cache`。遇到文件变更先复查上游发行版本，不跳过验证。安装后可在安装目录下的 `ThirdParty` 文件夹找到 usbip-win2 的 BSD 许可证、usbipd-win 的 GPL 许可证和源代码归档。
 
 本地联调包的外层安装器未签名。原厂安装程序的 Authenticode 签名和外层程序签名是两项独立的检查。旁置摘要用于检测损坏，无法独立确认来源。对外发布前应复查再分发条件、签署最终安装器、重新生成摘要并执行验证。

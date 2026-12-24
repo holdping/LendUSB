@@ -253,7 +253,7 @@ describe("RecentDevicesList", () => {
 });
 
 describe("DiagnosticsPanel", () => {
-  it("初始 null 状态展示一键诊断按钮和说明", () => {
+  it("初始 null 状态展示一键诊断按钮及驱动与服务只读说明", () => {
     const html = renderToStaticMarkup(
       createElement(DiagnosticsPanel, {
         checks: null,
@@ -265,7 +265,11 @@ describe("DiagnosticsPanel", () => {
     );
     expect(html).toContain("本机环境诊断");
     expect(html).toContain("一键诊断");
-    expect(html).toContain("网络、共享工具、接入工具与系统权限");
+    expect(html).toContain("pbv2-sub");
+    expect(html).toContain("驱动与服务");
+    expect(html).toContain("只读检查");
+    expect(html).toContain("系统权限");
+    expect(html).toContain("点击一键诊断，只读检查网络、工具、驱动与服务状态及系统权限。");
   });
 
   it("busy 状态禁用诊断按钮并展示进行中文案", () => {

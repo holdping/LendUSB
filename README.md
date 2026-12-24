@@ -2,7 +2,7 @@
 
 ## PortBridge 桌面应用
 
-PortBridge 0.2.0 支持同网段自动发现、设备热插拔刷新、最近使用的设备与本机别名，以及一键环境诊断。两端打开新版桌面程序，在接入端点击共享电脑即可查找设备。旧版主机仍可用私网 IPv4 查找。详见[发现与诊断说明](docs/api/desktop-0.2.md)。
+PortBridge 0.3.0 在 Windows 上支持关闭窗口后留在系统托盘。常驻 Agent 会检查本次接入的设备，断线后可重新查找并确认。版本号显示在左上角，接入页会提示两端版本差异，旧版未上报时仍可手动查找。详见[常驻、诊断与恢复说明](docs/api/desktop-0.3.md)。
 
 Windows x64 可以用[驱动集成安装包](docs/integration/windows-installer.md)在两台电脑上安装桌面版及对应驱动。两端均使用 0.1.2 或更新版本时，PortBridge 不按型号或 USB 类别限制共享和接入。请在可信网络内[逐台选择并确认](docs/ui/quickstart-flow.md)。实际可用性取决于两端的 USB/IP 驱动和接入端的设备驱动。
 
