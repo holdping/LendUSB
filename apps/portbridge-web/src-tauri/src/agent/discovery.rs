@@ -21,7 +21,7 @@ static LISTENING: AtomicBool = AtomicBool::new(false);
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct LanHost {
-    host: Ipv4Addr,
+    pub(super) host: Ipv4Addr,
     name: &'static str,
     app_version: Option<String>,
 }

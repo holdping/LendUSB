@@ -24,6 +24,9 @@ fn setup_socket(tcp: &TcpStream) -> Result<()> {
 #[serde(deny_unknown_fields)]
 pub(super) enum Query {
     List,
+    Restore {
+        id: String,
+    },
     Import {
         id: String,
     },
@@ -215,6 +218,17 @@ pub(super) async fn pair(hub: &Hub, host: Ipv4Addr, code: Option<String>) -> Res
 /** 锁定目标证书，控制指令和 USB 数据共用同一个新建的加密连接。 */
 async fn query(hub: &Hub, host: Ipv4Addr, req: Query) -> Result<(String, Tunnel, Reply)> {
     let (peer, cert) = hub.target(host)?;
+    verified_query(hub, host, peer, cert, req).await
+}
+
+/** 发现结果仅用于提供候选地址，必须仍用原配对证书完成握手。 */
+async fn verified_query(
+    hub: &Hub,
+    host: Ipv4Addr,
+    peer: String,
+    cert: Vec<u8>,
+    req: Query,
+) -> Result<(String, Tunnel, Reply)> {
     timeout(Duration::from_secs(22), async {
         let mut sock = TcpStream::connect((host, hub.port))
             .await
@@ -233,7 +247,7 @@ async fn query(hub: &Hub, host: Ipv4Addr, req: Query) -> Result<(String, Tunnel,
 }
 
 /** 地址、指纹和设备一起决定选择，阻止地址复用后将旧设备选择映射到另一台主机。 */
-fn remote_id(ip: Ipv4Addr, peer: &str, id: &str) -> String {
+pub(super) fn remote_id(ip: Ipv4Addr, peer: &str, id: &str) -> String {
     let mut data = ip.octets().to_vec();
     data.extend_from_slice(peer.as_bytes());
     data.extend_from_slice(id.as_bytes());
@@ -242,7 +256,19 @@ fn remote_id(ip: Ipv4Addr, peer: &str, id: &str) -> String {
 
 /** 网络设备要在本地重新校验后才能交给命令行。 */
 async fn entries(hub: &Hub, host: Ipv4Addr) -> Result<(String, Vec<Summary>)> {
-    let (key, _, Reply::Devices(items)) = query(hub, host, Query::List).await? else {
+    let (peer, cert) = hub.target(host)?;
+    Ok((peer.clone(), signed_list(hub, host, peer, cert).await?))
+}
+
+/** 校验候选设备列表。所有证书均来自已保存的本机记录。 */
+pub(super) async fn signed_list(
+    hub: &Hub,
+    host: Ipv4Addr,
+    peer: String,
+    cert: Vec<u8>,
+) -> Result<Vec<Summary>> {
+    let (_, _, Reply::Devices(items)) = verified_query(hub, host, peer, cert, Query::List).await?
+    else {
         return Err(offline());
     };
     let mut ids = HashSet::new();
@@ -260,7 +286,7 @@ async fn entries(hub: &Hub, host: Ipv4Addr) -> Result<(String, Vec<Summary>)> {
     {
         return Err(offline());
     }
-    Ok((key, items))
+    Ok(items)
 }
 
 /** 恢复检测和显式查找共用相同身份摘要。 */
@@ -307,6 +333,18 @@ pub(super) async fn request(
     ports: &[inventory::Port],
     ticket: Option<&str>,
 ) -> Result<Import> {
+    request_mode(hub, host, id, ports, ticket, false).await
+}
+
+/** 恢复只允许专用控制帧。旧对端不认识时直接失败，不回退到可能触发审批的 Begin。 */
+pub(super) async fn request_mode(
+    hub: &Hub,
+    host: Ipv4Addr,
+    id: &str,
+    ports: &[inventory::Port],
+    ticket: Option<&str>,
+    restore: bool,
+) -> Result<Import> {
     let (peer, items) = entries(hub, host).await?;
     let item = items
         .into_iter()
@@ -315,35 +353,40 @@ pub(super) async fn request(
     /* 本机已接入时不提交远程导入请求，避免消耗对端一次性授权。 */
     if ports
         .iter()
-        .any(|p| p.host == Some(host) && p.busid == item.busid)
+        .any(|p| p.busid == item.busid && (p.host == Some(host) || (restore && p.host.is_none())))
     {
         return Err(fail("ALREADY_CLAIMED", "此设备已接入。"));
     }
-    let request = match (ticket, item.approval) {
-        (Some(t), true) => Query::Resume {
-            id: item.id,
-            selection: id.into(),
-            ticket: t.into(),
-        },
-        (Some(_), false) => return Err(policy::expired()),
-        (None, true) => Query::Begin {
-            id: item.id,
-            selection: id.into(),
-        },
-        (None, false) => Query::Import { id: item.id },
+    let native_id = item.id.clone();
+    let request = if restore {
+        Query::Restore { id: item.id }
+    } else {
+        match (ticket, item.approval) {
+            (Some(t), true) => Query::Resume {
+                id: item.id,
+                selection: id.into(),
+                ticket: t.into(),
+            },
+            (Some(_), false) => return Err(policy::expired()),
+            (None, true) => Query::Begin {
+                id: item.id,
+                selection: id.into(),
+            },
+            (None, false) => Query::Import { id: item.id },
+        }
     };
     let (verified, tls, reply) = query(hub, host, request).await?;
     if verified != peer {
         return Err(unpaired());
     }
     match reply {
-        Reply::Waiting(t) if item.approval && ticket.is_none() && digest(&t) => {
+        Reply::Waiting(t) if !restore && item.approval && ticket.is_none() && digest(&t) => {
             Ok(Import::Waiting(t))
         }
         Reply::Ready => Ok(Import::Ready(Box::new((
             peer,
             tls,
-            inventory::secured(id.into(), item.busid, item.product, item.name),
+            inventory::secured(native_id, item.busid, item.product, item.name),
         )))),
         _ => Err(offline()),
     }
@@ -432,7 +475,9 @@ async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
     };
     let setup = async {
         /* 查询和取消只访问内存。审批通过也不会在查询时分配租约或触发驱动。 */
+        let restoring = matches!(query, Query::Restore { .. });
         let (id, selection, ticket) = match query {
+            Query::Restore { id } if digest(&id) => (id, None, None),
             Query::List => {
                 return Ok::<_, crate::IpcErrorPayload>(Setup::Control(Reply::Devices(
                     shared(hub, &peer).await?,
@@ -483,6 +528,7 @@ async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
                     }
                     result => result?,
                 },
+                (None, None) if restoring => s.restore(&item)?,
                 (None, None) => s.claim(&item)?,
                 _ => return Err(policy::expired()),
             };
@@ -499,14 +545,22 @@ async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
             let work = bridge::serve(&hub.driver, &mut tls, &item, &product);
             let result = tokio::select! {
                 biased;
-                _=&mut cancel=>Ok(()),
+                _=&mut cancel=>Ok(false),
                 r=work=>r,
             };
+            if matches!(result, Ok(false)) {
+                /* 取消、撤销和正常结束统一通知对端。发送发生在转发任务释放借用之后，且有独立时限。 */
+                let _ = timeout(Duration::from_secs(1), tls.shutdown()).await;
+            }
             hub.edit(|s| {
-                s.finish(&item, seq);
+                if matches!(result, Ok(true)) {
+                    s.interrupted(&item, seq)
+                } else {
+                    s.finish(&item, seq)
+                }
                 Ok(())
             })?;
-            return result;
+            return result.map(|_| ());
         }
     };
     timeout(LIMIT, send(&mut tls, &reply))

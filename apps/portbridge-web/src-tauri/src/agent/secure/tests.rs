@@ -4,6 +4,146 @@
 use super::*;
 use policy::{Access, State};
 
+/** 逐条校验小包往返和整块内容。输出应用层回环时间，不能将其标为真实的 USB 请求耗时。 */
+async fn measure_stream(
+    name: &str,
+    mut usb: TcpStream,
+    mut device: TcpStream,
+) -> (TcpStream, TcpStream) {
+    usb.set_nodelay(true).unwrap();
+    device.set_nodelay(true).unwrap();
+    let mut samples = Vec::with_capacity(1000);
+    for seq in 0..1000u16 {
+        let mut frame = [0x5a; 64];
+        frame[..2].copy_from_slice(&seq.to_be_bytes());
+        let mut received = [0; 64];
+        let now = Instant::now();
+        usb.write_all(&frame).await.unwrap();
+        device.read_exact(&mut received).await.unwrap();
+        assert_eq!(received, frame);
+        received[2] = 1;
+        device.write_all(&received).await.unwrap();
+        usb.read_exact(&mut frame).await.unwrap();
+        assert_eq!(received, frame);
+        samples.push(now.elapsed().as_micros());
+    }
+    samples.sort_unstable();
+    let payload = vec![0x37u8; 8 * 1024 * 1024];
+    let mut received = vec![0; payload.len()];
+    let start = Instant::now();
+    let (sent, read) = tokio::join!(usb.write_all(&payload), device.read_exact(&mut received));
+    let seconds = start.elapsed().as_secs_f64();
+    sent.unwrap();
+    assert_eq!(read.unwrap(), payload.len());
+    assert_eq!(payload, received);
+    println!(
+        "{name}: 1000x64B p50={}us p95={}us, 8MiB up={:.2}MiB/s",
+        samples[499],
+        samples[949],
+        8.0 / seconds
+    );
+    (usb, device)
+}
+
+/** 真实双向 TLS 和 USB/IP 导入帧，模拟物理设备和驱动。在原生套接字仍在线时中止代理。 */
+async fn encrypted_stream(name: &str, manual: bool) {
+    let ip = Ipv4Addr::LOCALHOST;
+    let native = TcpListener::bind((ip, 0)).await.unwrap();
+    let server = TcpListener::bind((ip, 0)).await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let host = fixture(port, native.local_addr().unwrap().port());
+    let client = fixture(port, 0);
+    let peer = host.lock().enroll(ip, client.me.cert()).unwrap();
+    client.lock().enroll(ip, host.me.cert()).unwrap();
+    let listener = tokio::spawn(network::listen(host.clone(), server));
+    host.lock()
+        .set(&peer, &"a".repeat(64), Policy::Always)
+        .unwrap();
+    let selection = network::list(&client, ip).await.unwrap().remove(0).id;
+    let request = |restore| network::request_mode(&client, ip, &selection, &[], None, restore);
+    let network::Import::Ready(ready) = request(false).await.unwrap() else {
+        panic!("已授权设备未就绪")
+    };
+    let (_, tls, d) = *ready;
+    let driver = TcpListener::bind((ip, 0)).await.unwrap();
+    let mut usb = TcpStream::connect(driver.local_addr().unwrap())
+        .await
+        .unwrap();
+    let meter = Arc::new(meter::Meter::new());
+    let proxy = tokio::spawn(bridge::proxy(
+        driver,
+        tls,
+        d.busid,
+        d.vid_pid,
+        meter.clone(),
+    ));
+    let mut import = [0; 40];
+    import[..11].copy_from_slice(&[1, 17, 128, 3, 0, 0, 0, 0, 55, 45, 50]);
+    usb.write_all(&import).await.unwrap();
+    let (mut device, _) = native.accept().await.unwrap();
+    let mut req = [0; 40];
+    device.read_exact(&mut req).await.unwrap();
+    assert_eq!(req, import);
+    let mut reply = [0; 320];
+    reply[..4].copy_from_slice(&[1, 17, 0, 3]);
+    reply[264..267].copy_from_slice(b"7-2");
+    reply[308..312].copy_from_slice(&[0x1a, 0x86, 0x55, 0xd3]);
+    device.write_all(&reply).await.unwrap();
+    let mut returned = [0; 320];
+    usb.read_exact(&mut returned).await.unwrap();
+    assert_eq!(returned, reply);
+    let (usb, _device) = measure_stream(name, usb, device).await;
+    assert_eq!(meter.snapshot()["upBytes"], 8 * 1024 * 1024 + 64000);
+    assert_eq!(meter.snapshot()["downBytes"], 64000);
+    if manual {
+        drop(usb);
+    } else {
+        proxy.abort();
+    }
+    let _ = proxy.await;
+    while host.lock().snapshot("test", false)["active"] != json!([]) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    if manual {
+        assert_eq!(
+            request(true).await.err().map(|e| e.code),
+            Some("DEVICE_GONE".into())
+        );
+        listener.abort();
+        return;
+    }
+    /* 仅允许一次原设备恢复，且不产生新的审批。未完成第二次原生导入时，不能再次恢复。 */
+    let network::Import::Ready(resumed) = request(true).await.unwrap() else {
+        panic!("原租约无法恢复")
+    };
+    drop(resumed);
+    while host.lock().snapshot("test", false)["active"] != json!([]) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(request(true).await.is_err());
+    assert_eq!(host.lock().snapshot("test", false)["pending"], json!([]));
+    listener.abort();
+}
+
+/** 用同一套负载分别测试本机直连和两条并发加密通道。仅断言完整性，性能数值留作人工对照。 */
+#[tokio::test]
+async fn parallel_transfer_and_restore() {
+    timeout(Duration::from_secs(45), async {
+        let driver = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let usb = TcpStream::connect(driver.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (device, _) = driver.accept().await.unwrap();
+        drop(measure_stream("local TCP", usb, device).await);
+        tokio::join!(
+            encrypted_stream("TLS A", true),
+            encrypted_stream("TLS B", false)
+        );
+    })
+    .await
+    .unwrap();
+}
+
 /** 不依赖 WebView 的定时器，登录托盘和首个状态查询均须启动安全服务。 */
 #[test]
 fn startup_precedes_window_visibility() {
@@ -96,7 +236,7 @@ fn saved_rules_do_not_include_temporary_approval() {
 }
 
 /** 测试替身只替换本机驱动和隔离探针。网络仍用真实 TCP、口令握手、证书校验和 TLS。 */
-fn fixture(port: u16, usb: u16) -> Arc<Hub> {
+pub(super) fn fixture(port: u16, usb: u16) -> Arc<Hub> {
     let mut state = State::default();
     state.listening = true;
     state.guarded = true;
@@ -104,6 +244,7 @@ fn fixture(port: u16, usb: u16) -> Arc<Hub> {
         me: Identity::generate().unwrap(),
         state: Mutex::new(state),
         routes: Mutex::default(),
+        history: Mutex::default(),
         port,
         persist: false,
         driver: Driver {
@@ -121,6 +262,64 @@ fn fixture(port: u16, usb: u16) -> Arc<Hub> {
             },
         },
     })
+}
+
+/** 模拟已核实的虚拟端口。收藏不保存临时票据，脱敏报告不能输出端点或设备身份。 */
+#[tokio::test]
+async fn favorite_persistence_and_redaction() {
+    let hub = fixture(0, 0);
+    let host = Ipv4Addr::new(192, 168, 88, 21);
+    let peer = hub.lock().enroll(host, vec![3]).unwrap();
+    let d = (hub.driver.devices)(false).unwrap().remove(0);
+    let pending = tokio::spawn(std::future::pending::<()>());
+    let route = Route {
+        host,
+        busid: d.busid.clone(),
+        peer: peer.clone(),
+        target: center::Target::from_device(&peer, &d),
+        port: Some(8),
+        meter: Arc::new(meter::Meter::new()),
+        abort: pending.abort_handle(),
+    };
+    hub.routes.lock().unwrap().insert(9988, route);
+    let initial = center::snapshot(&hub);
+    let key = initial["sessions"][0]["key"]
+        .as_str()
+        .expect("已接入设备应提供收藏键");
+    assert!(center::save(&hub, &"f".repeat(64), true, false).is_err());
+    assert_eq!(
+        center::save(&hub, key, true, false).unwrap()["favorites"][0]["autoRecover"],
+        false
+    );
+    center::save(&hub, key, true, true).unwrap();
+    let saved = serde_json::to_vec(&hub.lock().saved).unwrap();
+    let restored = fixture(0, 0);
+    restored.lock().saved = serde_json::from_slice(&saved).unwrap();
+    let fresh = center::snapshot(&restored);
+    assert_eq!(fresh["sessions"], json!([]));
+    assert_eq!(fresh["favorites"][0]["key"], key);
+    assert_eq!(fresh["favorites"][0]["state"], "saved");
+    assert_eq!(fresh["favorites"][0]["autoRecover"], true);
+    let report = center::report(&hub);
+    assert_eq!(report["sessionCount"], 1);
+    for private in [
+        host.to_string(),
+        peer.clone(),
+        key.to_owned(),
+        d.name,
+        d.id,
+        d.vid_pid,
+        d.busid,
+    ] {
+        assert!(!report.to_string().contains(&private));
+    }
+    restored.lock().revoke(&peer).unwrap();
+    assert_eq!(center::snapshot(&restored)["favorites"], json!([]));
+    assert_eq!(
+        center::save(&hub, key, false, false).unwrap()["favorites"],
+        json!([])
+    );
+    pending.abort();
 }
 
 /** 以真实双向认证发送单个控制帧，避免依赖新客户端与服务端共享的枚举声明。 */
@@ -381,6 +580,20 @@ async fn reconnect_rechecks_original_selection_and_current_policy() {
         let id = "a".repeat(64);
         let selection = network::list(&client, ip).await.unwrap().remove(0).id;
         let request = |ticket| network::request(&client, ip, &selection, &[], ticket);
+        /* 驱动还留着原隔离端口但归属暂不可读时，后台不能再次导入。 */
+        let orphan = inventory::Port {
+            host: None,
+            busid: "7-2".into(),
+            port: 9,
+        };
+        assert_eq!(
+            network::request_mode(&client, ip, &selection, &[orphan], None, true)
+                .await
+                .err()
+                .unwrap()
+                .code,
+            "ALREADY_CLAIMED"
+        );
         let network::Import::Waiting(first) = request(None).await.unwrap() else {
             panic!("首次接入应等待授权");
         };
@@ -492,7 +705,14 @@ async fn encrypted_loopback() {
         let mut usb = TcpStream::connect(driver.local_addr().unwrap())
             .await
             .unwrap();
-        let proxy = tokio::spawn(bridge::proxy(driver, tls, d.busid, d.vid_pid));
+        let meter = Arc::new(meter::Meter::new());
+        let proxy = tokio::spawn(bridge::proxy(
+            driver,
+            tls,
+            d.busid,
+            d.vid_pid,
+            meter.clone(),
+        ));
         let mut import = [0; 40];
         import[..11].copy_from_slice(&[1, 17, 128, 3, 0, 0, 0, 0, 55, 45, 50]);
         usb.write_all(&import).await.unwrap();
@@ -515,9 +735,14 @@ async fn encrypted_loopback() {
         device.write_all(b"world").await.unwrap();
         usb.read_exact(&mut raw).await.unwrap();
         assert_eq!(&raw, b"world");
+        /* 计数从原生导入成功后开始，不能把握手、TLS 封装或对向流量重复相加。 */
+        assert_eq!(meter.snapshot()["upBytes"], 5);
+        assert_eq!(meter.snapshot()["downBytes"], 5);
         host.lock().revoke(&peer).unwrap();
         assert!(matches!(usb.read(&mut raw).await, Ok(0) | Err(_)));
         let _ = proxy.await.unwrap();
+        /* 共享端撤销必须显式结束 TLS，不能让接入端误以为网络断了并重新探测。 */
+        assert!(!meter.lost.load(std::sync::atomic::Ordering::Acquire));
         assert!(network::list(&client, ip).await.is_err());
         listener.abort();
     })
@@ -555,6 +780,40 @@ fn approval_is_bound_and_consumed() {
     s.revoke(&key).unwrap();
     assert!(other.try_recv().is_ok());
     assert!(s.claim(&item).is_err());
+}
+
+/** 断网恢复必须有刚丢失的长期授权会话。主动结束、策略变化和重复使用均不能导入。 */
+#[test]
+fn restore_requires_unexpected_loss_and_live_grant() {
+    let mut s = State::default();
+    s.guarded = true;
+    let host = Ipv4Addr::new(192, 168, 88, 12);
+    let peer = s.enroll(host, vec![1]).unwrap();
+    let item = Access {
+        peer: peer.clone(),
+        host,
+        id: "a".repeat(64),
+        busid: "7-2".into(),
+        name: "串口".into(),
+    };
+    s.set(&peer, &item.id, Policy::Always).unwrap();
+    assert!(s.restore(&item).is_err());
+    let (seq, _) = s.claim(&item).unwrap();
+    s.end(&peer, &item.id).unwrap();
+    s.interrupted(&item, seq);
+    assert!(s.restore(&item).is_err());
+    let (seq, _) = s.claim(&item).unwrap();
+    s.interrupted(&item, seq);
+    let (next, _) = s.restore(&item).unwrap();
+    s.finish(&item, next);
+    assert!(s.restore(&item).is_err());
+    let (seq, _) = s.claim(&item).unwrap();
+    s.interrupted(&item, seq);
+    s.set(&peer, &item.id, Policy::Ask).unwrap();
+    assert!(s.restore(&item).is_err());
+    assert_eq!(s.snapshot("test", false)["pending"], json!([]));
+    s.set(&peer, &item.id, Policy::Always).unwrap();
+    assert!(s.restore(&item).is_err());
 }
 
 /** 即使已有长效许可，也不能在端口保护丢失、主动暂停或拒绝时继续。 */

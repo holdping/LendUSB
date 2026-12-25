@@ -24,6 +24,8 @@ use tokio::{
 };
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 mod bridge;
+mod center;
+mod meter;
 mod network;
 mod policy;
 #[cfg(test)]
@@ -74,6 +76,9 @@ struct Route {
     host: Ipv4Addr,
     busid: String,
     peer: String,
+    target: center::Target,
+    port: Option<u16>,
+    meter: Arc<meter::Meter>,
     abort: tokio::task::AbortHandle,
 }
 
@@ -90,6 +95,7 @@ struct Hub {
     me: Identity,
     state: Mutex<State>,
     routes: Mutex<BTreeMap<u16, Route>>,
+    history: Mutex<center::History>,
     port: u16,
     persist: bool,
 }
@@ -174,6 +180,7 @@ impl Service {
             me,
             state: Mutex::new(state),
             routes: Mutex::default(),
+            history: Mutex::default(),
             port: PORT,
             persist: true,
         });
@@ -291,6 +298,14 @@ pub(super) fn execute(action: Action) -> Result<Value> {
     let svc = service()?;
     let hub = &svc.hub;
     match action {
+        Action::DeviceCenter {} => return Ok(center::snapshot(hub)),
+        Action::ExportDiagnostics {} => return Ok(center::report(hub)),
+        Action::FavoriteSet {
+            key,
+            enabled,
+            auto_recover,
+        } => return center::save(hub, &key, enabled, auto_recover),
+        Action::FavoriteResolve { key } => return center::resolve(svc, &key),
         Action::CheckApproval(a) | Action::CancelClaim(a) | Action::ResumeClaim(a)
             if inventory::addresses().contains(&a.host) =>
         {
@@ -340,6 +355,7 @@ pub(super) fn execute(action: Action) -> Result<Value> {
                 r.abort.abort()
             }
             routes.retain(|_, r| r.peer != peer);
+            center::revoke(hub, &peer, Native.tracker());
         }
         Action::EndSession { peer, id } => hub.edit(|s| s.end(&peer, &id))?,
         Action::SetPolicy { peer, id, policy } => {
@@ -371,3 +387,4 @@ pub(super) fn list(host: Ipv4Addr) -> Result<Vec<Device>> {
     svc.runtime.block_on(network::list(&svc.hub, host))
 }
 pub(super) use bridge::connect;
+pub(super) use center::{cancel_recovery, recover};

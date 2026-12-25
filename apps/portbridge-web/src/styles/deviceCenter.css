@@ -1,0 +1,314 @@
+/* =====================================================================
+ * PortBridge 0.5.0 设备收藏、传输监控与常用地址独立样式
+ * 全部类名使用 pbc- 前缀，复用 tokens.css 语义变量，严格三档字号 (16/14/13px)，
+ * 无嵌套边框卡片笼，无 transition: all，适配 1220x760 / 900x620 / 390x844 与深色主题。
+ * ===================================================================== */
+
+/* 已接入设备行内紧凑监控条与收藏按钮容器 */
+.pbc-port-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.pbc-port-row:last-child {
+  border-bottom: 0;
+}
+
+.pbc-port-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.pbc-telemetry-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pbc-telemetry-summary {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pbc-telemetry-sep {
+  color: var(--text-muted);
+}
+
+.pbc-telemetry-warn {
+  color: var(--state-warn);
+  font-weight: 500;
+}
+
+.pbc-telemetry-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.pbc-link-btn {
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--accent-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), opacity 150ms var(--ease);
+}
+
+.pbc-link-btn:hover:not(:disabled) {
+  background-color: var(--accent-surface);
+}
+
+.pbc-link-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbc-link-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 设备行只读「已收藏」文字标识与不可自动恢复只读提示 */
+.pbc-fav-tag,
+.pbc-readonly-hint {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.pbc-inline-alert-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+
+/* 展开态无边框柔和底色指标网格（9 项指标按 3x3 对称排布，避免末行孤格） */
+.pbc-telemetry-detail-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pbc-telemetry-tip {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--state-warn);
+  line-height: 1.4;
+}
+
+.pbc-telemetry-detail {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+  font-variant-numeric: tabular-nums;
+}
+
+.pbc-metric-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pbc-metric-label {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.pbc-metric-value {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* 收藏设备独立区块 */
+.pbc-favorites-section .policy-row {
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.pbc-fav-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pbc-fav-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.pbc-fav-warn {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--state-warn);
+  line-height: 1.4;
+}
+
+.pbc-fav-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+/* 原生复选框开关，语义清晰且适配键盘焦点 */
+.pbc-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pbc-switch.is-disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.pbc-switch-input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+.pbc-switch-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 接入页收藏常用地址栏 */
+.pbc-fav-hosts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.pbc-fav-hosts-label {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.pbc-fav-hosts-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pbc-fav-host-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease), border-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.pbc-fav-host-btn:hover:not(:disabled) {
+  background-color: var(--accent-surface);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.pbc-fav-host-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbc-fav-host-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+/* 诊断面板操作区 */
+.pbc-diag-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pbc-report-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background-color: var(--state-ok-bg);
+  color: var(--state-ok);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 1080px) {
+  .pbc-telemetry-detail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .pbc-port-top,
+  .pbc-favorites-section .policy-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pbc-telemetry-actions {
+    margin-left: auto;
+  }
+
+  .pbc-fav-controls {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .pbc-telemetry-detail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

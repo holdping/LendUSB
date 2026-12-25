@@ -28,15 +28,32 @@ fn matches_import(response: &[u8; 320], bus: &str, product: &str) -> bool {
 }
 
 /** 任一方向关闭立即结束两侧转发，避免半关闭连接持有独占授权。 */
-async fn pump<S: AsyncRead + AsyncWrite + Unpin>(usb: &mut TcpStream, tls: &mut S) -> Result<()> {
-    let (mut a, mut b) = usb.split();
-    let (mut c, mut d) = tokio::io::split(tls);
+async fn pump<S: AsyncRead + AsyncWrite + Unpin>(
+    usb: &mut TcpStream,
+    tls: &mut S,
+    meter: Option<&meter::Meter>,
+) -> bool {
+    let (a, b) = usb.split();
+    let (c, d) = tokio::io::split(tls);
+    /* 每方向一个独立有界缓冲区。copy_buf 在读端等待时刷新写端，交互小包无需等到填满。 */
+    let mut from_usb = tokio::io::BufReader::with_capacity(64 * 1024, a);
+    let mut from_net = tokio::io::BufReader::with_capacity(64 * 1024, c);
+    let mut to_net = meter::Count {
+        writer: d,
+        counter: meter.map(|m| &m.up),
+        failed: false,
+    };
+    let mut to_usb = meter::Count {
+        writer: b,
+        counter: meter.map(|m| &m.down),
+        failed: false,
+    };
+    /* 区分每个方向的读端与写端。网络收发失败可进入恢复候选，本机设备结束不恢复。 */
     tokio::select! {
-        r=tokio::io::copy(&mut a,&mut d)=>r,
-        r=tokio::io::copy(&mut c,&mut b)=>r,
+        biased;
+        _=tokio::io::copy_buf(&mut from_usb,&mut to_net)=>to_net.failed,
+        result=tokio::io::copy_buf(&mut from_net,&mut to_usb)=>result.is_err() && !to_usb.failed,
     }
-    .map(|_| ())
-    .map_err(|_| offline())
 }
 
 /** 共享端不会把远端提供的原始 IMPORT 或 DEVLIST 传给系统。仅在本机客户端已就绪后导入。 */
@@ -45,7 +62,7 @@ pub(super) async fn serve(
     tls: &mut Tunnel,
     item: &Access,
     product: &str,
-) -> Result<()> {
+) -> Result<bool> {
     let mut usb = timeout(Duration::from_secs(18), async {
         network::send(tls, &network::Reply::Ready).await?;
         if tls.read_u8().await.ok() != Some(1) {
@@ -80,7 +97,7 @@ pub(super) async fn serve(
     })
     .await
     .map_err(|_| offline())??;
-    pump(&mut usb, tls).await
+    Ok(pump(&mut usb, tls, None).await)
 }
 
 /** 接入端仅允许一次本机驱动请求，禁止把任意本地网络字节包装为远端管理命令。 */
@@ -89,6 +106,7 @@ pub(super) async fn proxy(
     mut tls: Tunnel,
     bus: String,
     product: String,
+    meter: Arc<meter::Meter>,
 ) -> Result<()> {
     let mut usb = timeout(Duration::from_secs(12), async {
         let (mut usb, addr) = listener.accept().await.map_err(|_| offline())?;
@@ -114,24 +132,53 @@ pub(super) async fn proxy(
     })
     .await
     .map_err(|_| offline())??;
-    pump(&mut usb, &mut tls).await
+    let socket = socket2::SockRef::from(tls.get_ref().0).try_clone().ok();
+    tokio::select! {
+        lost=pump(&mut usb, &mut tls,Some(&meter))=>{
+            meter.lost.store(lost,std::sync::atomic::Ordering::Release);
+            if !lost {
+                /* 主动 detach 必须与网络异常分开，让共享端直接释放原租约。 */
+                let _=timeout(Duration::from_secs(1),tls.shutdown()).await;
+            }
+        },
+        _=meter.sample(socket)=>{}
+    }
+    Ok(())
 }
 
 /** 只启动一次 usbip-win2，禁用驱动自动重试。端口回读必须匹配活跃隧道及原远端接口。 */
 pub(in crate::agent) fn connect(host: Ipv4Addr, id: String, ticket: Option<&str>) -> Result<Value> {
+    attach(host, id, ticket, false)
+}
+
+/** 执行接入前再次校验主机和设备。仅后台断线监控能选择恢复模式。 */
+pub(super) fn attach(
+    host: Ipv4Addr,
+    id: String,
+    ticket: Option<&str>,
+    restore: bool,
+) -> Result<Value> {
     let svc = service()?;
     if !digest(&id) {
         return Err(gone());
     }
     let before = ports(&Native)?;
     /* 待批准时立即归还常驻管道和硬件锁，不创建本地代理或启动接入工具。 */
-    let (peer, tls, device) = match svc
-        .runtime
-        .block_on(network::request(&svc.hub, host, &id, &before, ticket))?
-    {
+    let result = if restore {
+        svc.runtime.block_on(network::request_mode(
+            &svc.hub, host, &id, &before, None, true,
+        ))
+    } else {
+        svc.runtime
+            .block_on(network::request(&svc.hub, host, &id, &before, ticket))
+    };
+    let (peer, tls, mut device) = match result? {
         network::Import::Waiting(t) => return Ok(json!({"ticket":t})),
         network::Import::Ready(ready) => *ready,
     };
+    let target = center::Target::from_device(&peer, &device);
+    /* 常驻收藏保留共享端原摘要。窗口与恢复监控继续使用含当前地址的选择摘要。 */
+    device.id = id;
     let same = |p: &&inventory::Port| p.host == Some(host) && p.busid == device.busid;
     let listener = svc
         .runtime
@@ -144,18 +191,23 @@ pub(in crate::agent) fn connect(host: Ipv4Addr, id: String, ticket: Option<&str>
         if routes.len() >= 64 || routes.contains_key(&tcp) {
             return Err(full());
         }
+        let meter = Arc::new(meter::Meter::new());
         let task = svc.runtime.spawn(proxy(
             listener,
             tls,
             device.busid.clone(),
             device.vid_pid.clone(),
+            meter.clone(),
         ));
         routes.insert(
             tcp,
             Route {
                 host,
+                target,
+                meter,
+                port: None,
                 busid: device.busid.clone(),
-                peer,
+                peer: peer.clone(),
                 abort: task.abort_handle(),
             },
         );
@@ -181,8 +233,11 @@ pub(in crate::agent) fn connect(host: Ipv4Addr, id: String, ticket: Option<&str>
                     let Some(port) = current.iter().find(same) else {
                         return false;
                     };
+                    if !center::confirm(&svc.hub, tcp, port.port, &device.id) {
+                        return false;
+                    }
                     if let Some(tracker) = Native.tracker() {
-                        tracker.watch(host, &device, port.port)
+                        tracker.watch_for(host, &device, port.port, Some(peer.clone()))
                     }
                     true
                 },
@@ -199,6 +254,30 @@ pub(in crate::agent) fn connect(host: Ipv4Addr, id: String, ticket: Option<&str>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /** 读端仍存在时，定向关闭写端模拟对端拒收。仅网络一侧写失败可以恢复。 */
+    #[tokio::test]
+    async fn classify_failed_writes() {
+        for network_fault in [true, false] {
+            let driver = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let mut device = TcpStream::connect(driver.local_addr().unwrap())
+                .await
+                .unwrap();
+            let (mut usb, _) = driver.accept().await.unwrap();
+            let (mut tls, mut peer) = tokio::io::duplex(64);
+            if network_fault {
+                tls.shutdown().await.unwrap();
+                device.write_all(b"data").await.unwrap();
+            } else {
+                usb.shutdown().await.unwrap();
+                peer.write_all(b"data").await.unwrap();
+            }
+            let lost = timeout(Duration::from_secs(2), pump(&mut usb, &mut tls, None))
+                .await
+                .unwrap();
+            assert_eq!(lost, network_fault);
+        }
+    }
 
     /** 人工构造的成功帧必须匹配授权对象，其他管理操作、换接口及错误状态均要拒绝。 */
     #[test]

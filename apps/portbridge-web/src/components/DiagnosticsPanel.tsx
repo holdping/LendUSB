@@ -5,14 +5,19 @@
  */
 import type { DiagnosticCheck } from "../services/desktopV2";
 import "../styles/desktopV2.css";
+import "../styles/deviceCenter.css";
 
-/** DiagnosticsPanel 必需属性定义。 */
+/** DiagnosticsPanel 属性定义（0.5 导出脱敏报告为可选扩展，兼容既有调用）。 */
 export interface DiagnosticsPanelProps {
   checks: DiagnosticCheck[] | null;
   busy: boolean;
   disabled: boolean;
   errorText: string;
   onRun: () => void;
+  onExportReport?: () => void;
+  exporting?: boolean;
+  reportNotice?: string;
+  reportError?: string;
 }
 
 /** 将诊断三态映射为中文可读标签，避免将 warn/error 误示为正常。 */
@@ -28,7 +33,11 @@ export function DiagnosticsPanel({
   busy,
   disabled,
   errorText,
-  onRun
+  onRun,
+  onExportReport,
+  exporting = false,
+  reportNotice = "",
+  reportError = ""
 }: DiagnosticsPanelProps) {
   return (
     <section className="pbv2-diag-panel" aria-label="本机环境诊断">
@@ -37,15 +46,39 @@ export function DiagnosticsPanel({
           <h2 className="pbv2-title-lg">本机环境诊断</h2>
           <p className="pbv2-sub">只读检查网络、共享与接入工具、驱动与服务状态及系统权限，不修改系统配置。</p>
         </div>
-        <button
-          type="button"
-          className="pbv2-btn pbv2-btn-primary"
-          disabled={disabled || busy}
-          onClick={onRun}
-        >
-          {busy ? "正在诊断…" : "一键诊断"}
-        </button>
+        <div className="pbc-diag-actions">
+          {onExportReport && (
+            <button
+              type="button"
+              className="pbv2-btn"
+              disabled={disabled || exporting}
+              onClick={onExportReport}
+            >
+              {exporting ? "正在导出…" : "导出脱敏报告"}
+            </button>
+          )}
+          <button
+            type="button"
+            className="pbv2-btn pbv2-btn-primary"
+            disabled={disabled || busy}
+            onClick={onRun}
+          >
+            {busy ? "正在诊断…" : "一键诊断"}
+          </button>
+        </div>
       </div>
+
+      {reportNotice.trim() && (
+        <p className="pbc-report-notice" role="status">
+          {reportNotice}
+        </p>
+      )}
+
+      {reportError.trim() && (
+        <div className="pbv2-alert" role="alert">
+          <span>{reportError}</span>
+        </div>
+      )}
 
       {errorText.trim() && (
         <div className="pbv2-alert" role="alert">

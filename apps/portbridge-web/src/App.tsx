@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { listen } from "@tauri-apps/api/event";
 import {
   BrandIcon,
   CheckIcon,
@@ -22,11 +23,18 @@ import {
   SecurityView,
   type SecuritySection
 } from "./components/SecurityView";
+import {
+  FavoriteHostsBar,
+  FavoritesSection,
+  PortTelemetryStrip
+} from "./components/DeviceCenterView";
 import { APP_VERSION, desktopV3, type RecoveryItem } from "./services/desktopV3";
 import type { DeviceAccess } from "./services/desktopV4";
+import { desktopV5, type SavedDevice, type TrayDeviceAction } from "./services/desktopV5";
 import { useRecovery } from "./services/useRecovery";
 import { useSecurity } from "./services/useSecurity";
 import { useApprovalWait } from "./services/useApprovalWait";
+import { useDeviceCenter } from "./services/useDeviceCenter";
 import {
   reconnectCandidates,
   recordConnected,
@@ -63,6 +71,15 @@ import {
   isSecurityEnabled,
   type SecurityErrorInfo
 } from "./utils/securityUx";
+import {
+  FAVORITE_KEY_PATTERN,
+  collectFavoriteHosts,
+  dedupeReconnectEntries,
+  describeV5Error,
+  findFavoriteConflictKeys,
+  findSessionForPort,
+  isDeviceCenterEnabled
+} from "./utils/deviceCenterUx";
 
 /** 正式桌面端核心导航页面定义，安全管理仅在 Windows 0.4 及以上版本可见。 */
 const pages = {
@@ -101,13 +118,19 @@ interface Confirmation {
   preserveListOnApproval?: boolean;
   /** 从快捷项确认接入时保留目标，失败提示只跟随本次选择。 */
   reconnect?: ReconnectEntry;
+  /** 从收藏项接入失败时保留当前已接入列表与收藏列表。 */
+  preservePortsOnFailure?: boolean;
   /** 显式指定目标主机（防止从 ports 页确认接入时误将远端拒绝当作本地权限错误）。 */
   hostHint?: string;
   execute: () => Promise<string>;
 }
 
-/** 仅重接错误关联原快捷项，确需重新识别设备时才显示来源电脑的查找入口。 */
-type DesktopError = ErrorGuidance & { reconnect?: ReconnectEntry; lookupHost?: string };
+/** 仅重接或收藏错误关联原条目，确需重新识别设备时才显示来源电脑的查找入口。 */
+type DesktopError = ErrorGuidance & {
+  reconnect?: ReconnectEntry;
+  lookupHost?: string;
+  favoriteKey?: string;
+};
 
 /** 先判断审批语义。本机超时也使用 DEVICE_GONE，但原设备可能仍然在线。 */
 function reconnectGuidance(error: SecurityErrorInfo, reconnect: ReconnectEntry): DesktopError {
@@ -265,6 +288,8 @@ export function App({
   const [memory, setMemory] = useState(() => readMemory());
   /* 仅保存当前窗口内成功接入后手动断开的快捷重接条目，严禁持久化或从历史推断身份。 */
   const [reconnectEntries, setReconnectEntries] = useState<ReconnectEntry[]>([]);
+  const [expandedSessionKeys, setExpandedSessionKeys] = useState<string[]>([]);
+  const [waitingFavKey, setWaitingFavKey] = useState("");
   const [sync, setSync] = useState({message: "", stale: false});
   const [selected, setSelected] = useState("");
   const [pending, setPending] = useState<Confirmation | null>(null);
@@ -284,6 +309,7 @@ export function App({
   const desktop = isTauriEnvironment();
   const appVersion = status?.appVersion ?? APP_VERSION;
   const securityEnabled = isSecurityEnabled(status, APP_VERSION);
+  const deviceCenterEnabled = isDeviceCenterEnabled(status, APP_VERSION);
   const visiblePages = securityEnabled ? SECURITY_PAGE_ORDER : BASE_PAGE_ORDER;
   const approvalWait = useApprovalWait();
   const waitingApproval = Boolean(approvalWait.waitState);
@@ -291,6 +317,20 @@ export function App({
   memoryRef.current = memory;
   const recovery = useRecovery(Boolean(status?.connected && status.resident), Boolean(busy || pending || waitingApproval));
   const security = useSecurity(securityEnabled, Boolean(status?.connected));
+  const deviceCenter = useDeviceCenter({
+    enabled: deviceCenterEnabled,
+    connected: Boolean(status?.connected),
+    paused: Boolean(busy || pending || waitingApproval),
+    fastPoll: page === "ports"
+  });
+  const deviceCenterEnabledRef = useRef(deviceCenterEnabled);
+  deviceCenterEnabledRef.current = deviceCenterEnabled;
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
+  const waitingApprovalRef = useRef(waitingApproval);
+  waitingApprovalRef.current = waitingApproval;
   const activePairingCount = getActivePairingHosts(security.status, security.openCodes, security.nowMs).length;
   const activePendingCount = getActivePendingItems(security.status, security.nowMs).length;
   const pendingSecurityCount = getPendingActionCount(security.status, security.nowMs, security.openCodes);
@@ -408,7 +448,7 @@ export function App({
     label: string,
     task: () => Promise<string>,
     hostHint = "",
-    options?: Pick<Confirmation, "preserveListOnApproval" | "reconnect">
+    options?: Pick<Confirmation, "preserveListOnApproval" | "reconnect" | "preservePortsOnFailure">
   ) => {
     if (locked.current || !desktop) return;
     locked.current = true;
@@ -428,9 +468,10 @@ export function App({
             secErr.kind === "ACCESS_DENIED" ||
             secErr.kind === "APPROVAL_EXPIRED")
       );
-      const reconnect = reason instanceof Error && reason.message === "Agent unavailable"
-        ? undefined : options?.reconnect;
-      if (!keepList && !reconnect) {
+      const isAgentGone = reason instanceof Error && reason.message === "Agent unavailable";
+      const reconnect = isAgentGone ? undefined : options?.reconnect;
+      const keepPorts = Boolean(options?.preservePortsOnFailure && !isAgentGone);
+      if (!keepList && !reconnect && !keepPorts) {
         setDevices(null);
         setPorts(null);
         setLastSyncedAt("");
@@ -495,6 +536,9 @@ export function App({
         updateLocalDevices(await desktopAgent.local());
       } else if (next === "ports" && info.clientTool) {
         updatePorts(await desktopAgent.ports());
+        if (isDeviceCenterEnabled(info, APP_VERSION)) {
+          await deviceCenter.refresh();
+        }
       } else if (next === "security") {
         if (info.hostTool || info.platform === "LINUX") {
           updateLocalDevices(await desktopAgent.local().catch(() => []));
@@ -519,7 +563,7 @@ export function App({
       }
       return "";
     }, next === "connect" ? host : "");
-  }, [perform, updateLocalDevices, updatePorts, security.refresh, waitingApproval]);
+  }, [perform, updateLocalDevices, updatePorts, security.refresh, deviceCenter.refresh, waitingApproval]);
 
   const initialized = useRef(false);
   useEffect(() => {
@@ -590,7 +634,8 @@ export function App({
     targetHost: string,
     device: UsbDevice,
     displayLabel: string,
-    reconnect?: ReconnectEntry
+    reconnect?: ReconnectEntry,
+    favoriteKey = ""
   ): Promise<string> {
     /** 即时许可和等待批准都用相同的端口回读登记，不能把待审批票据当成接入结果。 */
     function finish(imported: PortRecord[]) {
@@ -599,7 +644,11 @@ export function App({
       if (securityEnabled) {
         setReconnectEntries((prev) => recordConnected(prev, targetHost, device, imported));
       }
-      if (!reconnect) {
+      if (deviceCenterEnabledRef.current) {
+        void deviceCenter.refresh();
+      }
+      setWaitingFavKey("");
+      if (!reconnect && !favoriteKey) {
         setDevices(null);
         setQueryHost("");
         setSelected("");
@@ -610,6 +659,7 @@ export function App({
     const result = await desktopAgent.connect(targetHost, device.id);
     if (Array.isArray(result)) return finish(result);
     if (isClaimTicket(result)) {
+      setWaitingFavKey(favoriteKey);
       /* 保留当前列表与上下文，进入单飞轮询等待对方在安全管理同意后自动接入。 */
       const started = approvalWait.startWait({
         host: targetHost,
@@ -622,17 +672,25 @@ export function App({
           setNotice(finish(imported));
         },
         onFailed: (reason) => {
+          setWaitingFavKey("");
           const secErr = describeSecurityError(reason, { remote: true });
           setSecurityError(secErr);
           setSecurityActionHost(targetHost);
-          setErrorGuidance(reconnect ? reconnectGuidance(secErr, reconnect) : secErr);
+          setErrorGuidance(
+            reconnect
+              ? reconnectGuidance(secErr, reconnect)
+              : favoriteKey
+                ? { ...secErr, favoriteKey }
+                : secErr
+          );
         },
         onCancelled: (warning) => {
+          setWaitingFavKey("");
           if (warning) {
             setSync({ message: warning, stale: false });
           } else {
             setNotice(
-              reconnect
+              reconnect || favoriteKey
                 ? `已取消 ${displayLabel} 的重新接入申请，快捷项已保留。`
                 : "已取消本次接入申请，可继续选择设备或更换电脑。"
             );
@@ -640,6 +698,7 @@ export function App({
         }
       });
       if (!started) {
+        setWaitingFavKey("");
         throw new Error("已有正在等待授权的接入申请。");
       }
       return "";
@@ -755,10 +814,275 @@ export function App({
         if (securityEnabled) {
           setReconnectEntries((prev) => recordDisconnected(prev, port, nextPorts));
         }
+        if (deviceCenterEnabledRef.current) {
+          void deviceCenter.refresh();
+        }
         return `已确认断开端口 ${port.port}（${port.host} · ${port.busid}）。`;
       }
     });
   }
+
+  /** 显式更新收藏或断网自动恢复偏好，提供简短反馈并在移除时清除该项残留错误。 */
+  async function handleSaveFavorite(
+    key: string,
+    enabledFlag: boolean,
+    autoRecover: boolean,
+    feedback: string
+  ) {
+    const next = await deviceCenter.saveFavorite(key, enabledFlag, autoRecover);
+    if (!next) return;
+    if (!enabledFlag && errorGuidance?.favoriteKey === key) {
+      setErrorGuidance(null);
+      setSecurityError(null);
+      setSecurityActionHost("");
+    }
+    if (!enabledFlag) {
+      deviceCenter.clearActionError();
+    }
+    setNotice(feedback);
+  }
+
+  /** 移除收藏：若已开启断网自动恢复，必须弹窗确认并写明会连带关闭且不主动断开当前连接。 */
+  function requestRemoveFavorite(fav: SavedDevice) {
+    if (disabled || deviceCenter.saving) return;
+    if (!fav.autoRecover) {
+      void handleSaveFavorite(fav.key, false, false, `已取消收藏 ${fav.name}。`);
+      return;
+    }
+    setPending({
+      label: "取消收藏",
+      tone: "danger",
+      meta: [
+        { label: "设备名称", value: fav.name },
+        { label: "共享来源主机", value: fav.host, mono: true },
+        { label: "接口编号", value: fav.busid || "未知", mono: true },
+        { label: "型号 (VID:PID)", value: fav.vidPid || "未知型号", mono: true }
+      ],
+      riskHints: [],
+      preservePortsOnFailure: true,
+      warning: "取消收藏将连带关闭该设备的断网自动恢复策略；不会主动断开当前已建立的连接。",
+      execute: async () => {
+        const next = await deviceCenter.saveFavorite(fav.key, false, false);
+        if (!next) return "";
+        if (errorGuidance?.favoriteKey === fav.key) {
+          setErrorGuidance(null);
+          setSecurityError(null);
+          setSecurityActionHost("");
+        }
+        return `已取消收藏 ${fav.name} 并关闭断网自动恢复，当前连接不受影响。`;
+      }
+    });
+  }
+
+  /**
+   * 从收藏列表或动态托盘发起接入：必须先经 desktopV5.resolve(key) 核验最新 host + device，
+   * 绝不只凭旧 IP 或接口号猜身份；托盘触发无论设备类型一律先经确认弹窗。
+   */
+  async function requestFavoriteConnect(
+    fav: SavedDevice,
+    options?: { fromTray?: boolean }
+  ) {
+    if (
+      !deviceCenterEnabledRef.current ||
+      locked.current ||
+      pendingRef.current ||
+      waitingApprovalRef.current ||
+      !statusRef.current?.clientTool
+    ) {
+      return;
+    }
+    locked.current = true;
+    setBusy("正在核验收藏设备身份…");
+    setErrorGuidance(null);
+    setSecurityError(null);
+    setNotice("");
+    let resolved: { host: string; device: UsbDevice };
+    try {
+      resolved = await desktopV5.resolve(fav.key);
+    } catch (reason) {
+      const guidance = describeV5Error(reason, { remote: true, context: "resolve" });
+      setErrorGuidance({
+        ...guidance,
+        favoriteKey: fav.key,
+        lookupHost: guidance.code === "DEVICE_GONE" ? fav.host : undefined
+      });
+      locked.current = false;
+      setBusy("");
+      return;
+    }
+    locked.current = false;
+    setBusy("");
+
+    const { host: targetHost, device } = resolved;
+    if (!targetHost || !device?.id || device.state !== "remote" || !device.allowed || device.forced) {
+      setErrorGuidance({
+        title: "当前无法直接接入该收藏设备",
+        actionHint: "设备状态已变更或暂不可用，请点击「重新查找设备」核对后再接入。",
+        code: "DEVICE_GONE",
+        detailId: null,
+        retryable: false,
+        favoriteKey: fav.key,
+        lookupHost: fav.host
+      });
+      return;
+    }
+
+    const alias = memoryRef.current.find((item) => matchesDevice(item, targetHost, device))?.alias ?? "";
+    const hasDistinctAlias = Boolean(alias && alias !== device.name);
+    const displayLabel = hasDistinctAlias ? `${alias}（${device.name}）` : device.name;
+    const riskHints = getDeviceRiskHints(device, "connect");
+    /* 托盘触发无论普通串口还是高风险设备都必须先确认，核对来源/名称/接口后再发送 CLAIM。 */
+    if (!options?.fromTray && riskHints.length === 0) {
+      void perform(
+        "正在接入收藏设备并核对系统状态…",
+        () => executeClaim(targetHost, device, displayLabel, undefined, fav.key),
+        targetHost,
+        { preservePortsOnFailure: true }
+      );
+      return;
+    }
+    const baseMeta: ConfirmationMetaItem[] = hasDistinctAlias
+      ? [
+          { label: "设备别名", value: alias },
+          { label: "设备原名", value: device.name },
+          { label: "型号 (VID:PID)", value: device.vidPid || "未知型号", mono: true },
+          { label: "接口编号", value: device.busid || "未知", mono: true }
+        ]
+      : [
+          { label: "设备名称", value: device.name },
+          { label: "型号 (VID:PID)", value: device.vidPid || "未知型号", mono: true },
+          { label: "接口编号", value: device.busid || "未知", mono: true }
+        ];
+    setPending({
+      label: "接入到本机",
+      tone: "primary",
+      meta: [...baseMeta, { label: "共享来源主机", value: targetHost, mono: true }],
+      riskHints,
+      preservePortsOnFailure: true,
+      hostHint: targetHost,
+      warning: options?.fromTray
+        ? "你正在从系统托盘接入远程设备。请核对上方来源主机、设备名称与接口编号；确认前不会发起接入。Windows 0.5 默认通过加密隧道传输。"
+        : "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。Windows 0.5 默认通过加密隧道传输。",
+      execute: () => executeClaim(targetHost, device, displayLabel, undefined, fav.key)
+    });
+  }
+
+  /** 动态 Windows 托盘事件处理器：未停留端口页也可触发，严格校验最新状态并复用确认路径。 */
+  const trayHandlerRef = useRef<(payload: TrayDeviceAction) => Promise<void>>(async () => undefined);
+  trayHandlerRef.current = async (payload: TrayDeviceAction) => {
+    if (
+      !payload ||
+      typeof payload.key !== "string" ||
+      !FAVORITE_KEY_PATTERN.test(payload.key) ||
+      (payload.action !== "connect" && payload.action !== "disconnect")
+    ) {
+      return;
+    }
+    if (
+      locked.current ||
+      pendingRef.current ||
+      waitingApprovalRef.current ||
+      !statusRef.current?.connected
+    ) {
+      setSync({
+        message: "当前窗口正在执行操作或已打开确认弹窗，请完成后再从托盘操作。",
+        stale: false
+      });
+      return;
+    }
+    locked.current = true;
+    setBusy("正在同步托盘设备状态…");
+    let latestCenter: Awaited<ReturnType<typeof deviceCenter.refresh>> = null;
+    let latestPorts: PortRecord[] = [];
+    try {
+      const [centerSnap, portsSnap] = await Promise.all([
+        deviceCenter.refresh(),
+        desktopAgent.ports()
+      ]);
+      latestCenter = centerSnap;
+      latestPorts = portsSnap;
+      updatePorts(portsSnap);
+    } catch (reason) {
+      setErrorGuidance(describeV5Error(reason, { context: "center" }));
+      locked.current = false;
+      setBusy("");
+      return;
+    }
+    locked.current = false;
+    setBusy("");
+
+    if (!latestCenter) {
+      setSync({ message: "未能读取最新设备中心状态，请刷新后重试。", stale: false });
+      return;
+    }
+    setPage("ports");
+    if (payload.action === "connect") {
+      if (!statusRef.current?.clientTool) {
+        setSync({
+          message: "本机接入工具未就绪，无法从托盘接入设备；请点「打开诊断」前往运行状态排查。",
+          stale: false
+        });
+        return;
+      }
+      if (latestCenter.sessions.some((item) => item.key === payload.key)) {
+        setNotice("该设备已处于接入状态，无需重复接入。");
+        return;
+      }
+      const fav = latestCenter.favorites.find((item) => item.key === payload.key);
+      if (!fav) {
+        setSync({ message: "未在收藏列表中找到该设备，请先核对收藏状态。", stale: false });
+        return;
+      }
+      await requestFavoriteConnect(fav, { fromTray: true });
+    } else {
+      const session = latestCenter.sessions.find((item) => item.key === payload.key);
+      const matchedPort = session
+        ? latestPorts.find(
+            (item): item is ImportedPort =>
+              item.host !== null &&
+              item.host === session.host &&
+              item.busid === session.busid &&
+              item.port === session.port
+          )
+        : undefined;
+      if (!matchedPort) {
+        setSync({ message: "该设备当前未处于已接入状态或由外部工具接入。", stale: false });
+        return;
+      }
+      requestDisconnect(matchedPort);
+    }
+  };
+
+  /** 仅在 Windows 0.5+ 主窗口订阅 portbridge-device 托盘事件，不支持事件插件的 mock 环境安全降级。 */
+  useEffect(() => {
+    if (!deviceCenterEnabled || !isTauriEnvironment()) return;
+    const internals = (
+      window as unknown as { __TAURI_INTERNALS__?: { transformCallback?: unknown } }
+    ).__TAURI_INTERNALS__;
+    if (typeof internals?.transformCallback !== "function") return;
+    let disposed = false;
+    let unlistenFn: (() => Promise<void> | void) | undefined;
+    void listen<TrayDeviceAction>("portbridge-device", (event) => {
+      if (disposed) return;
+      void trayHandlerRef.current(event.payload);
+    })
+      .then((fn) => {
+        if (disposed) {
+          void Promise.resolve(fn()).catch(() => undefined);
+        } else {
+          unlistenFn = fn;
+        }
+      })
+      .catch(() => {
+        /* 测试 mock 或受限环境未注册 event 插件时静默降级 */
+      });
+    return () => {
+      disposed = true;
+      if (unlistenFn) {
+        void Promise.resolve(unlistenFn()).catch(() => undefined);
+      }
+    };
+  }, [deviceCenterEnabled]);
 
   /**
    * 在「已接入设备」本页发起快捷重接：
@@ -1114,7 +1438,34 @@ export function App({
       (!queryHost || Boolean(errorGuidance) || sync.stale)
   );
   /* 仅 Windows 0.4 安全共享模式且拿到真实端口回读时展示本页快捷重接项，不计入已接入徽标。 */
-  const reconnectItems = securityEnabled ? reconnectCandidates(reconnectEntries, ports) : [];
+  const favorites = deviceCenterEnabled ? deviceCenter.center?.favorites ?? [] : [];
+  const sessions = deviceCenterEnabled ? deviceCenter.center?.sessions ?? [] : [];
+  const favoriteHostItems = deviceCenterEnabled ? collectFavoriteHosts(favorites) : [];
+  const occupiedFavoriteKeys = favorites
+    .filter(
+      (fav) =>
+        sessions.some((item) => item.key === fav.key) ||
+        (ports ?? []).some((item) => item.host === fav.host && item.busid === fav.busid)
+    )
+    .map((fav) => fav.key);
+  const baseReconnectItems = securityEnabled ? reconnectCandidates(reconnectEntries, ports) : [];
+  const reconnectItems = deviceCenterEnabled
+    ? dedupeReconnectEntries(baseReconnectItems, favorites)
+    : baseReconnectItems;
+  const favoriteConflictKeys = deviceCenterEnabled
+    ? findFavoriteConflictKeys(favorites, baseReconnectItems)
+    : [];
+  const toggleSessionExpand = (key: string) => {
+    setExpandedSessionKeys((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+    );
+  };
+  const showApprovalInFavorites = Boolean(
+    waitingApproval && waitingFavKey && deviceCenterEnabled && favorites.length > 0
+  );
+  const showApprovalInReconnect = Boolean(
+    !showApprovalInFavorites && securityEnabled && reconnectItems.length > 0
+  );
   /* 身份失效时可由用户主动查找原电脑，不按旧接口自动选择替代设备。 */
   const lookupHost = errorGuidance?.lookupHost;
 
@@ -1322,7 +1673,20 @@ export function App({
               source={source}
               peerVersion={peerVersion}
               noClient={noClient}
-              recentHosts={recentHosts.filter(host => !memory.some(entry => entry.host === host))}
+              recentHosts={recentHosts.filter(
+                (host) =>
+                  !memory.some((entry) => entry.host === host) &&
+                  !favoriteHostItems.some((item) => item.host === host)
+              )}
+              favoriteHostsSlot={
+                deviceCenterEnabled && favoriteHostItems.length > 0 ? (
+                  <FavoriteHostsBar
+                    items={favoriteHostItems}
+                    disabled={disabled}
+                    onPickHost={findHost}
+                  />
+                ) : undefined
+              }
               lastSyncedAt={lastSyncedAt}
               copiedValue={copiedValue}
               focusInputRef={focusInputRef}
@@ -1396,13 +1760,14 @@ export function App({
                   <p>断开前请先关闭正在使用设备的程序，存储设备请先安全卸载卷。</p>
                 </div>
                 {noClient && <div className="notice-box notice-warn">{noClient}</div>}
+                {!showApprovalInFavorites && !showApprovalInReconnect && approvalPanel}
                 {ports === null && sync.stale && (
                   <div className="quickstart-empty" role="status">
                     <strong>正在重新读取已接入端口</strong>
                     <span>上次自动同步未收到完整响应，请稍候或点击上方「刷新」核对当前连接。</span>
                   </div>
                 )}
-                {ports?.length === 0 && !(securityEnabled && reconnectItems.length > 0) && (
+                {ports?.length === 0 && !(securityEnabled && reconnectItems.length > 0) && favorites.length === 0 && (
                   <div className="quickstart-empty" role="status">
                     <strong>当前尚未接入远程设备</strong>
                     <span>在另一台电脑开启共享后，可前往「接入远程设备」输入局域网地址查找并接入。</span>
@@ -1418,7 +1783,7 @@ export function App({
                     </div>
                   </div>
                 )}
-                {ports?.length === 0 && securityEnabled && reconnectItems.length > 0 && (
+                {ports?.length === 0 && ((securityEnabled && reconnectItems.length > 0) || favorites.length > 0) && (
                   <div className="reconnect-empty-bar" role="status">
                     <span>当前没有已接入设备，可直接在下方重新接入或前往接入页查找其他电脑。</span>
                     <button
@@ -1435,8 +1800,10 @@ export function App({
                   <div className="policy-list">
                     {ports.map((port) => {
                       const remembered = port.host !== null ? findPortMemory(port) : undefined;
-                      return (
-                        <div className="policy-row" key={port.port}>
+                      const session = deviceCenterEnabled ? findSessionForPort(port, sessions) : undefined;
+                      const matchedFav = session ? favorites.find((item) => item.key === session.key) : undefined;
+                      const topContent = (
+                        <>
                           <div className="port-row-main">
                             <div className="port-row-title">
                               <strong className="mono">
@@ -1450,7 +1817,9 @@ export function App({
                               本机虚拟端口 {port.port}
                               {remembered
                                 ? ` · 最近记录：${remembered.alias ? `${remembered.alias}（${remembered.name}）` : remembered.name}`
-                                : ""}
+                                : session?.name
+                                  ? ` · ${session.name}`
+                                  : ""}
                             </div>
                           </div>
                           {port.host === null ? (
@@ -1465,6 +1834,33 @@ export function App({
                               断开连接
                             </button>
                           )}
+                        </>
+                      );
+                      if (session) {
+                        return (
+                          <div className="pbc-port-row" key={port.port}>
+                            <div className="pbc-port-top">{topContent}</div>
+                            <PortTelemetryStrip
+                              session={session}
+                              favorite={matchedFav}
+                              expanded={expandedSessionKeys.includes(session.key)}
+                              disabled={disabled || deviceCenter.saving}
+                              onToggleExpand={() => toggleSessionExpand(session.key)}
+                              onFavorite={() =>
+                                void handleSaveFavorite(
+                                  session.key,
+                                  true,
+                                  false,
+                                  `已收藏 ${session.name || "该设备"}（默认关闭自动恢复）。`
+                                )
+                              }
+                            />
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="policy-row" key={port.port}>
+                          {topContent}
                         </div>
                       );
                     })}
@@ -1472,13 +1868,44 @@ export function App({
                 )}
               </section>
 
+              {deviceCenterEnabled && favorites.length > 0 && (
+                <FavoritesSection
+                  favorites={favorites}
+                  occupiedKeys={occupiedFavoriteKeys}
+                  conflictKeys={favoriteConflictKeys}
+                  waitingKey={waitingApproval ? waitingFavKey : ""}
+                  waitingStatus={waitingApproval ? approvalWait.waitState?.status ?? null : null}
+                  disabled={disabled || deviceCenter.saving}
+                  clientToolReady={Boolean(status.clientTool)}
+                  onOpenDiagnostics={() => load("status")}
+                  errorText={
+                    deviceCenter.actionError
+                      ? `${deviceCenter.actionError.title}：${deviceCenter.actionError.actionHint}`
+                      : ""
+                  }
+                  approvalSlot={showApprovalInFavorites ? approvalPanel : undefined}
+                  onConnect={(fav) => void requestFavoriteConnect(fav)}
+                  onToggleAutoRecover={(fav, next) =>
+                    void handleSaveFavorite(
+                      fav.key,
+                      true,
+                      next,
+                      next
+                        ? `已开启 ${fav.name} 的断网自动恢复（仅异常断线时触发）。`
+                        : `已关闭 ${fav.name} 的断网自动恢复。`
+                    )
+                  }
+                  onRemove={requestRemoveFavorite}
+                />
+              )}
+
               {securityEnabled && reconnectItems.length > 0 && (
                 <section className="surface-section reconnect-list-section" aria-label="可重新接入">
                   <div className="section-head">
                     <h2>可重新接入</h2>
                     <p>这些设备已断开。点「重新接入」可再次使用，退出应用后列表会清空。</p>
                   </div>
-                  {approvalPanel}
+                  {showApprovalInReconnect && approvalPanel}
                   <div className="policy-list">
                     {reconnectItems.map((entry) => {
                       const alias = memory.find((item) => matchesDevice(item, entry.host, entry.device))?.alias ?? "";
@@ -1544,7 +1971,7 @@ export function App({
 
           {page === "status" && status && (
             <div className="status-stack">
-              {diagnosticsSlot ?? <Diagnostics disabled={disabled} />}
+              {diagnosticsSlot ?? <Diagnostics disabled={disabled} canExportReport={deviceCenterEnabled} />}
               <div className="readiness-grid">
                 <section className="surface-section readiness-card">
                   <div className="readiness-head">
@@ -1672,7 +2099,8 @@ export function App({
                 current.hostHint ?? (source || queryHost),
                 {
                   preserveListOnApproval: current.preserveListOnApproval,
-                  reconnect: current.reconnect
+                  reconnect: current.reconnect,
+                  preservePortsOnFailure: current.preservePortsOnFailure
                 }
               );
             }

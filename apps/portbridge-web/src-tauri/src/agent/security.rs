@@ -34,6 +34,17 @@ pub(super) struct ApprovalRef {
     deny_unknown_fields
 )]
 pub(super) enum Action {
+    DeviceCenter {},
+    ExportDiagnostics {},
+    FavoriteSet {
+        key: String,
+        enabled: bool,
+        #[serde(rename = "autoRecover")]
+        auto_recover: bool,
+    },
+    FavoriteResolve {
+        key: String,
+    },
     SecurityStatus {},
     CheckApproval(ApprovalRef),
     CancelClaim(ApprovalRef),
@@ -83,6 +94,10 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
     if !matches!(
         command,
         "SECURITY_STATUS"
+            | "DEVICE_CENTER"
+            | "EXPORT_DIAGNOSTICS"
+            | "FAVORITE_SET"
+            | "FAVORITE_RESOLVE"
             | "CHECK_APPROVAL"
             | "CANCEL_CLAIM"
             | "RESUME_CLAIM"
@@ -105,6 +120,12 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
     let action: Action =
         serde_json::from_value(json!({"command":command,"payload":payload})).map_err(|_| bad())?;
     let valid = match &action {
+        Action::FavoriteResolve { key } => digest(key),
+        Action::FavoriteSet {
+            key,
+            enabled,
+            auto_recover,
+        } => digest(key) && (*enabled || !*auto_recover),
         Action::CheckApproval(a) | Action::CancelClaim(a) | Action::ResumeClaim(a) => {
             a.host.is_private() && digest(&a.id) && digest(&a.ticket)
         }

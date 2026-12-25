@@ -69,3 +69,9 @@ Windows 0.4.2 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts �
 | `src-tauri/tests/agent_stdio.rs` | 使用实际可执行文件验证 IPC 边界 |
 
 生产入口不导入 `createMockAgentClient`。旧工作台及 fixture 仅保留为原型和协议测试材料。当前本地接口仅覆盖原生 USB/IP，未实现跨 Agent 的认证、租约或接口级隔离。完整参数、权限、错误和只读验证示例见[本地 Agent 契约](../../docs/api/desktop-agent.md)。
+
+## Windows 0.5.0
+
+[设备中心](../../docs/api/desktop-0.5.md)由常驻 Agent 提供。已接入页按地址、接口、端口匹配实时会话。收藏由 Agent 保存，托盘选择交由前端核对，设备接入仍走配对与授权。自动恢复仅针对用户开启的合资格设备，关闭窗口后由常驻进程继续监视，完全退出则结束本次监视。诊断页导出脱敏 JSON 到系统下载目录。
+
+`node tests/desktop-live.cjs` 使用受控的桌面 IPC。验证方法与真实硬件边界见[双机验收](../../docs/verification/windows-0.5.md)。

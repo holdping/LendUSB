@@ -333,13 +333,17 @@ fn release(sys: &impl Backend, target: Port) -> Result<Value> {
     }
     let before = ports(sys)?;
     if !before.contains(&target) {
+        /* 网络先于用户点击断开时，仅撤销相同目标的监视，不能向已被复用的端口发送 detach。 */
+        if let (Some(tracker), Some(host)) = (sys.tracker(), target.host) {
+            tracker.forget(host, &target.busid, target.port, false);
+        }
         return Err(fail("DEVICE_GONE", "端口归属已变化，请刷新后再断开。"));
     }
-    sys.run(false, &["detach", "-p", &target.port.to_string()])?;
-    /* 已主动提交断开，即使回读暂时失败也不应提示用户重新连接。 */
+    /* 端口归属已核实。先撤销自动恢复，再提交主动断开，避免驱动报错或超时后反向重接。 */
     if let (Some(tracker), Some(host)) = (sys.tracker(), target.host) {
         tracker.forget(host, &target.busid, target.port, false);
     }
+    sys.run(false, &["detach", "-p", &target.port.to_string()])?;
     verify(
         || ports(sys),
         |items| {

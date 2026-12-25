@@ -87,11 +87,12 @@ fn with_device_access<T>(
     let busy = || agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。");
     let _slot = match command {
         "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" | "PEER_VERSION"
-        | "RECOVERY_LIST" | "DISMISS_RECOVERY" | "SECURITY_STATUS" | "CHECK_APPROVAL" => {
+        | "DEVICE_CENTER" | "FAVORITE_RESOLVE" | "RECOVERY_LIST" | "DISMISS_RECOVERY"
+        | "SECURITY_STATUS" | "CHECK_APPROVAL" => {
             READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok())
         }
         "DISCOVER_HOSTS" => DISCOVERY_LOCK.try_lock().ok(),
-        "DIAGNOSE" => DIAGNOSTIC_LOCK.try_lock().ok(),
+        "DIAGNOSE" | "EXPORT_DIAGNOSTICS" => DIAGNOSTIC_LOCK.try_lock().ok(),
         _ => {
             let _write = AGENT_LOCK.try_write().map_err(|_| busy())?;
             return action();
@@ -99,7 +100,10 @@ fn with_device_access<T>(
     }
     .ok_or_else(busy)?;
     /* 网络发现、工具路径检查和远端列表均不访问本机硬件。 */
-    let _read = if matches!(command, "DIAGNOSE" | "DEVICE_LIST" | "PORT_LIST") {
+    let _read = if matches!(
+        command,
+        "DIAGNOSE" | "EXPORT_DIAGNOSTICS" | "DEVICE_LIST" | "PORT_LIST"
+    ) {
         Some(AGENT_LOCK.try_read().map_err(|_| busy())?)
     } else {
         None
@@ -110,13 +114,20 @@ fn with_device_access<T>(
 /** 用嵌套调用验证锁的真实持有范围，禁止在测试中启动系统工具。 */
 #[test]
 fn prevent_writes_during_inventory_or_diagnostics() {
-    for read in ["DIAGNOSE", "DEVICE_LIST", "PORT_LIST"] {
+    for read in ["DIAGNOSE", "EXPORT_DIAGNOSTICS", "DEVICE_LIST", "PORT_LIST"] {
         let nested = with_device_access(read, || with_device_access("CLAIM", || Ok(())));
         assert_eq!(nested.unwrap_err().code, "DRIVER_BUSY");
         let nested = with_device_access("RELEASE", || with_device_access(read, || Ok(())));
         assert_eq!(nested.unwrap_err().code, "DRIVER_BUSY");
     }
     assert!(with_device_access("DIAGNOSE", || with_device_access("PORT_LIST", || Ok(()))).is_ok());
+    assert!(
+        with_device_access("EXPORT_DIAGNOSTICS", || with_device_access(
+            "PORT_LIST",
+            || Ok(())
+        ))
+        .is_ok()
+    );
     assert!(
         with_device_access("CLAIM", || with_device_access("DISCOVER_HOSTS", || Ok(()))).is_ok()
     );
@@ -158,7 +169,60 @@ async fn agent_control_call(
     if window.label() != "main" {
         return Err(agent::fail("PERMISSION_DENIED", "请使用主窗口。"));
     }
+    #[cfg(windows)]
+    if command == "EXPORT_DIAGNOSTICS" {
+        let dir = window
+            .path()
+            .download_dir()
+            .map_err(|_| agent::fail("PERMISSION_DENIED", "无法定位下载目录。"))?;
+        let report = invoke_agent(command, payload).await?;
+        let filename = write_report(&dir, &report)
+            .map_err(|_| agent::fail("TRANSFER_FAILED", "请检查下载目录的写入权限和可用空间。"))?;
+        return Ok(serde_json::json!({"filename":filename}));
+    }
     invoke_agent(command, payload).await
+}
+
+/** Windows 报告保存到系统下载目录，不接收脚本传入的路径。 */
+#[cfg(windows)]
+fn write_report(dir: &std::path::Path, report: &serde_json::Value) -> std::io::Result<String> {
+    use std::io::Write;
+    let nonce = getrandom::u64().map_err(|_| std::io::ErrorKind::Other)?;
+    let name = format!("PortBridge-diagnostics-{nonce:016x}.json");
+    let path = dir.join(&name);
+    let data = serde_json::to_vec_pretty(report)?;
+    let mut file = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(&path)?;
+    if let Err(e) = file.write_all(&data).and_then(|_| file.sync_all()) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(name)
+}
+
+/** 临时目录验证固定文件名、连续导出不覆盖及内容可读性。 */
+#[cfg(windows)]
+#[test]
+fn diagnostics_export_creates_unique_json() {
+    let dir = std::env::temp_dir().join(format!("pb-report-{:x}", getrandom::u64().unwrap()));
+    std::fs::create_dir(&dir).unwrap();
+    let data = serde_json::json!({"sessionCount":1});
+    let first = write_report(&dir, &data).unwrap();
+    let next = write_report(&dir, &data).unwrap();
+    assert_ne!(first, next);
+    for name in [first, next] {
+        assert!(name.starts_with("PortBridge-") && name.ends_with(".json"));
+        let file = dir.join(&name);
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).unwrap(),
+            data
+        );
+        std::fs::remove_file(file).unwrap();
+    }
+    std::fs::remove_dir(dir).unwrap();
 }
 
 /** 按平台挂接原生半透明侧栏材质，失败时安全降级不影响窗口启动 */

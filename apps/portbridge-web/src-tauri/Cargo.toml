@@ -3,7 +3,7 @@
 
 [package]
 name = "portbridge"
-version = "0.4.3"
+version = "0.5.0"
 description = "PortBridge USB Bridge 跨平台桌面控制台壳"
 edition = "2021"
 rust-version = "1.77"
@@ -41,4 +41,4 @@ tokio = { version = "1", features = ["rt-multi-thread", "io-util", "net", "time"
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
 tauri = { version = "2", features = ["tray-icon"] }
 winreg = "0.56"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_System_Services", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_Security_WinTrust", "Win32_Security_Cryptography", "Win32_UI_Shell", "Win32_System_Services", "Win32_System_Threading", "Win32_Networking_WinSock", "Win32_System_IO"] }

@@ -398,6 +398,12 @@ fn independent_reads_and_write_deadline() {
 fn write_covers_monitor_and_confirmation() {
     assert!(pipe_timeout("CLAIM").unwrap() > 8 + 9 + 6 * 8 + 2);
     assert_eq!(pipe_timeout("RESUME_CLAIM"), pipe_timeout("CLAIM"));
+    /* 用户写操作不得阻塞等待数十秒的后台恢复，避免连带销毁整个管道。 */
+    let lock = Mutex::new(());
+    let guard = driver_slot(&lock).unwrap();
+    assert_eq!(driver_slot(&lock).unwrap_err().code, "DRIVER_BUSY");
+    drop(guard);
+    assert!(driver_slot(&lock).is_ok());
 }
 
 /** 无会话状态的读取使用独立阻塞线程，保留网关读锁、参数白名单和工具超时。 */
@@ -426,15 +432,39 @@ pub(crate) fn call(command: String, payload: Value) -> Result<Value> {
     result?
 }
 
+/** 等待短时端口枚举，若后台仍在进行驱动操作则明确返回忙碌，不阻塞至管道超时。 */
+fn driver_slot(lock: &Mutex<()>) -> Result<std::sync::MutexGuard<'_, ()>> {
+    let start = Instant::now();
+    loop {
+        match lock.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::WouldBlock)
+                if start.elapsed() < Duration::from_millis(500) =>
+            {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => return Err(fail("DRIVER_BUSY", "正在检查端口或恢复连接，请稍后重试。")),
+        }
+    }
+}
+
 /** 监控端口枚举与设备变更互斥，查询发现和渲染无需持有监控锁。 */
 fn handle(raw: &[u8]) -> Result<Value> {
     let req: Envelope = serde_json::from_slice(raw)
         .map_err(|_| fail("INVALID_ARGUMENT", "无法读取本地 IPC 请求。"))?;
     let _guard = if matches!(
         req.command.as_str(),
-        "CLAIM" | "RESUME_CLAIM" | "RELEASE" | "EXPORT_DEVICE" | "UNEXPORT_DEVICE"
+        "CLAIM"
+            | "RESUME_CLAIM"
+            | "RELEASE"
+            | "EXPORT_DEVICE"
+            | "UNEXPORT_DEVICE"
+            | "FAVORITE_SET"
+            | "FAVORITE_RESOLVE"
+            | "DISMISS_RECOVERY"
+            | "REVOKE_PEER"
     ) {
-        Native.tracker().map(|t| t.1.lock().unwrap())
+        Native.tracker().map(|t| driver_slot(&t.1)).transpose()?
     } else {
         None
     };

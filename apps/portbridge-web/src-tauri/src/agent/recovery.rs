@@ -1,5 +1,5 @@
 /*!
- * 只为当前会话已确认的接入建立监视。丢失后每轮复查一个目标，不写驱动、不保存设备标识。
+ * 每轮只复查一个已核实的会话。仅 Windows 0.5 双端满足恢复条件时允许一次受管重接。
  */
 use super::{ports, Backend, Device, Native, Port};
 use serde::Serialize;
@@ -13,6 +13,8 @@ use std::{
 /** 身份摘要只用于内部比对，界面只收到原地址、接口、端口和状态。 */
 #[derive(Clone, Serialize)]
 struct Watch {
+    #[serde(skip)]
+    peer: Option<String>,
     host: Ipv4Addr,
     busid: String,
     port: u16,
@@ -51,15 +53,32 @@ pub(super) fn list(sys: &impl Backend) -> Value {
 }
 
 impl Tracker {
+    /** 写入前复查原监视记录。主动断开、忽略和重新接入都会使旧记录失效。 */
+    #[cfg(windows)]
+    pub(super) fn pending(&self, id: &str, port: u16) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|w| w.id == id && w.port == port && w.state.is_some())
+    }
     /** 相同目标被重新确认时移除原提示。优先淘汰最早的断线记录。 */
     pub(super) fn watch(&self, host: Ipv4Addr, d: &Device, port: u16) {
+        self.watch_for(host, d, port, None);
+    }
+
+    /** 记录端口的授权主体。同一电脑更换地址后仍使用证书指纹识别监控项。 */
+    pub(super) fn watch_for(&self, host: Ipv4Addr, d: &Device, port: u16, peer: Option<String>) {
         let mut watches = self.0.lock().unwrap();
-        watches.retain(|w| w.host != host || w.busid != d.busid);
+        watches.retain(|w| {
+            w.busid != d.busid || (w.host != host && (peer.is_none() || w.peer != peer))
+        });
         if watches.len() >= 256 {
             let oldest = watches.iter().position(|w| w.state.is_some()).unwrap_or(0);
             watches.remove(oldest);
         }
         watches.push(Watch {
+            peer,
             host,
             busid: d.busid.clone(),
             port,
@@ -68,10 +87,27 @@ impl Tracker {
         });
     }
 
+    /** 撤销时只按配对证书删除监视，包括已离线或已变更地址的条目。 */
+    #[cfg(windows)]
+    pub(super) fn forget_peer(&self, peer: &str) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|w| w.peer.as_deref() != Some(peer));
+    }
+
     /** 忽略操作只能删除失联提示，过期页面不能取消正在使用的连接监控。 */
     pub(super) fn forget(&self, host: Ipv4Addr, busid: &str, port: u16, lost_only: bool) {
         self.0.lock().unwrap().retain(|w| {
-            w.host != host || w.busid != busid || w.port != port || (lost_only && w.state.is_none())
+            let keep = w.host != host
+                || w.busid != busid
+                || w.port != port
+                || (lost_only && w.state.is_none());
+            #[cfg(windows)]
+            if !keep {
+                super::secure::cancel_recovery(&w.id, w.port);
+            }
+            keep
         });
     }
 
@@ -95,6 +131,12 @@ impl Tracker {
         Some(next)
     }
 
+    /** 测试空端口快照，不访问生产驱动。 */
+    #[cfg(all(test, windows))]
+    pub(super) fn simulate_loss(&self) {
+        self.update(&[]);
+    }
+
     /** 本地端口快照与写入互斥。网络查询在锁外完成，过期结果不得覆盖新接入。 */
     pub(super) fn tick(&self, sys: &impl Backend) {
         if self.0.lock().unwrap().is_empty() {
@@ -112,6 +154,12 @@ impl Tracker {
             };
             next
         };
+        #[cfg(windows)]
+        if sys.secured()
+            && super::secure::recover(self, target.host, &target.busid, &target.id, target.port)
+        {
+            return;
+        }
         let state = if sys.addresses().contains(&target.host) {
             "offline"
         } else {

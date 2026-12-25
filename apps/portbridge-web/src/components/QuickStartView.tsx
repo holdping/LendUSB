@@ -62,6 +62,8 @@ export interface QuickStartViewProps {
   disableStartShareReason?: string;
   /** 接入页安全引导与配对面板插槽 */
   securityHintSlot?: ReactNode;
+  /** 0.5.0 接入页收藏常用地址快捷查找插槽 */
+  favoriteHostsSlot?: ReactNode;
   /** 0.4.1 当前处于等待对方授权流程的设备 ID 与状态 */
   approvalWaitDeviceId?: string;
   approvalWaitStatus?: "waiting" | "resuming" | "cancelling" | null;
@@ -98,6 +100,7 @@ export function QuickStartView({
   disableStartShare = false,
   disableStartShareReason = "",
   securityHintSlot,
+  favoriteHostsSlot,
   approvalWaitDeviceId = "",
   approvalWaitStatus = null
 }: QuickStartViewProps) {
@@ -277,6 +280,8 @@ export function QuickStartView({
                   {addressCheck.message}
                 </div>
               )}
+
+              {!source && favoriteHostsSlot}
 
               {/* 已接入设备的主机由历史面板展示，此处只保留其余成功查找记录。 */}
               {!source && recentHosts.length > 0 && (

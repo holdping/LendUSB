@@ -26,6 +26,9 @@ struct Event {
 /** 整体交给 DPAPI，只有显式的长期策略才能在重启后恢复。 */
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub(super) struct Saved {
+    /** 旧版状态不含收藏，默认空集合，受原有 DPAPI 保护。 */
+    #[serde(default)]
+    pub favorites: BTreeMap<String, center::Target>,
     pub peers: BTreeMap<String, Peer>,
     pub paused: bool,
     events: VecDeque<Event>,
@@ -113,6 +116,8 @@ pub(super) struct State {
     pub code: Option<(Ipv4Addr, String, Instant, u8)>,
     approvals: BTreeMap<Key, Approval>,
     active: BTreeMap<String, Lease>,
+    /** 只为已中断的长期授权连接保留短时间窗口。重启后不还原。 */
+    interrupted: BTreeMap<Key, Instant>,
     seq: u64,
 }
 
@@ -174,6 +179,7 @@ impl State {
 
     /** 同一份状态报告用同一个时点清理过期项与计算显示时间。 */
     fn expire_at(&mut self, now: Instant) {
+        self.interrupted.retain(|_, deadline| *deadline > now);
         self.requests.retain(|_, d| *d > now);
         self.approvals.retain(|_, a| a.deadline > now);
         if self.code.as_ref().is_some_and(|(_, _, d, _)| *d <= now) {
@@ -316,6 +322,7 @@ impl State {
 
     /** 移除对应申请后分配独占序号。旧的关闭通知无法释放新租约。 */
     fn lease(&mut self, item: &Access) -> (u64, oneshot::Receiver<()>) {
+        self.interrupted.retain(|(_, id), _| id != &item.id);
         self.approvals.remove(&(item.peer.clone(), item.id.clone()));
         self.seq += 1;
         let (stop, rx) = oneshot::channel();
@@ -347,6 +354,7 @@ impl State {
 
     /** 一次许可只能授予当前申请；收紧策略立即关闭存量连接。 */
     pub fn set(&mut self, peer: &str, id: &str, policy: Policy) -> Result<()> {
+        self.interrupted.remove(&(peer.to_owned(), id.to_owned()));
         self.expire();
         let ip = self.peer(peer)?.host;
         let key = (peer.to_owned(), id.to_owned());
@@ -413,6 +421,37 @@ impl State {
         }
     }
 
+    /** 只给仍持有原租约且始终允许的对端一次恢复机会。主动结束的租约已经被删除。 */
+    pub fn interrupted(&mut self, item: &Access, seq: u64) {
+        if self
+            .active
+            .get(&item.id)
+            .is_some_and(|lease| lease.seq == seq && lease.item.peer == item.peer)
+        {
+            self.finish(item, seq);
+            self.expire();
+            if self.preflight(item).ok() == Some(Policy::Always) && self.interrupted.len() < 128 {
+                self.interrupted.insert(
+                    (item.peer.clone(), item.id.clone()),
+                    Instant::now() + Duration::from_secs(180),
+                );
+            }
+        }
+    }
+    /** 恢复绝不借用一次许可，也不能创建待审批项。检查和消费同处一个事务。 */
+    pub fn restore(&mut self, item: &Access) -> Result<(u64, oneshot::Receiver<()>)> {
+        self.expire();
+        if self.preflight(item)? != Policy::Always
+            || self
+                .interrupted
+                .remove(&(item.peer.clone(), item.id.clone()))
+                .is_none()
+        {
+            return Err(gone());
+        }
+        Ok(self.lease(item))
+    }
+
     /** 对指定电脑和指定设备双重匹配，禁止按地址批量操作。 */
     pub fn end(&mut self, peer: &str, id: &str) -> Result<()> {
         if !self.active.get(id).is_some_and(|a| a.item.peer == peer) {
@@ -428,6 +467,8 @@ impl State {
     /** 撤销同时使挂起申请、一次许可和该电脑的租约失效。 */
     pub fn revoke(&mut self, key: &str) -> Result<()> {
         let old = self.saved.peers.remove(key).ok_or_else(unpaired)?;
+        self.saved.favorites.retain(|_, f| f.peer != key);
+        self.interrupted.retain(|(peer, _), _| peer != key);
         self.approvals.retain(|(peer, _), _| peer != key);
         let ids = self
             .active
@@ -448,6 +489,7 @@ impl State {
 
     /** 停止时通知全部转发任务，清空短期凭证。永久授权随显式恢复重新启用。 */
     pub fn stop(&mut self) {
+        self.interrupted.clear();
         for (_, s) in std::mem::take(&mut self.active) {
             let _ = s.stop.send(());
         }

@@ -1050,5 +1050,402 @@ const assert = require("node:assert/strict");
     assert.deepEqual(recErrors, []);
     await recPage.close();
     console.log("PASS v0.4.3 same-page reconnect, risk confirm, failure preservation, inline wait & removal");
+
+    /* =====================================================================
+     * 0.5.0 Windows 设备收藏、实时传输监控、断网自动恢复开关、诊断报告导出与托盘事件
+     * 独立受控页面，完整模拟 @tauri-apps/api/event 监听回调与注销。
+     * ===================================================================== */
+    const v5Page = await browser.newPage({viewport:{width:1220,height:760}});
+    const v5Errors = [];
+    v5Page.setDefaultTimeout(8500);
+    v5Page.on("pageerror", e => { v5Errors.push(e.message); console.log(e.message); });
+    await v5Page.route("**/*", route => {
+      const {hostname,pathname} = new URL(route.request().url());
+      if (hostname!=="portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({path:path.join(__dirname,"../dist",pathname==="/" ? "index.html" : pathname)});
+    });
+    await v5Page.addInitScript(() => {
+      const host = "192.168.88.61";
+      const serial = {
+        id:"3".repeat(64), busid:"7-2", vidPid:"1a86:55d3",
+        name:"USB-Enhanced-SERIAL CH343", allowed:true, forced:false, state:"remote", client:null
+      };
+      const disk = {
+        id:"4".repeat(64), busid:"2-1", vidPid:"0781:5581",
+        name:"SanDisk USB 大容量存储", allowed:true, forced:false, state:"remote", client:null
+      };
+      const keySerial = "a".repeat(64);
+      const keyDisk = "b".repeat(64);
+      let cbSeq = 1;
+      const callbacks = new Map();
+      const listeners = new Map();
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+        unregisterListener: (event, eventId) => {
+          const list = listeners.get(event) || [];
+          listeners.set(event, list.filter(item => item.eventId !== eventId));
+        }
+      };
+      window.__emitTrayDevice = (payload) => {
+        const list = listeners.get("portbridge-device") || [];
+        for (const item of list) {
+          const cb = callbacks.get(item.handlerId);
+          if (cb) cb({event:"portbridge-device", id:item.eventId, payload});
+        }
+      };
+      window.__v5ListenerCount = () => (listeners.get("portbridge-device") || []).length;
+      window.v5Calls = [];
+      window.v5Ports = [{host, busid:serial.busid, port:1}];
+      window.v5NextPort = 2;
+      window.v5Favorites = [];
+      window.v5ResolveMode = "ok";
+      window.v5ClaimMode = "ok";
+      window.v5ReportErr = false;
+      window.v5NoClientTool = false;
+      window.v5CheckCount = 0;
+      window.v5Ticket = "";
+      window.v5Sessions = [{
+        key:keySerial, host, busid:serial.busid, port:1, name:serial.name, vidPid:serial.vidPid,
+        elapsedMs:185_000, upBytes:4096, downBytes:1_572_864, upBps:1536, downBps:262_144,
+        rttUs:1450, usbP95Us:null, interruptions:1, encrypted:true, autoEligible:true
+      }];
+      window.v5Security = {
+        fingerprint:"AABBCCDD11223344EEFF001122334455",
+        guarded:true, listening:true, paused:false, autostart:false,
+        peers:[{peer:"peer-win-a", host, policies:{[serial.id]:"always", [disk.id]:"always"}}],
+        pairing:[], pairingExpiresAtMs:{}, codeHost:null, codeExpiresAtMs:null,
+        pending:[], active:[], events:[]
+      };
+      const syncStates = () => {
+        window.v5Favorites = window.v5Favorites.map(fav => {
+          const live = window.v5Sessions.find(s => s.key === fav.key);
+          return {...fav, state: live ? "connected" : fav.autoEligible ? "saved" : "manual"};
+        });
+      };
+      window.__TAURI_INTERNALS__ = {
+        transformCallback: (fn) => {
+          const id = cbSeq++;
+          callbacks.set(id, fn);
+          return id;
+        },
+        invoke: async (cmd, args) => {
+          if (cmd === "plugin:event|listen") {
+            const eventId = cbSeq++;
+            const list = listeners.get(args.event) || [];
+            list.push({eventId, handlerId:args.handler});
+            listeners.set(args.event, list);
+            return eventId;
+          }
+          if (cmd === "plugin:event|unlisten") return null;
+          if (cmd === "agent_ipc_status") {
+            return {
+              connected:true, protocolVersion:1, appVersion:"0.5.0", resident:true, trayActive:true,
+              platform:"WINDOWS", addresses:["192.168.88.12"], hostTool:true, clientTool:!window.v5NoClientTool, endpoint:"stdio://usbbridge-agent"
+            };
+          }
+          const {command, payload} = args;
+          window.v5Calls.push({command, payload});
+          switch (command) {
+            case "DEVICE_LIST": return [];
+            case "RECOVERY_LIST": return [];
+            case "SECURITY_STATUS": return JSON.parse(JSON.stringify(window.v5Security));
+            case "DISCOVER_HOSTS": return [{name:"工位共享电脑", host, appVersion:"0.5.0"}];
+            case "PEER_VERSION": return "0.5.0";
+            case "REMOTE_LIST": return [serial, disk];
+            case "PORT_LIST": return JSON.parse(JSON.stringify(window.v5Ports));
+            case "DEVICE_CENTER":
+              syncStates();
+              return JSON.parse(JSON.stringify({favorites:window.v5Favorites, sessions:window.v5Sessions}));
+            case "FAVORITE_SET": {
+              const {key, enabled, autoRecover} = payload;
+              if (!enabled) {
+                window.v5Favorites = window.v5Favorites.filter(f => f.key !== key);
+              } else {
+                const exist = window.v5Favorites.find(f => f.key === key);
+                const live = window.v5Sessions.find(s => s.key === key);
+                const meta = live || (key === keyDisk ? {host, busid:disk.busid, name:disk.name, vidPid:disk.vidPid, autoEligible:false} : null);
+                if (!exist && meta) {
+                  window.v5Favorites.push({
+                    key, host:meta.host, busid:meta.busid, name:meta.name, vidPid:meta.vidPid,
+                    autoRecover:Boolean(autoRecover && meta.autoEligible), autoEligible:Boolean(meta.autoEligible),
+                    state: live ? "connected" : meta.autoEligible ? "saved" : "manual"
+                  });
+                } else if (exist) {
+                  exist.autoRecover = Boolean(autoRecover && exist.autoEligible);
+                }
+              }
+              syncStates();
+              return JSON.parse(JSON.stringify({favorites:window.v5Favorites, sessions:window.v5Sessions}));
+            }
+            case "FAVORITE_RESOLVE":
+              if (window.v5ResolveMode === "gone") {
+                throw {detailId:"v5-gone", code:"DEVICE_GONE", retryable:false, message:"原设备已拔出或身份已变更"};
+              }
+              if (payload.key === keyDisk) return {host, device:disk};
+              if (payload.key === keySerial) return {host, device:serial};
+              throw {detailId:"v5-miss", code:"DEVICE_GONE", retryable:false, message:"收藏不存在"};
+            case "CLAIM": {
+              const dev = payload.id === serial.id ? serial : disk;
+              const key = payload.id === serial.id ? keySerial : keyDisk;
+              if (window.v5ClaimMode === "ticket_approve") {
+                window.v5CheckCount = 0;
+                window.v5Ticket = "f".repeat(64);
+                return {ticket:window.v5Ticket};
+              }
+              const port = window.v5NextPort++;
+              window.v5Ports.push({host, busid:dev.busid, port});
+              window.v5Sessions.push({
+                key, host, busid:dev.busid, port, name:dev.name, vidPid:dev.vidPid,
+                elapsedMs:5000, upBytes:128, downBytes:256, upBps:64, downBps:128,
+                rttUs:980, usbP95Us:null, interruptions:0, encrypted:true, autoEligible:key === keySerial
+              });
+              syncStates();
+              return JSON.parse(JSON.stringify(window.v5Ports));
+            }
+            case "CHECK_APPROVAL":
+              window.v5CheckCount += 1;
+              return window.v5CheckCount >= 2 ? "approved" : "waiting";
+            case "RESUME_CLAIM": {
+              const dev = payload.id === serial.id ? serial : disk;
+              const key = payload.id === serial.id ? keySerial : keyDisk;
+              const port = window.v5NextPort++;
+              window.v5Ports.push({host, busid:dev.busid, port});
+              window.v5Sessions.push({
+                key, host, busid:dev.busid, port, name:dev.name, vidPid:dev.vidPid,
+                elapsedMs:1000, upBytes:0, downBytes:0, upBps:0, downBps:0,
+                rttUs:1100, usbP95Us:null, interruptions:0, encrypted:true, autoEligible:key === keySerial
+              });
+              syncStates();
+              return JSON.parse(JSON.stringify(window.v5Ports));
+            }
+            case "CANCEL_CLAIM":
+              return true;
+            case "RELEASE": {
+              const idx = window.v5Ports.findIndex(
+                p => p.host === payload.host && p.busid === payload.busid && p.port === payload.port
+              );
+              if (idx < 0) throw Error("missing release");
+              window.v5Ports.splice(idx, 1);
+              window.v5Sessions = window.v5Sessions.filter(s => s.port !== payload.port);
+              syncStates();
+              return JSON.parse(JSON.stringify(window.v5Ports));
+            }
+            case "DIAGNOSE":
+              return [
+                {id:"network", label:"局域网", state:"ok", detail:"检测到 1 个私网 IPv4 地址。"},
+                {id:"usbipd", label:"共享服务", state:"ok", detail:"usbipd 正在运行。"}
+              ];
+            case "EXPORT_DIAGNOSTICS":
+              if (window.v5ReportErr) {
+                throw {detailId:"v5-rep-err", code:"DRIVER_BUSY", retryable:true, message:"诊断导出繁忙，请稍后重试"};
+              }
+              return {filename:"portbridge-diagnostics-20261225.json"};
+            default:
+              throw Error("unexpected v5 command " + command);
+          }
+        }
+      };
+    });
+    const snapV5 = async name => {
+      if (!process.env.PB_SCREENSHOTS) return;
+      await v5Page.waitForTimeout(220);
+      await v5Page.screenshot({path:path.join(process.env.PB_SCREENSHOTS, "qa-v50-"+name+".png"), fullPage:true});
+    };
+    const countV5 = cmd => v5Page.evaluate(c => window.v5Calls.filter(v => v.command === c).length, cmd);
+    const btnV5 = name => v5Page.getByRole("button", {name, exact:true});
+    const topRefreshV5 = () => v5Page.locator("header").getByRole("button", {name:"刷新", exact:true});
+
+    /* 进入已接入设备页，验证无 remembered 时显示 session.name 与展开详情 */
+    await v5Page.goto("http://portbridge.test/");
+    await v5Page.waitForFunction(() => window.__v5ListenerCount() === 1);
+    await v5Page.locator(".nav-item").nth(2).click();
+    await v5Page.locator(".pbc-telemetry-strip").waitFor();
+    assert.match(await v5Page.locator(".pbc-port-row").first().innerText(), /USB-Enhanced-SERIAL CH343/);
+    assert.match(await v5Page.locator(".pbc-telemetry-strip").innerText(), /1\.5 KB\/s/);
+    assert.match(await v5Page.locator(".pbc-telemetry-strip").innerText(), /256\.0 KB\/s/);
+    assert.match(await v5Page.locator(".pbc-telemetry-strip").innerText(), /加密/);
+    assert.match(await v5Page.locator(".pbc-telemetry-strip").innerText(), /网络延迟低/);
+    await snapV5("ports");
+    await btnV5("详情").click();
+    await v5Page.locator(".pbc-telemetry-detail").waitFor();
+    const detailText = await v5Page.locator(".pbc-telemetry-detail").innerText();
+    assert.match(detailText, /1\.5 ms/);
+    assert.match(detailText, /USB P95/);
+    assert.match(detailText, /未测/);
+    assert.match(detailText, /TLS 加密/);
+    await snapV5("detail");
+
+    /* 收藏当前串口（默认 autoRecover=false），验证设备行「已收藏」为只读标签而非按钮 */
+    await btnV5("收藏").click();
+    await v5Page.locator(".pbc-favorites-section").waitFor();
+    assert.equal(await v5Page.locator(".pbc-telemetry-strip button").filter({hasText:"已收藏"}).count(), 0);
+    assert.equal(await v5Page.locator(".pbc-telemetry-strip .pbc-fav-tag").innerText(), "已收藏");
+    const firstFavSave = await v5Page.evaluate(() => window.v5Calls.find(v => v.command === "FAVORITE_SET")?.payload);
+    assert.deepEqual(firstFavSave, {key:"a".repeat(64), enabled:true, autoRecover:false});
+    await v5Page.locator(".pbc-favorites-section .pbc-switch-input").first().click();
+    await v5Page.waitForFunction(() =>
+      window.v5Calls.some(v => v.command === "FAVORITE_SET" && v.payload.autoRecover === true)
+    );
+
+    /* 注入一台高风险且 autoEligible=false 的收藏，校验合并准确原因、只读提示且不重复显示不建议 */
+    await v5Page.evaluate(() => {
+      window.v5Favorites.push({
+        key:"b".repeat(64), host:"192.168.88.61", busid:"2-1",
+        name:"SanDisk USB 大容量存储", vidPid:"0781:5581",
+        autoRecover:false, autoEligible:false, state:"manual"
+      });
+    });
+    await btnV5("刷新").click();
+    const diskFavRow = v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"SanDisk"});
+    await diskFavRow.waitFor();
+    assert.equal(await diskFavRow.locator(".pbc-switch-input").count(), 0);
+    assert.match(await diskFavRow.innerText(), /仅支持手动接入/);
+    assert.doesNotMatch(await diskFavRow.innerText(), /不建议开启断网自动恢复/);
+    await snapV5("favorites");
+
+    /* 手动断开串口，验证收藏行与 0.4.3 快捷项去重且支持 resolve -> CLAIM（审批票据原地等待） */
+    await v5Page.locator(".pbc-port-row, .policy-row").filter({hasText:"7-2"}).first().getByRole("button", {name:"断开连接", exact:true}).click();
+    await v5Page.locator("dialog .btn-danger").click();
+    await v5Page.waitForFunction(() => window.v5Ports.length === 0);
+    await v5Page.locator(".pbc-favorites-section").getByRole("button", {name:"接入", exact:true}).first().waitFor();
+    assert.equal(await v5Page.locator(".reconnect-list-section").count(), 0);
+
+    /* resolve 失败（DEVICE_GONE）不发送 CLAIM，保留列表且附「重新查找设备」入口 */
+    const claimsBeforeGone = await countV5("CLAIM");
+    await v5Page.evaluate(() => { window.v5ResolveMode = "gone"; });
+    await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"CH343"}).getByRole("button", {name:"接入", exact:true}).click();
+    await v5Page.locator(".error-banner").waitFor();
+    assert.equal(await v5Page.locator(".error-banner").getByRole("button", {name:"重新查找设备", exact:true}).count(), 1);
+    assert.equal(await countV5("CLAIM"), claimsBeforeGone);
+
+    /* 托盘触发普通串口 connect 也必须先弹出确认框，确认前及取消后不发送 CLAIM */
+    await v5Page.evaluate(() => { window.v5ResolveMode = "ok"; window.v5ClaimMode = "ok"; });
+    await v5Page.evaluate(() => window.__emitTrayDevice({key:"a".repeat(64), action:"connect"}));
+    await v5Page.locator("dialog").waitFor();
+    const serialTrayDialogText = await v5Page.locator("dialog").innerText();
+    assert.match(serialTrayDialogText, /192\.168\.88\.61/);
+    assert.match(serialTrayDialogText, /CH343/);
+    assert.match(serialTrayDialogText, /7-2/);
+    assert.equal(await countV5("CLAIM"), claimsBeforeGone);
+    await v5Page.locator("dialog").getByRole("button", {name:"取消", exact:true}).click();
+    assert.equal(await countV5("CLAIM"), claimsBeforeGone);
+
+    /* 无 clientTool 时禁用收藏接入、展示「打开诊断」并保留移除可用；托盘同理拦截 */
+    await v5Page.evaluate(() => { window.v5NoClientTool = true; });
+    await btnV5("刷新").click();
+    await v5Page.locator(".pbc-favorites-section").getByRole("button", {name:"打开诊断", exact:true}).waitFor();
+    assert.equal(await diskFavRow.getByRole("button", {name:"接入", exact:true}).isDisabled(), true);
+    assert.equal(await diskFavRow.getByRole("button", {name:"取消收藏", exact:true}).isDisabled(), false);
+    const resolvesBeforeNoClientTray = await countV5("FAVORITE_RESOLVE");
+    await v5Page.evaluate(() => window.__emitTrayDevice({key:"a".repeat(64), action:"connect"}));
+    await v5Page.waitForTimeout(200);
+    assert.equal(await countV5("FAVORITE_RESOLVE"), resolvesBeforeNoClientTray);
+    await v5Page.evaluate(() => { window.v5NoClientTool = false; });
+    await topRefreshV5().click();
+
+    /* 移除报错的收藏项应清除该项残留错误（先模拟 CH343 resolve 失败再验证普通无自启移除或带确认移除） */
+    await v5Page.evaluate(() => { window.v5ResolveMode = "gone"; });
+    await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"CH343"}).getByRole("button", {name:"接入", exact:true}).click();
+    await v5Page.locator(".error-banner").waitFor();
+
+    /* 已开启 autoRecover 的收藏取消收藏时必须确认并写明连带关闭、不主动断开 */
+    await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"CH343"}).getByRole("button", {name:"取消收藏", exact:true}).click();
+    await v5Page.locator("dialog").waitFor();
+    assert.match(await v5Page.locator("dialog").innerText(), /关闭.*自动恢复/);
+    assert.match(await v5Page.locator("dialog").innerText(), /不会主动断开/);
+    await v5Page.locator("dialog").getByRole("button", {name:"取消", exact:true}).click();
+    assert.equal(await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"CH343"}).count(), 1);
+    /* 移除无自启的 SanDisk 前先触发其报错，移除后断言残留错误横幅消失 */
+    await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"SanDisk"}).getByRole("button", {name:"接入", exact:true}).click();
+    await v5Page.locator(".error-banner").waitFor();
+    await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"SanDisk"}).getByRole("button", {name:"取消收藏", exact:true}).click();
+    await v5Page.waitForFunction(() => document.querySelectorAll(".error-banner").length === 0);
+    /* 恢复 SanDisk 收藏供后续托盘高风险接入测试使用 */
+    await v5Page.evaluate(() => {
+      window.v5Favorites.push({
+        key:"b".repeat(64), host:"192.168.88.61", busid:"2-1",
+        name:"SanDisk USB 大容量存储", vidPid:"0781:5581",
+        autoRecover:false, autoEligible:false, state:"manual"
+      });
+    });
+    await topRefreshV5().click();
+    await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"SanDisk"}).waitFor();
+
+    /* resolve 成功 + ticket_approve 原地等待完成 */
+    await v5Page.evaluate(() => { window.v5ResolveMode = "ok"; window.v5ClaimMode = "ticket_approve"; });
+    await v5Page.locator(".pbc-favorites-section .policy-row").filter({hasText:"CH343"}).getByRole("button", {name:"接入", exact:true}).click();
+    await v5Page.locator(".pbs-pair-panel").waitFor();
+    await v5Page.waitForFunction(() => window.v5Ports.length === 1);
+    assert.equal(await countV5("RESUME_CLAIM"), 1);
+
+    /* 接入页验证收藏常用地址（点击仅查找不接入） */
+    await v5Page.locator(".nav-item").nth(1).click();
+    await v5Page.locator(".pbc-fav-hosts").waitFor();
+    assert.match(await v5Page.locator(".pbc-fav-hosts").innerText(), /192\.168\.88\.61/);
+    await snapV5("connect");
+    const claimsBeforeHostPick = await countV5("CLAIM");
+    await v5Page.locator(".pbc-fav-hosts button").first().click();
+    await v5Page.locator(".live-row").first().waitFor();
+    assert.equal(await countV5("CLAIM"), claimsBeforeHostPick);
+
+    /* 未看端口页时从托盘触发 disconnect -> 切到端口页弹出断开确认；确认后托盘触发 connect -> 高风险弹出确认 */
+    await v5Page.locator(".nav-item").nth(4).click();
+    await v5Page.evaluate(() => window.__emitTrayDevice({key:"a".repeat(64), action:"disconnect"}));
+    await v5Page.locator("dialog").waitFor();
+    assert.match(await v5Page.locator("dialog").innerText(), /确认断开连接/);
+    await v5Page.locator("dialog .btn-danger").click();
+    await v5Page.waitForFunction(() => window.v5Ports.length === 0);
+
+    /* 托盘触发高风险存储接入 -> 必须经过风险确认框 */
+    await v5Page.evaluate(() => { window.v5ClaimMode = "ok"; });
+    await v5Page.locator(".nav-item").nth(4).click();
+    await v5Page.evaluate(() => window.__emitTrayDevice({key:"b".repeat(64), action:"connect"}));
+    await v5Page.locator("dialog").waitFor();
+    assert.match(await v5Page.locator("dialog").innerText(), /卸载卷/);
+    /* 弹窗打开（繁忙）时再次发托盘事件应被禁止 */
+    const resolvesDuringModal = await countV5("FAVORITE_RESOLVE");
+    await v5Page.evaluate(() => window.__emitTrayDevice({key:"a".repeat(64), action:"connect"}));
+    await v5Page.waitForTimeout(200);
+    assert.equal(await countV5("FAVORITE_RESOLVE"), resolvesDuringModal);
+    await v5Page.locator("dialog").getByRole("button", {name:"取消", exact:true}).click();
+
+    /* 诊断页导出脱敏报告成功与失败提示（明确告知脱敏不含敏感数据） */
+    await v5Page.locator(".nav-item").nth(4).click();
+    await btnV5("导出脱敏报告").click();
+    await v5Page.getByText(/portbridge-diagnostics-20261225\.json/).waitFor();
+    assert.match(await v5Page.locator(".pbc-report-notice").innerText(), /不含 IP.*设备名.*证书.*USB/);
+    await snapV5("diagnose");
+    await v5Page.evaluate(() => { window.v5ReportErr = true; });
+    await btnV5("导出脱敏报告").click();
+    await v5Page.getByText(/诊断导出繁忙/).waitFor();
+
+    /* 900x620 / 390x844 / 深色布局截图（零横向溢出） */
+    await v5Page.evaluate(() => {
+      window.v5Ports = [{host:"192.168.88.61", busid:"7-2", port:1}];
+      window.v5Sessions = [{
+        key:"a".repeat(64), host:"192.168.88.61", busid:"7-2", port:1,
+        name:"USB-Enhanced-SERIAL CH343", vidPid:"1a86:55d3",
+        elapsedMs:185_000, upBytes:4096, downBytes:1_572_864, upBps:1536, downBps:262_144,
+        rttUs:1450, usbP95Us:null, interruptions:1, encrypted:true, autoEligible:true
+      }];
+    });
+    await v5Page.locator(".nav-item").nth(2).click();
+    await v5Page.locator(".pbc-telemetry-strip").waitFor();
+    for (const [width, height] of [[900, 620], [390, 844]]) {
+      await v5Page.setViewportSize({width, height});
+      await v5Page.waitForTimeout(220);
+      assert(await v5Page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await snapV5(String(width));
+    }
+    await v5Page.setViewportSize({width:1220, height:760});
+    await v5Page.locator(".topbar-right button").first().click();
+    await v5Page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    if (await v5Page.locator(".pbc-telemetry-detail").count() === 0) {
+      await btnV5("详情").click();
+      await v5Page.locator(".pbc-telemetry-detail").waitFor();
+    }
+    await snapV5("dark");
+    assert.deepEqual(v5Errors, []);
+    await v5Page.close();
+    console.log("PASS v0.5.0 device center, telemetry, favorites, auto-recover, report export & tray events");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

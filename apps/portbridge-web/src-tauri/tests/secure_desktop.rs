@@ -56,6 +56,26 @@ fn reject_invalid_security_requests() {
 #[test]
 fn windows_single_frame_cannot_bypass_resident() {
     /* 即使字段全部有效，也禁止绕过常驻 Agent 直接查询、取消或续接。 */
+    /* 收藏与统计必须在持有本机用户锁的常驻进程执行，拒绝自由路径或伪造来源。 */
+    for (cmd, args) in [
+        ("DEVICE_CENTER", json!({})),
+        (
+            "FAVORITE_SET",
+            json!({"key":"a".repeat(64),"enabled":true,"autoRecover":false}),
+        ),
+        ("FAVORITE_RESOLVE", json!({"key":"a".repeat(64)})),
+        ("EXPORT_DIAGNOSTICS", json!({})),
+    ] {
+        assert_eq!(
+            call(cmd, args)["Err"]["code"],
+            "SECURITY_UNAVAILABLE",
+            "{cmd}"
+        );
+        assert_eq!(
+            call(cmd, json!({"path":"C:/report"}))["Err"]["code"],
+            "INVALID_ARGUMENT"
+        );
+    }
     for cmd in ["CHECK_APPROVAL", "CANCEL_CLAIM", "RESUME_CLAIM"] {
         let args = json!({"host":"192.168.88.21","id":"a".repeat(64),"ticket":"b".repeat(64)});
         assert_eq!(
