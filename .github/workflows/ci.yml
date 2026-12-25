@@ -12,10 +12,49 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # 单独解析四个桌面目标，避免单一平台遗漏目标专用依赖。
+  # 只读取上游源码归档，既不安装驱动也不运行外部安装程序。
+  licenses:
+    name: Desktop licenses and corresponding source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Resolve locked dependencies
+        run: |
+          npm ci --prefix apps/portbridge-web --ignore-scripts
+          cargo fetch --locked --manifest-path apps/portbridge-web/src-tauri/Cargo.toml
+      - name: Check notices and source archives
+        run: |
+          python3 ci/licenses.py check
+          python3 -B -m unittest ci.test_licenses
+          python3 ci/licenses.py export build/NOTICES.txt
+          mkdir -p build/windows/cache
+          for key in hostSource wslSource autoSource; do
+            spec=packaging/windows/packages.json
+            url=$(jq -er ".$key.url" "$spec")
+            name=$(jq -er ".$key.name" "$spec")
+            [[ "$name" =~ ^[a-zA-Z0-9._-]+\.zip$ ]]
+            curl --fail --location --proto '=https' --max-time 90 --retry 2 "$url" -o "build/windows/cache/$name"
+          done
+          python3 ci/source_audit.py windows build/windows/cache
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portbridge-licenses
+          path: |
+            LICENSE
+            THIRD_PARTY_LICENSES.md
+            build/NOTICES.txt
+            apps/portbridge-web/src/generated/licenses.json
+          if-no-files-found: error
+
   # 桌面原生测试独立于协议矩阵。使用模拟设备和隔离身份，
   # 不对托管执行器安装驱动、开启系统角色或真实接入设备。
   desktop:
     name: PortBridge desktop (${{ matrix.os }})
+    needs: licenses
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -50,9 +89,9 @@ jobs:
         run: |
           rustup component add clippy rustfmt
           cargo fmt --check
-          cargo test --all-targets
-          cargo clippy --all-targets -- -D warnings
-          cargo build --release --features tauri/custom-protocol
+          cargo test --locked --all-targets
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo build --locked --release --features tauri/custom-protocol
       - name: Verify Debian archive without installing
         if: runner.os == 'Linux'
         working-directory: .

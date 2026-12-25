@@ -1,0 +1,26 @@
+name: "功能建议（Feature Request）"
+description: "提出新特性、平台支持、SDK 能力或用户体验改进建议"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "想解决什么问题或使用场景？"
+      placeholder: "描述你遇到的痛点或期望支持的工作流"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "期望方案"
+      placeholder: "说明你希望看到的交互方式、API 形态或配置选项"
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "替代方案或安全边界考量（可选）"
+      placeholder: "是否会影响现有权限模型、端口隔离或跨平台兼容性？"

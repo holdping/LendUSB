@@ -20,9 +20,17 @@ test -x "$stage/usr/lib/portbridge/configure"
 test -f "$stage/usr/lib/portbridge/driver.py"
 test "$(dpkg-deb -f "$app" Version)" = "$revision"
 bash packaging/linux/check-bundle.sh "$app" "$stage"
+# 比较解包后的实际字节，拒绝同版本下遗留的旧声明。
+# 验证时不信任安装包中附带的任何脚本。
+doc="$stage/usr/share/doc/portbridge"
+python3 -I ci/source_audit.py linux "$doc/usbip"
+python3 -I ci/licenses.py export "$stage/reference.txt"
+cmp "$stage/reference.txt" "$doc/NOTICES.txt"
+cmp LICENSE "$doc/copyright"
+cmp ci/license-data/gpl2.txt "$doc/usbip/GPL-2"
 python3 -I "build/linux/$setup" --check | tee "$stage/check"
 grep -qF "$(sha256sum "$app" | cut -d' ' -f1)" "$stage/check"
-python3 -I - "build/linux/$setup" <<'PY'
+python3 -I - "build/linux/$setup" "$app" <<'PY'
 """防止安装器脚本修复后只验证了旧的归档。"""
 from pathlib import Path
 import sys
@@ -31,6 +39,8 @@ import zipfile
 with zipfile.ZipFile(sys.argv[1]) as bundle:
     if bundle.read("__main__.py") != Path("packaging/linux/installer.py").read_bytes():
         sys.exit("请使用当前安装器代码重新打包")
+    if bundle.read("portbridge.deb") != Path(sys.argv[2]).read_bytes():
+        sys.exit("安装器内嵌的 DEB 与被验证的包不一致")
 PY
 # 重建用户旧包因缺失工具而未配置的状态。APT 仅读临时状态并模拟，
 # 新安装必须覆盖旧版，不能删除软件或先拉取过时的工具依赖。

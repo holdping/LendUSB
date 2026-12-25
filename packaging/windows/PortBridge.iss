@@ -63,6 +63,11 @@ Source: "{#CacheDir}\{#webviewFile}"; Flags: dontcopy nocompression
 Source: "Guard.ps1"; Flags: dontcopy
 Source: "InstallFirewall.ps1"; Flags: dontcopy
 Source: "{#AppFile}"; DestDir: "{app}"; Flags: ignoreversion
+; 所有角色均可离线查阅项目许可、完整依赖声明和源码获取方式。
+Source: "{#MitFile}"; DestDir: "{app}"; DestName: "PortBridge-MIT.txt"; Flags: ignoreversion
+Source: "{#NoticesFile}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#CacheDir}\{#wslSourceFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion nocompression
+Source: "{#CacheDir}\{#autoSourceFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion nocompression
 Source: "{#CacheDir}\{#hostLicenseFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion
 Source: "{#CacheDir}\{#hostSourceFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion nocompression
 Source: "{#CacheDir}\{#clientLicenseFile}"; DestDir: "{app}\ThirdParty\usbip-win2"; Flags: ignoreversion
@@ -465,6 +470,14 @@ begin
     if Checking or RuntimeMissing then
       VerifyFile('webview', '{#webviewFile}', '{#webviewHash}');
     VerifyFile('app', 'portbridge.exe', '{#AppHash}');
+    { 自检与安装使用同一校验路径，组件选择不影响随包声明。 }
+    VerifyFile('notices', 'NOTICES.txt', '{#NoticesHash}');
+    VerifyFile('mit', 'PortBridge-MIT.txt', '{#MitHash}');
+    VerifyFile('hostSource', '{#hostSourceFile}', '{#hostSourceHash}');
+    VerifyFile('wslSource', '{#wslSourceFile}', '{#wslSourceHash}');
+    VerifyFile('autoSource', '{#autoSourceFile}', '{#autoSourceHash}');
+    VerifyFile('hostLicense', '{#hostLicenseFile}', '{#hostLicenseHash}');
+    VerifyFile('clientLicense', '{#clientLicenseFile}', '{#clientLicenseHash}');
     if Checking or WizardIsTaskSelected('share') then begin
       VerifyFile('guard', 'Guard.ps1', '{#GuardHash}');
       VerifyFile('firewall', 'InstallFirewall.ps1', '{#InstallFirewallHash}');

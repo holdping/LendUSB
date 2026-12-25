@@ -78,6 +78,34 @@ const assert = require("node:assert/strict");
     const nav=i=>page.locator(".nav-item").nth(i).click();
     /* 模拟本机手柄被拔出，另一只手柄保留。 */
     await page.goto("http://portbridge.test/");
+    /* 使用真实生产分包打开许可页。外网已被拦截，查看全文不应依赖网络或设备。 */
+    await page.locator(".live-row").first().waitFor();
+    const about = button("关于 PortBridge");
+    assert.equal(await about.count(), 1, "缺少关于入口");
+    await about.click();
+    const licenses = page.getByRole("dialog", { name: /关于 PortBridge/ });
+    await licenses.getByText(/MIT License/).first().waitFor();
+    /* 模态阅读时全局数字键与刷新不能触发设备查找或切走当前页面。 */
+    const initialListCalls = await count("DEVICE_LIST");
+    await page.keyboard.press("2");
+    assert.equal(await page.locator(".page-title").innerText(), "共享本机设备");
+    await page.keyboard.press("F5");
+    assert.equal(await count("DEVICE_LIST"), initialListCalls);
+    assert.equal(await licenses.isVisible(), true);
+    await licenses.getByRole("button", {name:/第三方组件/}).click();
+    const search = licenses.getByRole("searchbox");
+    await search.fill("nothing-matches-this");
+    await licenses.getByText("没有匹配的组件").waitFor();
+    await search.fill("mpl-2.0");
+    assert.equal(await licenses.locator("summary").count(), 4);
+    await licenses.locator("summary").filter({hasText:"selectors"}).click();
+    /* 浏览器先设置 open，再异步发送 toggle，等待正文挂载后核对实际内容。 */
+    await licenses.locator("details[open] pre").first().waitFor();
+    assert.match(await licenses.locator("details[open]").innerText(), /selectors\/0\.41\.0\/download/);
+    assert.match(await licenses.locator("details[open] pre").first().innerText(), /Mozilla Public License/);
+    await page.keyboard.press("Escape");
+    await licenses.waitFor({state:"hidden"});
+    assert.equal(await about.evaluate(el=>document.activeElement===el),true);
     await page.locator(".live-row").first().click();
     assert.equal(await page.locator(".pbr-app-version").first().innerText(),"v0.3.0");
     await snap("share");

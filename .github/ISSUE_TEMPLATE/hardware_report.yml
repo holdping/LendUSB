@@ -1,0 +1,47 @@
+name: "实机硬件兼容性报告（Hardware Report）"
+description: "记录真实物理 USB 设备在双机环境下的共享、接入、读写与释放实测结果"
+title: "[Hardware]: "
+labels: ["hardware-verification"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢协助完善跨平台物理 USB 兼容性矩阵！
+        首轮测试请避开系统盘、重要存储介质、唯一键鼠及当前远程控制所用网卡。
+
+  - type: input
+    id: device
+    attributes:
+      label: "USB 设备型号与 VID:PID"
+      placeholder: "例如：ESP32-S3 DevKitC / 303a:1001（CDC ACM 串口）"
+    validations:
+      required: true
+
+  - type: textarea
+    id: topology
+    attributes:
+      label: "测试拓扑与系统版本"
+      placeholder: |
+        - 方向：Windows 11 x64 (Host) -> Ubuntu 24.04 x64 (Client)
+        - PortBridge 版本：0.6.0
+        - 网络：千兆局域网（同网段直连）
+        - 驱动版本：usbipd-win 5.3.0 / kernel 6.8.0 vhci-hcd
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: "实测结果勾选"
+      options:
+        - label: "配对与按设备审批通过（无明文 3240 暴露）"
+        - label: "接入端系统成功枚举设备并加载驱动"
+        - label: "实际业务读写正常（如串口收发、打印、手柄输入等）"
+        - label: "断开连接并停止共享后，共享端本地驱动恢复正常"
+        - label: "异常断网 / 拔插后状态符合预期"
+
+  - type: textarea
+    id: metrics
+    attributes:
+      label: "性能观察与补充说明"
+      placeholder: "可记录吞吐、RTT、CPU/内存占用、掉线情况或特殊驱动注意事项"

@@ -64,7 +64,7 @@ sudo apt-get --no-remove --fix-broken install ./portbridge_0.6.0-1_amd64.deb
 
 ## 构建
 
-从仓库根目录在 Ubuntu 24.04 原生构建环境执行。准备桌面发布程序后运行 `bash packaging/linux/build.sh` 和 `bash packaging/linux/verify.sh`。源码和工具版本取自当前 APT 索引，构建端需要约 350 MiB 的下载量。可通过 `PORTBRIDGE_DEB_CACHE` 指向已下载的同版 Ubuntu `linux-source-6.8.0` 和 `linux-tools-6.8.0-<ABI>` 原始 DEB 目录。即使使用缓存，构建器仍会核对本机 APT 索引中的 SHA-256。输出目录为 `build/linux/`。
+从仓库根目录在 Ubuntu 24.04 原生构建环境执行。准备桌面发布程序后运行 `bash packaging/linux/build.sh` 和 `bash packaging/linux/verify.sh`。构建与核对脚本依赖 **Python 3.11+**，产物会随包写入 `/usr/share/doc/portbridge/copyright`、`/usr/share/doc/portbridge/NOTICES.txt` 与 `/usr/share/doc/portbridge/usbip/`，许可声明生成与归档核对见[许可证清单与源码交付检查](../verification/licenses.md)与[第三方组件与许可证声明](../../THIRD_PARTY_LICENSES.md)。源码和工具版本取自当前 APT 索引，构建端需要约 350 MiB 的下载量。可通过 `PORTBRIDGE_DEB_CACHE` 指向已下载的同版 Ubuntu `linux-source-6.8.0` 和 `linux-tools-6.8.0-<ABI>` 原始 DEB 目录。即使使用缓存，构建器仍会核对本机 APT 索引中的 SHA-256。输出目录为 `build/linux/`。
 
 ## 安装约定 v1
 

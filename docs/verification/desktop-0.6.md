@@ -10,7 +10,20 @@ source_repo: USB-IP
 
 # PortBridge 0.6.0 桌面验收记录
 
-## Linux 安装修订版 0.6.0-1
+## 当前 MIT 重打包结果（最新构建）
+
+本轮集成 MIT 许可声明、离线第三方清单与源码归档审计（详见[许可证清单与源码交付检查](licenses.md)）后重新打包并复测。以下摘要对应当前本地最新产物，取代下方历史修订版与首版联调中的同名旧哈希。
+
+- **本轮已通过**：前端 131 项单测、7 组受控无头回归、Linux 15 项驱动与安装器单测、Windows 只读安装自检、Ubuntu 打包与升级模拟校验，以及 Windows / Ubuntu 两端 `NOTICES.txt` 一致性核对。
+- **未覆盖边界**：未运行远程 GitHub Actions，未在独立目标机实装程序或接入物理 USB 设备；Windows 外层安装器仍未签名。
+
+| 当前产物（MIT 重打包） | SHA-256 |
+| --- | --- |
+| `build/windows/PortBridge-Setup-x64.exe` | `7d3aac99c94b093f76886c4f1b1819b366f927f1c8cf83b7ffe8014d6957f369` |
+| `build/linux/PortBridge-Setup-0.6.0-1-amd64.run` | `fa08419f2a87d8a74b43fc86a101d23e63ac1d60ff8dbccc8eba858b22f307cb` |
+| `build/linux/portbridge_0.6.0-1_amd64.deb` | `b503bcb307d2001e1fd77af637f080db1a09478d6a2781b724b53200265f6df5` |
+
+## 历史记录：Linux 安装修订版 0.6.0-1（重打包前旧值）
 
 见[安装步骤与角色参数](../integration/linux-setup.md)。桌面程序仍为 0.6.0，DEB 修订号升级到 1。原始 0.6.0 安装包仅作为升级测试基线。
 
@@ -19,12 +32,12 @@ source_repo: USB-IP
 - 校验脚本核对单文件安装器内的 DEB 与发布的独立 DEB 逐字节一致，并核对脚本源码、systemd 单元和常驻 Agent。实际桌面系统授权、系统服务启用和真实设备接入仍需目标机验证。
 - 15 项驱动与安装器测试通过。隔离根目录测试使用包内实际安装入口和角色配置程序，模拟授权后的 UID、APT、systemctl 与 modprobe，依次选择双角色、仅共享、仅接入、仅安装应用。前三次写入预期的角色，最后一次保留原有接入角色。损坏的内嵌 DEB 被拒绝。
 
-| 本轮 Ubuntu 24.04 x64 文件 | SHA-256 |
+| 历史 Ubuntu 24.04 x64 文件（旧值，非当前） | 历史 SHA-256（已由上方 MIT 重打包取代） |
 |---|---|
 | `PortBridge-Setup-0.6.0-1-amd64.run` | `bcaee8599a37f853767460ef1b4ac8a9fe2e02dfe9877c416a8a812645e60052` |
 | `portbridge_0.6.0-1_amd64.deb` | `e3d96c03041fe914fe84de45f0635c99906eb9fbfdb2ca7297e8c42b5c7c4d19` |
 
-## 首版联调基线
+## 历史记录：首版联调基线（旧值，非当前）
 
 基线 `c4049eb`，本地 Windows x64 与 WSL Ubuntu 24.04.4 x86_64，镜像网络。版本标记为联调版。两端实测使用独立测试进程与内存证书，USB 设备由受控程序模拟，未改动在用的 Windows 程序、驱动或防火墙。
 
@@ -71,15 +84,15 @@ apt-get -s --no-remove --fix-broken --no-install-recommends install ./build/linu
 
 跨系统测试先在两端编译 `cargo test --lib desktop_interop --no-run`。使用可互通的镜像环回网络，在其中一端设置环境变量 `PORTBRIDGE_TEST_ROLE=host`，运行 `cargo test --lib desktop_interop -- --nocapture`。另一端在 30 秒内设置 `PORTBRIDGE_TEST_ROLE=client:端口号`，端口值来自首个进程的 `PB_TEST_READY`，执行相同命令。两端都应返回 0。互换角色再测，结束后删除该环境变量。测试身份与虚拟设备只存在于测试二进制中。
 
-## 联调包校验
+## 历史首版联调包校验（旧值，非当前）
 
-| 文件 | 本轮 SHA-256 |
+| 首版联调文件（非当前构建） | 历史 SHA-256 |
 |---|---|
 | Windows 安装包 `PortBridge-Setup-0.6.0-x64.exe` | `f68330d9aa6ad41c61300578e6a9a878fb605a30a3e20f22dfcd89406fddc752` |
 | 仅应用 `PortBridge-0.6.0-x64.exe` | `f374182e896d986714d212caec4b91171dc201b70d79b23013e705c7fac3f250` |
 | Ubuntu 包 `portbridge_0.6.0_amd64.deb` | `271274bf601afdb89a73cb1b993ce87aba9d968f83ca06ef343bf5a67f964c35` |
 
-Windows 安装包尚未签名。文件旁已生成独立的 .sha256 文件。以上摘要仅对应本次构建。
+以上为 MIT 重打包前的首版联调记录（Windows 安装包未签名），当前构建摘要请以上方「当前 MIT 重打包结果」为准。
 
 ## 实机放行条件
 

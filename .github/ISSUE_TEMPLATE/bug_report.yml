@@ -1,0 +1,75 @@
+name: "缺陷报告（Bug Report）"
+description: "反馈桌面应用、驱动适配、安全会话、SDK 或协议栈的问题"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请先查阅 `docs/troubleshooting/` 是否已有同类排查记录。
+        如果涉及安全漏洞，请勿在此公开披露，改按 `SECURITY.md` 指引上报。
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: "问题所属模块"
+      options:
+        - "PortBridge 桌面端（Windows）"
+        - "PortBridge 桌面端（Linux / Ubuntu）"
+        - "PortBridge 桌面端（macOS）"
+        - "用户态 Rust USB SDK"
+        - "嵌入式 C99 SDK"
+        - "Python 模拟器 / 原生命令行适配层"
+        - "控制面 Protobuf Schema / Codec"
+        - "安装包 / 构建与打包脚本"
+        - "文档"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "PortBridge / 仓库版本"
+      placeholder: "例如：0.6.0 或 commit SHA"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: "运行环境（共享端 & 接入端）"
+      description: "请写明两端操作系统、架构、内核/驱动版本"
+      placeholder: |
+        - 共享端（Host）：Windows 11 24H2 x64 / usbipd-win 5.3.0
+        - 接入端（Client）：Ubuntu 24.04 amd64 / kernel 6.8.0
+        - USB 设备：例如 CH343 串口开发板（VID:PID 1a86:55d3）
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: "复现步骤"
+      placeholder: |
+        1. 在共享端执行 ...
+        2. 在接入端执行 ...
+        3. 观察到报错 ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: "预期行为 vs 实际结果"
+      placeholder: |
+        - 预期：...
+        - 实际：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "脱敏诊断报告 / 错误日志"
+      description: "建议粘贴通过「运行状态 → 导出脱敏报告」导出的 JSON 关键字段，注意勿包含私密凭据"
+      render: text

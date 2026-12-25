@@ -17,6 +17,7 @@ import {
 } from "./components/Icons";
 import { QuickStartView } from "./components/QuickStartView";
 import { AppVersion, RecoveryPanel } from "./components/ReleaseInfo";
+import { About } from "./components/About";
 import {
   PairAssistantPanel,
   SecurityAttentionBanner,
@@ -1233,6 +1234,7 @@ export function App({
         </div>
         <h1>请打开 PortBridge 桌面版</h1>
         <p>浏览器无法使用本地 USB 驱动。请在电脑上启动 PortBridge，再选择共享或接入。</p>
+        <About />
       </main>
     );
   }
@@ -1667,6 +1669,7 @@ export function App({
               <RefreshIcon />
               <span>刷新</span>
             </button>
+            <About />
           </div>
         </header>
 

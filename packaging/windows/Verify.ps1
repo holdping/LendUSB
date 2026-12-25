@@ -42,7 +42,10 @@ function Test-InstallerChoice([string]$Tasks, [string]$Expected, [string]$Direct
     $p = Start-Process -FilePath $setup -ArgumentList $argsList -WindowStyle Hidden -PassThru -Wait
     if ($p.ExitCode -ne 7) { throw "Expected preflight abort 7, got $($p.ExitCode). See $log" }
     $content = Get-Content -LiteralPath $log -Raw -Encoding UTF8
+    <# 必须校验实际内嵌的许可证、主机与辅助工具源码，而非只确认缓存存在。 #>
     foreach ($needle in @('PB:HASH:host','PB:HASH:client','PB:HASH:webview','PB:HASH:app','PB:HASH:guard','PB:HASH:firewall',
+                          'PB:HASH:notices','PB:HASH:mit','PB:HASH:hostSource','PB:HASH:wslSource','PB:HASH:autoSource',
+                          'PB:HASH:hostLicense','PB:HASH:clientLicense',
                           'PB:PATH:OK', 'PB:SHAREPATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PROGRESS:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
         if (-not $content.Contains($needle)) { throw "Missing $needle in $log" }
     }

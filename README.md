@@ -1,16 +1,150 @@
-﻿# USB Bridge
+﻿<div align="center">
+  <img src="apps/portbridge-web/src-tauri/icons/128x128.png" alt="PortBridge Logo" width="88" height="88" />
+  <h1>USB Bridge / PortBridge</h1>
+  <p>
+    <strong>面向局域网与可信私有网络的跨平台加密 USB 共享工具、控制面协议栈与用户态 / 嵌入式 SDK</strong>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/version-0.6.0--preview-2563eb?style=flat-square" alt="Version 0.6.0 Preview" />
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0f766e?style=flat-square" alt="Platforms" />
+    <img src="https://img.shields.io/badge/desktop-Tauri%202%20%2B%20Rust%20%2B%20React%2019-ea580c?style=flat-square" alt="Desktop Stack" />
+    <img src="https://img.shields.io/badge/protocol-Protobuf%20v3%20%2B%20TLS%201.3-7c3aed?style=flat-square" alt="Protocol" />
+    <img src="https://img.shields.io/badge/embedded-C99%20No--Alloc-475569?style=flat-square" alt="Embedded C99" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-16a34a?style=flat-square" alt="License: MIT" /></a>
+  </p>
+  <p>
+    <strong>简体中文</strong> · <a href="README_EN.md">English</a>
+  </p>
+  <p>
+    <a href="#界面预览">界面预览</a> ·
+    <a href="#核心特性">核心特性</a> ·
+    <a href="#平台支持与当前状态">平台支持</a> ·
+    <a href="#系统架构">系统架构</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#sdk-与跨语言协议栈">SDK 与协议</a> ·
+    <a href="#从源码构建与验证">构建与测试</a> ·
+    <a href="#文档导航">文档导航</a>
+  </p>
+</div>
 
-## PortBridge 桌面应用
+---
 
-PortBridge 0.5.0 Windows 联调版支持[跨重启收藏、托盘操作、传输监控、断网恢复与脱敏诊断](docs/api/desktop-0.5.md)。自动恢复默认关闭，需两端均升级、原设备仍获「始终允许」且本机显式开启。见[双机验收与实测范围](docs/verification/windows-0.5.md)。应用支持电脑配对、按设备授权、双向认证和加密传输。配对后可直接查找设备，点击接入才申请授权。主动断开后，可在「已接入设备」页[重新接入原设备](docs/ui/quickstart-flow.md#连接与释放)。共享端的「安全管理」会分别显示配对和接入审批的剩余时间。两端都使用 0.4.1 或更新版本时，共享端同意即可继续本次接入。共享端需要运行[带端口隔离的安装器](docs/integration/windows-secure-install.md)。原有设备绑定不会自动撤销，升级前请先断开旧连接，停止共享并退出托盘。详见[安全共享接口和边界](docs/api/desktop-0.4.md)。
+**USB Bridge** 是一套跨平台 USB 共享方案，桌面控制台工作代号为 **PortBridge**。
 
-Windows x64 可以用[驱动集成安装包](docs/integration/windows-installer.md)在两台电脑上安装桌面版及对应驱动。两端均使用 0.1.2 或更新版本时，PortBridge 不按型号或 USB 类别限制共享和接入。请在可信网络内[逐台选择并确认](docs/ui/quickstart-flow.md)。实际可用性取决于两端的 USB/IP 驱动和接入端的设备驱动。
+原生 USB/IP 协议默认通过明文 TCP 3240 暴露设备，缺少主机身份校验、设备级授权与端口隔离。本项目在原生 USB/IP 驱动生态之上构建了**常驻安全 Agent、显式设备配对与审批流、TLS 1.3 加密隧道、用户态 Rust USB SDK 以及跨语言冻结控制面协议栈**，让你能够在两台局域网电脑之间更安全、可控地共享调试串口、开发板、手柄、打印机等 USB 设备。
 
-- [双机快速开始与安全释放](docs/ui/quickstart-flow.md)
-- [从源码构建桌面版](apps/portbridge-web/README.md)
-- [本地 Agent 接口与只读检查](docs/api/desktop-agent.md)
+> [!NOTE]
+> **当前版本状态（PortBridge 0.6.0 跨平台联调版）**：Windows 与 Ubuntu（WSL）已通过各自原生二进制完成模拟设备的双向加密互通验证；物理 USB 跨机验收、Linux 安装后的系统服务实机验收与 macOS Apple Silicon 原生真机验收仍在进行中，详见 [0.6.0 验收记录](docs/verification/desktop-0.6.md)。
 
-### Ubuntu 24.04（amd64）
+## 界面预览
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/screenshots/portbridge-discovery.png" alt="跨平台局域网发现" />
+      <p align="center"><sub><strong>跨平台局域网发现（v0.6.0）</strong>：自动识别 Windows / Linux / ARM / macOS 与旧版兼容警示</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/screenshots/portbridge-security.png" alt="安全管理与设备审批" />
+      <p align="center"><sub><strong>安全管理与设备审批</strong>：6 位临时配对码、按设备审批（仅本次 / 始终允许）与信任列表</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="docs/assets/screenshots/portbridge-connected.png" alt="已接入设备与传输监控" />
+      <p align="center"><sub><strong>已接入设备与传输监控</strong>：实时上/下行速率、TLS 加密状态、TCP RTT 与跨重启收藏</sub></p>
+    </td>
+    <td width="50%">
+      <img src="docs/assets/screenshots/portbridge-status-dark.png" alt="深色模式与 Linux 角色配置" />
+      <p align="center"><sub><strong>深色模式与运行状态（v0.6.0）</strong>：一键环境诊断、Linux polkit 角色配置与脱敏报告导出</sub></p>
+    </td>
+  </tr>
+</table>
+
+## 核心特性
+
+- **零明文暴露的安全共享**
+  - 基于 SPAKE2 配对码完成双机首次配对，随后使用自签证书进行双向认证与 TLS 1.3 加密转发（TCP `43241`），不对外开放原生明文 TCP `3240`。
+  - 配对后仅允许查找设备列表，真正接入必须经共享端逐台审批，支持「仅本次」与「始终允许」以及倒计时续接。
+  - Linux 共享端每次导入在独立网络命名空间与私有 `usbipd` 中执行；Windows 共享端通过安装器自动配置外部 TCP `3240` 防火墙隔离。
+- **开箱即用的桌面体验（PortBridge）**
+  - 支持局域网自动发现（UDP `43240`）与私网 IPv4 直连，自动识别对端平台、架构与版本兼容性。
+  - 支持设备跨重启收藏、系统托盘快捷操作、实时传输速率/累计流量/RTT 监控、主动断开后同页快速重连。
+  - 支持可控的断网自动恢复（默认关闭，仅在两端均支持、设备处于「始终允许」且用户显式开启时生效）与一键脱敏诊断报告导出。
+- **双接入路径：透明虚拟驱动 + 用户态 SDK**
+  - **透明模式（Windows / Linux）**：复用 `usbipd-win`、`usbip-win2` 与 Linux 内核 `usbip-host` / `vhci-hcd`，接入端操作系统直接加载原生设备驱动。
+  - **用户态 SDK 模式（Rust，含 macOS 规划）**：通过 `portbridge_lib::sdk` 免虚拟驱动直接发送控制、批量与中断传输请求，适用于无虚拟总线驱动环境或专用业务程序集成。
+- **冻结协议与多语言参考实现**
+  - 冻结的 `schemas/control-plane.proto` 控制面协议，配套 Python、C99（无堆内存/非阻塞嵌入式 SDK）与 Rust 零依赖参考 Codec，并由共享 wire fixtures 与跨平台 CI 保障字节级一致。
+
+## 平台支持与当前状态
+
+| 平台 | 共享端（Host） | 接入端（Client） | 交付形态 | 当前验证状态 | 说明 |
+| :--- | :---: | :---: | :--- | :--- | :--- |
+| **Windows x64** (`10.0.18362+`) | 透明模式（`usbipd-win`） | 透明模式（`usbip-win2`） | 驱动集成安装包 / 免安装版 | 0.5.0 已完成双机实机验收；0.6.0 模拟互通已通过 | 安装器内置原厂驱动与端口隔离；支持中文/空格路径 |
+| **Ubuntu 24.04** (`amd64` / `arm64`) | 透明模式（`usbip-host`） | 透明模式（`vhci-hcd`） | `.deb` 包 / 单文件安装器 | 0.6.0 构建、包校验、隔离服务与模拟互通已通过；物理 USB 待实机验收 | 通过 `polkit` 按需配置角色，独立网络命名空间隔离 |
+| **macOS** (`Apple Silicon`) | 暂不支持 | 用户态 Rust SDK（开发者预览） | 源码构建 | 已纳入 `macos-15` CI 矩阵；真机硬件待验收 | 桌面端可发现、配对与枚举；不提供透明虚拟挂载 |
+| **嵌入式 / 协议栈** | — | C99 状态机 / 多语言 Codec | CMake / Cargo / Python 包 | `ubuntu` / `windows` / `macos` 三端 CI 持续验证 | 无堆内存、调用方持有缓冲区、共享 Protobuf wire fixtures |
+
+## 系统架构
+
+```mermaid
+flowchart LR
+    subgraph Host["共享端（Host 电脑）"]
+        HUI["PortBridge 桌面端"]
+        HAgent["常驻安全 Agent<br/>配对 / 审批 / 租约"]
+        HIso["隔离导入服务<br/>Windows 防火墙隔离 / Linux 独立 netns"]
+        HDrv["原生 Host 驱动<br/>usbipd-win / usbip-host"]
+        HDev["物理 USB 设备"]
+        HUI -->|"本地 IPC"| HAgent
+        HAgent -->|"核验设备后转发"| HIso
+        HIso --> HDrv
+        HDrv --> HDev
+    end
+
+    subgraph LAN["可信局域网 / 私有网络"]
+        Disc["UDP 43240<br/>PB-LAN3 局域网发现"]
+        Tls["TCP 43241<br/>SPAKE2 配对 + 双向 TLS 1.3"]
+    end
+
+    subgraph Client["接入端（Client 电脑）"]
+        CUI["PortBridge 桌面端"]
+        CAgent["常驻安全 Agent<br/>收藏 / 监控 / 断网恢复"]
+        CDrv["透明模式<br/>usbip-win2 / vhci-hcd"]
+        CSdk["用户态 Rust SDK<br/>portbridge_lib::sdk"]
+        CApp["系统应用 / 串口工具 / 业务程序"]
+        CUI -->|"本地 IPC"| CAgent
+        CAgent -->|"环回代理"| CDrv
+        CDrv --> CApp
+        CSdk --> CApp
+    end
+
+    HAgent <--> Disc
+    Disc <--> CAgent
+    HAgent <--> Tls
+    Tls <--> CAgent
+    Tls <-->|"免驱动直连"| CSdk
+```
+
+- **端口与信任边界**：UDP `43240` 仅用于私网直连子网发现，发现结果不作为信任依据；所有配对、枚举、审批与 USB 数据转发均通过 TCP `43241` 的双向认证 TLS 隧道完成。
+- **最小权限原则**：桌面界面不直接调用外部驱动命令，所有硬件操作由常驻 Agent 校验身份、端口归属与用户显式确认后执行。
+
+## 快速开始
+
+### 1. 安装桌面应用
+
+#### Windows x64
+
+在两台 Windows 电脑上运行驱动集成安装包（需管理员权限），按需勾选本机角色（共享 / 接入 / 两者）：
+
+- 共享端自动安装 `usbipd-win` 并配置外部 TCP `3240` 端口隔离。
+- 接入端自动安装 `usbip-win2` 虚拟 USB 驱动及运行库。
+- 详细安装与升级说明参阅 [Windows 驱动集成安装包](docs/integration/windows-installer.md) 与 [安全安装与端口隔离](docs/integration/windows-secure-install.md)。
+
+> [!IMPORTANT]
+> 升级已有 Windows 版本前，请先断开连接、停止共享并右键系统托盘选择「退出 PortBridge」。
+
+#### Ubuntu 24.04（amd64）
 
 下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令，授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
 
@@ -20,42 +154,156 @@ python3 -I ./PortBridge-Setup-0.6.0-1-amd64.run --role both
 
 安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB 时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
 
-下面的 P0 模拟器和嵌入式 SDK 可单独使用。
+### 2. 双机配对与共享（4 步完成）
 
-## Python P0
+1. **共享端开启共享**：在「共享本机设备」中选中闲置测试设备（建议先用 USB 串口开发板或手柄），核对型号与接口后点击「开始共享」。
+2. **接入端发起配对**：在「接入远程设备」选择发现的主机或输入对方私网 IPv4，发起配对并在 2 分钟内输入共享端「安全管理」显示的 6 位配对码。
+3. **申请并批准接入**：配对后点击查找设备，选中目标设备点击「接入」；共享端在「安全管理」核对电脑与设备后选择「仅本次」或「始终允许」。
+4. **验证与安全释放**：在「已接入设备」确认虚拟端口与系统设备可用；使用完毕后先关闭占用软件，再依次点击接入端「断开连接」与共享端「停止共享」。
+
+更完整的操作细节、断网恢复规则与设备类别注意事项见 [双机快速开始与安全释放](docs/ui/quickstart-flow.md)。
+
+### 3. 原生命令行联调与预检（可选）
+
+如果仅需排查原生 Linux / Windows USB/IP 链路，可直接运行仓库提供的 Python 预检工具与命令适配层：
+
+```bash
+# Linux 共享端预检
+PYTHONPATH=src python3 -m usb_bridge.linux_usbip_preflight --role host --peer <CLIENT_IP>
+
+# Linux 接入端预检
+PYTHONPATH=src python3 -m usb_bridge.linux_usbip_preflight --role client --peer <HOST_IP>
+```
+
+相关联调文档：[Linux 原生 USB/IP 联调](docs/integration/linux-usbip.md) · [Windows Host + WSL Client](docs/integration/windows-usbip.md) · [Windows 到 Windows 原生 USB/IP](docs/integration/windows-windows-usbip.md)
+
+## SDK 与跨语言协议栈
+
+### 用户态 Rust USB SDK（开发者预览）
+
+通过桌面库 `portbridge_lib::sdk`，应用可在不安装虚拟 USB 驱动的环境中直接枚举并访问已授权的远程 USB 设备（支持标准描述符读取及 Control / Bulk / Interrupt 传输；暂不支持等时传输与透明串口挂载）：
+
+```bash
+cd apps/portbridge-web/src-tauri
+
+# 1. 列出已配对主机上的共享设备
+cargo run --example usb_descriptor -- 192.168.88.21
+
+# 2. 申请设备权限并读取 18 字节标准设备描述符
+cargo run --example usb_descriptor -- 192.168.88.21 <设备ID>
+```
+
+> 运行前请先用桌面端完成双机配对，并退出接入端托盘以释放当前用户的身份锁。完整 API 与错误码见 [用户态 Rust USB SDK 文档](docs/sdk/desktop-usb-0.6.md)。
+
+### 冻结控制面协议与参考实现
+
+仓库提供冻结的 Protobuf v3 控制面定义与三语言零外部生成器依赖的参考 Codec：
+
+| 组件 | 路径 | 特性说明 | 对应文档 |
+| :--- | :--- | :--- | :--- |
+| **控制面 Schema** | [`schemas/control-plane.proto`](schemas/control-plane.proto) | 冻结字段号、枚举与 wire 约束，附带 descriptor 基线 | [Schema 说明](schemas/README.md) · [协议规范](docs/api/control-plane-v0.md) |
+| **Python P0 模拟器** | [`src/usb_bridge/`](src/usb_bridge) | 24 字节 envelope、租约状态机、USB/IP wire codec 与内存模拟器 | [Codec 接口](docs/api/control-plane-codec.md) |
+| **嵌入式 C99 SDK** | [`sdk/embedded/`](sdk/embedded) | 无动态内存、无线程依赖、调用方持有缓冲区的非阻塞状态机 | [嵌入式 SDK README](sdk/embedded/README.md) · [设计文档](docs/sdk/embedded-sdk-design.md) |
+| **Rust 控制面 Codec** | [`sdk/rust/control_plane_codec/`](sdk/rust/control_plane_codec) | 仅依赖标准库，完整覆盖全部消息与 canonical 编码 | [Rust Codec README](sdk/rust/control_plane_codec/README.md) |
+
+> [!CAUTION]
+> **Payload 边界说明**：P0 Python 模拟器默认使用 JSON 诊断 payload，嵌入式 C SDK 默认使用固定二进制 profile，生产控制面应在握手协商后使用 Protobuf profile。严禁在同一连接中混用不同编码 profile。
+
+## 从源码构建与验证
+
+### 环境要求
+
+- **桌面应用**：Node.js 24+、Rust 1.77+（含 `clippy` 与 `rustfmt`）；Windows 另需 Visual Studio C++ 生成工具与 WebView2；Ubuntu 另需 `libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`librsvg2-dev`、`libssl-dev`、`build-essential`、`pkg-config`。
+- **协议与嵌入式组件**：Python 3.11+、CMake 与 C99 编译器（GCC / Clang / MSVC）。
+
+### 桌面应用（PortBridge）
+
+```bash
+cd apps/portbridge-web
+
+# 前端依赖、测试、类型检查与构建
+npm ci
+npm test
+npm run typecheck
+npm run build
+
+# Rust Agent / 安全会话 / SDK 检查与发布构建
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+npm run tauri:build -- --no-bundle
+```
+
+打包脚本位于 `packaging/windows/`（`Build.ps1` / `Verify.ps1`）和 `packaging/linux/`（`build.sh` / `verify.sh`）。本地开发调试与 Playwright 交互回归详见 [apps/portbridge-web/README.md](apps/portbridge-web/README.md)。
+
+### Python 模拟器与适配器回归
+
+```bash
+# Linux / macOS
+PYTHONPATH=src python3 -m unittest discover -s tests -v
+PYTHONPATH=src python3 -m usb_bridge
+```
 
 ```powershell
+# Windows PowerShell
 $env:PYTHONPATH = "src"
 python -m unittest discover -s tests -v
 python -m usb_bridge
 ```
 
-Python 模块包含固定 24 字节 envelope、增量帧解码、租约状态机、USB/IP URB 语义模拟、基本 USB/IP wire codec，以及内存 Host/Client 控制面模拟。
+### 嵌入式 C99 SDK 与 Rust 控制面 Codec
 
-## 嵌入式 SDK
+```bash
+# C99 状态机与跨语言 Protobuf fixture 测试
+cmake -S sdk/embedded -B build/embedded
+cmake --build build/embedded --config Release
+ctest --test-dir build/embedded --output-on-failure -C Release
 
-```powershell
-gcc -std=c99 -Wall -Wextra -Werror -Isdk/embedded/include `
-  sdk/embedded/src/usb_bridge_embedded.c `
-  sdk/embedded/tests/test_embedded_sdk.c `
-  -o sdk/embedded/tests/test_embedded_sdk.exe
-./sdk/embedded/tests/test_embedded_sdk.exe
+# Rust 控制面 Codec 测试
+cargo test --manifest-path sdk/rust/control_plane_codec/Cargo.toml --all-targets
 ```
 
-SDK 使用 caller-owned buffers、transport callback 和显式状态机，不调用动态内存或线程 API。
+### 持续集成（CI）
 
-## 重要范围说明
+GitHub Actions 工作流位于 [`.github/workflows/ci.yml`](.github/workflows/ci.yml)，包含两组矩阵：
 
-P0 Python 模拟器使用 JSON 诊断 payload，嵌入式 SDK 默认使用固定二进制 profile。仓库同时提供冻结的 `schemas/control-plane.proto`、Python/C/Rust Protobuf codec 参考实现和共享 wire fixtures。生产控制面应在协商后使用 Protobuf profile，不能把 JSON、固定 profile 和 Protobuf payload 混在同一连接中。
+- **桌面构建矩阵**：在 `windows-2025`、`ubuntu-24.04`、`ubuntu-24.04-arm` 与 `macos-15` 上运行前端测试、Rust 测试、Clippy 与发布构建，并在 Linux 上额外构建并模拟校验 `.deb` 包。
+- **跨语言协议兼容矩阵**：在 `ubuntu-24.04`、`windows-2025` 与 `macos-15` 上验证 schema descriptor 一致性、Python / Rust / C99（含 `protobuf-c`）生成代码与手写 Codec 的字节级互通。
 
-仓库的 GitHub Actions 工作流位于 `.github/workflows/ci.yml`。CI 使用 `ubuntu-24.04`、`windows-2025` 和 `macos-15` 矩阵运行。三个 runner 都会执行 Python、descriptor、C99/CMake 和 Rust 回归，Ubuntu runner 额外生成 protobuf-c C 并运行 C 兼容性探针。
+## 仓库结构
 
-详细文档从 [docs/README.md](docs/README.md) 开始。
+| 目录 | 职责 |
+| :--- | :--- |
+| [`apps/portbridge-web/`](apps/portbridge-web) | PortBridge 桌面应用（React 19 + TypeScript 前端与 Tauri 2 / Rust 常驻 Agent、加密隧道及用户态 SDK） |
+| [`packaging/`](packaging) | Windows（Inno Setup 驱动集成安装包、防火墙隔离）与 Linux（`.deb`、systemd 套接字与 polkit 角色配置）打包脚本 |
+| [`schemas/`](schemas) | 冻结的 Protobuf v3 控制面定义（`control-plane.proto`）与 descriptor 基线 |
+| [`sdk/embedded/`](sdk/embedded) | 无堆内存 C99 嵌入式客户端状态机与 Protobuf wire codec |
+| [`sdk/rust/control_plane_codec/`](sdk/rust/control_plane_codec) | Rust 标准库控制面 Protobuf codec crate |
+| [`src/usb_bridge/`](src/usb_bridge) | Python P0 协议模拟器、租约状态机及 Linux / Windows USB/IP 命令适配与预检工具 |
+| [`tests/`](tests) | Python 单元测试与跨语言共享 wire fixtures（`tests/fixtures/control_plane/`） |
+| [`ci/`](ci) | Schema descriptor 差异校验与多语言生成代码兼容性探针 |
+| [`docs/`](docs) | 架构设计、各版本桌面接口、安装集成、SDK、排障与验收文档 |
 
-Linux 透明模式的 Host/Client 原生链路已经提供命令适配层。使用前请阅读 [Linux USB/IP 联调指南](docs/integration/linux-usbip.md)，真实链路要求 Linux 内核模块、root 权限和物理 USB 设备。
+## 文档导航
 
-联调前可以在两台机器上分别运行 `PYTHONPATH=src python3 -m usb_bridge.linux_usbip_preflight --role host --peer <CLIENT_IP>` 和 `PYTHONPATH=src python3 -m usb_bridge.linux_usbip_preflight --role client --peer <HOST_IP>`，把生成的 JSON 预检报告连同 `lsusb`、`usbip list` 和 `usbip port` 结果交给联调人员。
+完整索引请访问 [**docs/README.md**](docs/README.md)，以下为常用入口：
 
-Windows Host 的 `usbipd-win` 说明见 [Windows USB/IP 联调指南](docs/integration/windows-usbip.md)。当前官方工具支持 WSL Client，Windows 原生 Client 仍需要额外虚拟 USB 驱动。
+| 类别 | 推荐文档 |
+| :--- | :--- |
+| **安装与上手** | [双机快速开始](docs/ui/quickstart-flow.md) · [Windows 驱动集成安装包](docs/integration/windows-installer.md) · [Ubuntu 0.6 桌面联调](docs/integration/linux-desktop-0.6.md) · [Ubuntu 一键安装](docs/integration/linux-setup.md) |
+| **架构与协议** | [跨平台架构设计](docs/architecture/usb-bridge-design.md) · [实施路线](docs/architecture/implementation-roadmap.md) · [控制面协议 v1](docs/api/control-plane-v0.md) · [Protobuf Codec 接口](docs/api/control-plane-codec.md) |
+| **桌面 API 与 SDK** | [桌面接口 0.6](docs/api/desktop-0.6.md) · [桌面接口 0.5](docs/api/desktop-0.5.md) · [安全共享边界 0.4](docs/api/desktop-0.4.md) · [本地 Agent 契约](docs/api/desktop-agent.md) · [用户态 Rust USB SDK](docs/sdk/desktop-usb-0.6.md) · [嵌入式 C99 SDK](docs/sdk/embedded-sdk-design.md) |
+| **验证与排障** | [0.6.0 桌面验收记录](docs/verification/desktop-0.6.md) · [0.5.0 Windows 双机验收](docs/verification/windows-0.5.md) · [Linux 0.6 排障](docs/troubleshooting/desktop-linux-0.6.md) · [从源码构建桌面版](apps/portbridge-web/README.md) |
 
-两台 Windows 的透明模式现在提供 `WindowsUsbIpClient` 命令适配器，Client 侧需要另外安装带 UDE 驱动的 `usbip-win2` 或兼容实现。请阅读 [Windows 到 Windows 原生 USB/IP 指南](docs/integration/windows-windows-usbip.md)，不要把命令适配器当作驱动安装器。
+## 安全与使用边界
+
+- **仅用于可信私有网络**：当前版本以局域网与可信私有网络为运行前提，不提供公网穿透或中心账号体系。
+- **谨慎操作关键设备**：请勿共享系统启动盘、正在写入数据的存储设备、唯一的键鼠或当前远程控制所依赖的网络设备；拔出或断开存储设备前务必先在接入端安全弹出。
+- **不按设备类型强行限制，但依赖驱动兼容性**：PortBridge 0.1.2 起不对 USB 类别或型号做白名单拦截，实际可用性取决于两端 USB/IP 驱动与接入端系统驱动（摄像头、声卡、蓝牙及复合设备需逐型号验证）。
+- **第三方组件**：Windows 与 Linux 安装包分别随附对应版本的上游 USB/IP 组件及其许可与源码归档，详见对应平台打包与安装文档。
+
+## 参与贡献与安全反馈
+
+- **参与贡献**：欢迎提交 Issue、实机硬件兼容性报告或 Pull Request，构建与提交流程请参阅 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- **安全边界与漏洞上报**：有关信任模型、端口隔离边界及安全问题反馈方式，请参阅 [SECURITY.md](SECURITY.md)。
+- PortBridge 自研代码使用 [MIT License](LICENSE)。在应用中打开「关于 → 开源许可证」可离线阅读条款。切换到「第三方组件」可按名称或许可搜索并复制源码地址。再分发请保留 [第三方声明](THIRD_PARTY_LICENSES.md)，并按[发布检查](docs/verification/licenses.md)核对随包材料。

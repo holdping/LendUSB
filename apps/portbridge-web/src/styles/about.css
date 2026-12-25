@@ -1,0 +1,77 @@
+/* 独立滚动区保持搜索和关闭按钮可见，沿用当前主题及桌面字号。 */
+.pb-about {
+  border: none;
+  border-radius: var(--radius-sheet);
+  margin: auto;
+  padding: 0;
+  width: min(760px, 94vw);
+  background: var(--bg-surface-solid);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-modal);
+  font-size: var(--text-body);
+}
+.pb-about::backdrop { background: var(--backdrop); }
+.pb-about-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  height: min(82vh, 640px);
+  padding: 18px 22px;
+  box-sizing: border-box;
+}
+.pb-about-title, .pb-filters, .pb-source {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.pb-about-title h2 { margin: 0; font-size: var(--text-heading); }
+.pb-about .segmented { align-self: flex-start; }
+.pb-filters input, .pb-filters select {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface-solid);
+  color: var(--text-primary);
+  padding: 7px;
+  font-size: var(--text-sm);
+  border-radius: var(--radius-sm);
+}
+.pb-filters input { min-width: 0; flex: 1; }
+.pb-notices {
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  flex: 1;
+  border-top: 1px solid var(--border-hairline);
+}
+.pb-notices p { margin: 14px 0; }
+.pb-notices details { border-bottom: 1px solid var(--border-hairline); }
+.pb-notices summary {
+  cursor: pointer;
+  padding: 10px 4px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.pb-notices summary strong { color: var(--text-primary); font-size: var(--text-body); }
+.pb-notices summary span { float: right; color: var(--accent-text); }
+.pb-notices summary:hover { background: var(--bg-hover); }
+.pb-notices summary:focus-visible { outline-offset: -2px; }
+.pb-notices pre, .pb-source, .pb-filters {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  user-select: text;
+}
+.pb-notices pre { margin: 12px 0; white-space: pre-wrap; font-family: var(--font-mono); }
+.pb-source { background: var(--bg-inset); border-radius: var(--radius-sm); padding: 8px; }
+.pb-source span { user-select: all; }
+.pb-source button { flex-shrink: 0; }
+
+/* 窄屏中为名称较长的系统驱动和复合许可各留一行。 */
+@media (max-width: 660px) {
+  .pb-about-content { padding: 12px; gap: 10px; height: 88vh; }
+  .pb-notices summary span { display: block; float: none; padding-left: 16px; }
+  .pb-source { flex-direction: column; align-items: flex-start; }
+  .pb-filters { gap: 5px; }
+  .topbar .topbar-right { gap: 5px; }
+  .topbar .topbar-right .btn { padding-inline: 8px; }
+}

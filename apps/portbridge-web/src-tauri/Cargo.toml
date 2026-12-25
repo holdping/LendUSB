@@ -5,6 +5,7 @@
 name = "portbridge"
 version = "0.6.0"
 description = "PortBridge USB Bridge 跨平台桌面控制台壳"
+license = "MIT"
 edition = "2021"
 rust-version = "1.77"
 

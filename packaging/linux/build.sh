@@ -25,6 +25,13 @@ install -Dm644 packaging/linux/portbridge.desktop "$stage/usr/share/applications
 install -Dm755 packaging/linux/configure "$stage/usr/lib/portbridge/configure"
 install -Dm644 packaging/linux/driver.py "$stage/usr/lib/portbridge/driver.py"
 python3 -I packaging/linux/bundle-tools.py "$stage" "$arch"
+# 两种安装入口使用同一 DEB，声明放在系统文档目录。
+# 校验随包源码成功后才允许生成归档。
+doc="$stage/usr/share/doc/portbridge"
+python3 -I ci/source_audit.py linux "$doc/usbip"
+install -Dm644 LICENSE "$doc/copyright"
+python3 -I ci/licenses.py export "$doc/NOTICES.txt"
+chmod 0644 "$doc/NOTICES.txt"
 install -Dm644 -t "$stage/lib/systemd/system" packaging/linux/*.service packaging/linux/*.socket
 install -Dm755 -t "$stage/DEBIAN" packaging/linux/{postinst,prerm,postrm}
 cat >"$stage/DEBIAN/control" <<EOF

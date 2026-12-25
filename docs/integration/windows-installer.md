@@ -83,6 +83,6 @@ Get-FileHash -Algorithm SHA256 -LiteralPath build/windows/PortBridge-Setup-x64.e
 
 ### 发布材料
 
-[依赖清单](../../packaging/windows/packages.json)锁定原始 URL、SHA-256 和签名发布者。首次构建获取便携 Inno Setup 7.1.1、原厂安装文件、许可证及 usbipd-win 对应源码，缓存位于 `build/windows/cache`。遇到文件变更先复查上游发行版本，不跳过验证。安装后可在安装目录下的 `ThirdParty` 文件夹找到 usbip-win2 的 BSD 许可证、usbipd-win 的 GPL 许可证和源代码归档。
+[依赖清单](../../packaging/windows/packages.json)锁定原始 URL、SHA-256 和签名发布者。首次构建获取便携 Inno Setup 7.1.1、原厂安装文件、许可证及 usbipd-win 对应源码，缓存位于 `build/windows/cache`。遇到文件变更先复查上游发行版本，不跳过验证。打包与审计阶段依赖 **Python 3.11+**，安装后会一并写入 `PortBridge-MIT.txt`、`NOTICES.txt` 及 `ThirdParty` 下的第三方许可与源码归档，生成与核对流程见[许可证清单与源码交付检查](../verification/licenses.md)与[第三方组件与许可证声明](../../THIRD_PARTY_LICENSES.md)。
 
 本地联调包的外层安装器未签名。原厂安装程序的 Authenticode 签名和外层程序签名是两项独立的检查。旁置摘要用于检测损坏，无法独立确认来源。对外发布前应复查再分发条件、签署最终安装器、重新生成摘要并执行验证。

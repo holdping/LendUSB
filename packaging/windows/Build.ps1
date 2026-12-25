@@ -78,6 +78,17 @@ Assert-X64App $app
 foreach ($entry in $packages.PSObject.Properties) { Get-PackageFile $entry.Value }
 
 <#
+  先核实上游归档，再用已锁定的快照离线导出许可全文。
+  便携版可直接携带同目录下的两份声明，安装版使用相同字节。
+#>
+python -B (Join-Path $root 'ci\source_audit.py') windows $cache
+if ($LASTEXITCODE -ne 0) { throw 'Windows source archive check failed' }
+$notices = Join-Path $build 'NOTICES.txt'
+python -B (Join-Path $root 'ci\licenses.py') export $notices
+if ($LASTEXITCODE -ne 0) { throw 'License export failed' }
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $build 'LICENSE.txt')
+
+<#
   官方 Inno Setup 使用便携模式，编译器只放在忽略的构建目录。
   既有便携目录同样校验 ISCC，避免在 PATH 中搜索同名程序。
 #>
@@ -105,10 +116,15 @@ $defines = @('/Qp',"/O$build","/DAppVersion=$version","/DAppFile=$app","/DCacheD
 foreach ($name in 'Guard','InstallFirewall') {
     $defines += "/D$($name)Hash=" + (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "$name.ps1") -Algorithm SHA256).Hash
 }
-foreach ($name in 'host','client','webview','hostSource','hostLicense','clientLicense') {
+foreach ($name in 'host','client','webview','hostSource','hostLicense','clientLicense','wslSource','autoSource') {
     $defines += "/D$($name)File=" + $packages.$name.name
     $defines += "/D$($name)Hash=" + $packages.$name.sha256
 }
+<# 许可证与 usbip-win2 的 LICENSE.txt 同名，使用独立文件名避免临时文件重叠。 #>
+$defines += "/DNoticesFile=$notices"
+$defines += "/DNoticesHash=" + (Get-FileHash -LiteralPath $notices -Algorithm SHA256).Hash
+$defines += "/DMitFile=" + (Join-Path $build 'LICENSE.txt')
+$defines += "/DMitHash=" + (Get-FileHash -LiteralPath (Join-Path $build 'LICENSE.txt') -Algorithm SHA256).Hash
 & $iscc @defines (Join-Path $PSScriptRoot 'PortBridge.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed' }
 $setup = Join-Path $build 'PortBridge-Setup-x64.exe'

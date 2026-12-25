@@ -28,6 +28,16 @@
     "url": "https://codeload.github.com/dorssel/usbipd-win/zip/refs/tags/v5.3.0",
     "sha256": "ba590c5f73a209683e8285a6fe6ff852f696bd433893cd6081e6d4223c893da4"
   },
+  "wslSource": {
+    "name": "usbipd-win-wsl-v1.3.0-source.zip",
+    "url": "https://codeload.github.com/dorssel/usbipd-win-wsl/zip/refs/tags/v1.3.0",
+    "sha256": "c576a2833b74a6a611abdd0a1974748c7d527afb4ea7926f65a00e2abc906217"
+  },
+  "autoSource": {
+    "name": "usbip-auto-attach-v1.2-source.zip",
+    "url": "https://codeload.github.com/andrewleech/usbip-auto-attach/zip/refs/tags/v1.2",
+    "sha256": "f7b4aaa574a49d3bb9f180c0807f5581bed466d854adac32cdb8f774e5c421a7"
+  },
   "hostLicense": {
     "name": "GPL-3.0-only.txt",
     "url": "https://raw.githubusercontent.com/dorssel/usbipd-win/v5.3.0/LICENSES/GPL-3.0-only.txt",

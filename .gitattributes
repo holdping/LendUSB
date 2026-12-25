@@ -6,3 +6,9 @@
 # 安装脚本在 Windows 检出后也必须保持 Linux 可执行的换行符。
 # 包构建器另行赋予所需执行权限。
 /packaging/linux/** text eol=lf
+
+# 跨系统使用相同的锁定依赖和许可快照。
+# 上游原文中的换行与空白是校验输入，按原字节保留。
+/apps/portbridge-web/src-tauri/Cargo.lock text eol=lf
+/apps/portbridge-web/src/generated/licenses.json text eol=lf
+/ci/license-data/*.txt -text -whitespace
