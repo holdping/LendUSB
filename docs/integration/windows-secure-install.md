@@ -4,7 +4,7 @@ tags: [LendUSB, Windows, USB-IP, 防火墙]
 project: LendUSB
 category: integration
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -19,9 +19,9 @@ source_repo: USB-IP
 
 ```mermaid
 flowchart TD
-    A["校验应用、声明、隔离脚本和原厂下载配置"] --> B{"只读检查或静默模式"}
+    A["校验应用、声明、隔离脚本和原厂组件配置"] --> B{"只读检查或静默模式"}
     B -->|是| C["记录自检结果并退出，不执行脚本"]
-    B -->|否| P["先排查残缺安装，下载并核对所需组件"]
+    B -->|否| P["先排查残缺安装，下载或解包并校验所需组件"]
     P -->|通过| D{"选中共享"}
     P -->|失败| Q["停止，不启动原厂安装器"]
     D -->|否| E["继续安装其他所选组件"]

@@ -1,0 +1,6 @@
+# 只打包编译所需的源码，排除本机设置、密钥与缓存。
+*
+!Cargo.toml
+!Cargo.lock
+!src/
+!src/**

@@ -4,7 +4,7 @@
  * 以及包含「可信电脑 / 连接记录 / 设置」三个子视图的安全管理页（SecurityView）。
  * 所有临时 6 位配对码仅由父级内存状态传入展示，绝不持久化或写入日志。
  */
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { AccessPolicy, DeviceAccess, SecurityStatus } from "../services/desktopV4";
 import type { UsbDevice } from "../services/desktopAgent";
 import type { OpenPairingCode } from "../services/useSecurity";
@@ -76,6 +76,7 @@ export function SecurityAttentionBanner({
 /** 接入页 B 端配对、自动等待授权、旧版审批、拒绝、暂停与升级引导模式。 */
 export type PairAssistantMode =
   | "pair_required"
+  | "relay_pair_required"
   | "waiting_approval"
   | "approval_required"
   | "approval_expired"
@@ -88,6 +89,8 @@ export type PairAssistantMode =
 /** PairAssistantPanel 属性定义（严禁传入或渲染审批票据 ticket）。 */
 export interface PairAssistantPanelProps {
   host: string;
+  /** 0.7.0 可选脱敏展示名，避免在配对或等待审批面板中裸露 240.x.y.z 内部引用。 */
+  hostLabel?: string;
   mode: PairAssistantMode;
   requested: boolean;
   busy: boolean;
@@ -119,6 +122,7 @@ export interface PairAssistantPanelProps {
 /** 接入页针对配对、自动等待授权、拒绝、暂停、旧版升级与安全服务异常的就地引导面板。 */
 export function PairAssistantPanel({
   host,
+  hostLabel = "",
   mode,
   requested,
   busy,
@@ -141,6 +145,7 @@ export function PairAssistantPanel({
 }: PairAssistantPanelProps) {
   const [code, setCode] = useState("");
   const [showCodeForm, setShowCodeForm] = useState(requested);
+  const displayHost = hostLabel || host;
   const codeFormOpen = requested || showCodeForm;
   const codeValid = isValidPairingCode(code.trim());
 
@@ -164,8 +169,8 @@ export function PairAssistantPanel({
           </h4>
           <p className="pbs-pair-desc">
             {isOldLinux
-              ? `请先将 ${host || "共享电脑"} 的 LendUSB 升级至 0.6.0 或以上版本后再配对接入；旧版 Linux 不支持加密互通，本机不会自动退回明文。`
-              : `请先将 ${host || "共享电脑"} 的 LendUSB 升级至 0.4.0 或以上版本后再配对接入；本机不会自动退回明文。`}
+              ? `请先将 ${displayHost || "共享电脑"} 的 LendUSB 升级至 0.6.0 或以上版本后再配对接入；旧版 Linux 不支持加密互通，本机不会自动退回明文。`
+              : `请先将 ${displayHost || "共享电脑"} 的 LendUSB 升级至 0.4.0 或以上版本后再配对接入；本机不会自动退回明文。`}
           </p>
         </div>
         <div className="pbs-pair-actions">
@@ -209,10 +214,10 @@ export function PairAssistantPanel({
           </h4>
           <p className="pbs-pair-desc">
             {isResuming
-              ? `正在建立加密隧道并回读 ${host} 的接入端口，请稍候。`
+              ? `正在建立加密隧道并回读 ${displayHost} 的接入端口，请稍候。`
               : context === "ports"
-                ? `等待 ${host} 在「安全管理」中同意，剩余 ${remainingSec} 秒。同意后将自动接入本机。`
-                : `已保留当前设备列表。对方（${host}）在「安全管理」同意后会自动接入本机，无需重新扫描；最长等待 ${remainingSec} 秒。`}
+                ? `等待 ${displayHost} 在「安全管理」中同意，剩余 ${remainingSec} 秒。同意后将自动接入本机。`
+                : `已保留当前设备列表。对方（${displayHost}）在「安全管理」同意后会自动接入本机，无需重新扫描；最长等待 ${remainingSec} 秒。`}
           </p>
         </div>
         {onCancelWait && (
@@ -237,7 +242,7 @@ export function PairAssistantPanel({
         <div className="pbs-pair-head">
           <h4 className="pbs-pair-title">等待对方同意接入（旧版主机）</h4>
           <p className="pbs-pair-desc">
-            接入申请已发送到 {host}。请等待对方在「安全管理」中同意后，直接点击右侧「接入到本机」，无需重新扫描或查找。建议将两端更新至 0.4.1 以支持同意后自动接入。
+            接入申请已发送到 {displayHost}。请等待对方在「安全管理」中同意后直接点击右侧「接入到本机」，无需重新扫描或查找。建议将两端更新至 0.4.1 以支持同意后自动接入。
           </p>
         </div>
         {errorText && <p className="pbs-error-text">{errorText}</p>}
@@ -336,7 +341,7 @@ export function PairAssistantPanel({
         <div className="pbs-pair-head">
           <h4 className="pbs-pair-title">对方已暂停安全共享</h4>
           <p className="pbs-pair-desc">
-            {host || "共享电脑"} 当前已暂停接受新的加密连接。请在对方恢复安全共享后再手动查找或接入；本机不会自动重放请求。
+            {displayHost || "共享电脑"} 当前已暂停接受新的加密连接。请在对方恢复安全共享后再手动查找或接入；本机不会自动重放请求。
           </p>
           {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
         </div>
@@ -402,10 +407,38 @@ export function PairAssistantPanel({
     );
   }
 
+  if (mode === "relay_pair_required") {
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-warn" role="alert" aria-label="中继电脑需要重新配对">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">
+            {displayHost || "该中继电脑"} 已失效或被对方撤销信任
+          </h4>
+          <p className="pbs-pair-desc">
+            请由对方重新生成 LU7- 跨网邀请，并在下方「通过邀请配对」完成重新配对；不会自动退回明文。
+          </p>
+          {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
+        </div>
+        {onClearHost && (
+          <div className="pbs-pair-actions">
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={onClearHost}
+            >
+              更换电脑
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <section className="pbs-pair-panel" aria-label="配对共享电脑">
       <div className="pbs-pair-head">
-        <h4 className="pbs-pair-title">与 {host || "共享电脑"} 配对后才能查找和接入</h4>
+        <h4 className="pbs-pair-title">与 {displayHost || "共享电脑"} 配对后才能查找和接入</h4>
         <p className="pbs-pair-desc">
           点击「申请配对」，然后在共享电脑「安全管理」中点击同意，将对方临时显示的 6 位配对码填入下方；本机不会自动退回明文。
         </p>
@@ -502,6 +535,10 @@ export interface SecurityViewProps {
   onTogglePause: (nextPaused: boolean) => void;
   onToggleAutostart: (nextEnabled: boolean) => void;
   onCopyFingerprint: (fingerprint: string) => void;
+  /** 0.7.0 可选主机展示标签映射函数，避免在可信电脑、审批与记录中裸露 240.x.y.z。 */
+  formatHostLabel?: (host: string) => string;
+  /** 0.7.0 挂载于「安全管理 → 设置」的中继服务与跨网邀请面板插槽。 */
+  relaySettingsSlot?: ReactNode;
 }
 
 /** 渲染「安全管理」主视图（可信电脑 / 连接记录 / 设置）。 */
@@ -527,7 +564,9 @@ export function SecurityView({
   onRequestDisconnect,
   onTogglePause,
   onToggleAutostart,
-  onCopyFingerprint
+  onCopyFingerprint,
+  formatHostLabel = (host) => host,
+  relaySettingsSlot
 }: SecurityViewProps) {
   if (!status) {
     return (
@@ -787,7 +826,7 @@ export function SecurityView({
                       <div className="pbs-row-main">
                         <div className="pbs-row-title-line">
                           <span className="pbs-row-title">接入审批：{devLabel}</span>
-                          <span className="pbs-mono">{item.host}</span>
+                          <span className="pbs-mono">{formatHostLabel(item.host)}</span>
                           {pendingRemaining !== null && (
                             <span className={countdownClass(pendingRemaining)} role="timer">
                               {pendingRemaining > 0 ? `剩余 ${formatCountdown(pendingRemaining)}` : "已过期"}
@@ -860,7 +899,7 @@ export function SecurityView({
                       <div className="pbs-row-main">
                         <div className="pbs-row-title-line">
                           <span className="pbs-row-title">{devLabel}</span>
-                          <span className="pbs-mono">{item.host}</span>
+                          <span className="pbs-mono">{formatHostLabel(item.host)}</span>
                         </div>
                         <span className="pbs-row-meta">
                           接口 <span className="pbs-mono">{item.busid || "未知"}</span> · 指纹{" "}
@@ -899,11 +938,12 @@ export function SecurityView({
               <div className="pbs-list">
                 {status.peers.map((peerItem) => {
                   const policyEntries = Object.entries(peerItem.policies);
+                  const peerHostDisplay = peerItem.host ? formatHostLabel(peerItem.host) : "未知地址";
                   return (
                     <div className="pbs-row" key={peerItem.peer}>
                       <div className="pbs-row-main">
                         <div className="pbs-row-title-line">
-                          <span className="pbs-row-title pbs-mono">{peerItem.host || "未知地址"}</span>
+                          <span className="pbs-row-title pbs-mono">{peerHostDisplay}</span>
                           <span className="pbs-row-meta pbs-mono" title={peerItem.peer}>
                             指纹 {formatFingerprint(peerItem.peer)}
                           </span>
@@ -938,7 +978,7 @@ export function SecurityView({
                                     )}
                                     <select
                                       className="pbs-select"
-                                      aria-label={`设置 ${peerItem.host || peerItem.peer} 对 ${devLabel} 的授权策略`}
+                                      aria-label={`设置 ${peerItem.host ? peerHostDisplay : formatFingerprint(peerItem.peer)} 对 ${devLabel} 的授权策略`}
                                       value={policy}
                                       disabled={busy}
                                       onChange={(event) =>
@@ -970,7 +1010,7 @@ export function SecurityView({
                           type="button"
                           className="btn btn-danger pbs-btn-compact"
                           disabled={busy}
-                          onClick={() => onRequestRevoke(peerItem.peer, peerItem.host || formatFingerprint(peerItem.peer))}
+                          onClick={() => onRequestRevoke(peerItem.peer, peerItem.host ? peerHostDisplay : formatFingerprint(peerItem.peer))}
                         >
                           撤销信任
                         </button>
@@ -999,7 +1039,7 @@ export function SecurityView({
                   <span className="pbs-event-time">{formatSecurityEventTime(ev.time)}</span>
                   <span className="pbs-event-action">{formatSecurityEventAction(ev.action)}</span>
                   <span className="pbs-event-target">
-                    {[ev.host || "本机", ev.busid ? `接口 ${ev.busid}` : ""].filter(Boolean).join(" · ")}
+                    {[ev.host ? formatHostLabel(ev.host) : "本机", ev.busid ? `接口 ${ev.busid}` : ""].filter(Boolean).join(" · ")}
                   </span>
                 </div>
               ))}
@@ -1009,7 +1049,9 @@ export function SecurityView({
       )}
 
       {section === "settings" && (
-        <section className="pbs-section" aria-label="安全设置">
+        <>
+          {relaySettingsSlot}
+          <section className="pbs-section" aria-label="安全设置">
           <div className="pbs-section-head">
             <h2 className="pbs-section-title">设置</h2>
             <p className="pbs-section-sub">管理安全共享暂停状态、开机自启与本机证书指纹。</p>
@@ -1089,6 +1131,7 @@ export function SecurityView({
             <span>退出会结束加密隧道；暂停不会撤销已有系统绑定，如需恢复连接请重新打开 LendUSB。</span>
           </div>
         </section>
+        </>
       )}
     </div>
   );

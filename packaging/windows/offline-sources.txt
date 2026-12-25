@@ -1,0 +1,27 @@
+Windows 离线完整版的原厂组件与源码材料
+
+本地验收材料。上游程序保持原样，项目 MIT 许可仅覆盖自研部分。
+安装文件旁应有同版本的 Offline-Sources.zip。使用前核对 NOTICES.txt
+所列摘要及 ZIP 内的 SHA256SUMS。无需运行安装程序即可阅读源码。
+
+重建与核对
+
+1. 解开 hostSource，按 usbipd-win 的工程文件、Directory.Build.*、
+   Usbipd/packages.lock.json 和 Installer/*.wxs 核对构建与安装步骤。
+   该上游 ZIP 本身含已编译的驱动和 WSL 工具，不能单独用于源码交付。
+   virtualbox 对应 Drivers/README.md 所指的 VBoxUSB 和 VBoxUSBMon。
+   构建文件见 VirtualBox 的 Config.kmk 和 src/VBox/HostDrivers。
+2. 解开 wslSource，将 kernel、udev 归档的顶层目录分别放到工程内
+   WSL2-Linux-Kernel、libudev-zero 路径。按 .github/workflows/build-usbip.yml
+   构建 tools/usb/usbip。autoSource 包含另一辅助工具的 Dockerfile 与 Makefile。
+3. dotnet 与 commandline 对应主机程序的 NativeAOT 与命令行依赖。
+   clientSource 含 usbip-win2 工程、驱动和用户态源码。wx 是 GUI 参考源码。
+   musl 是上游 Dockerfile 提及的版本，工具链未完全锁定。分发前须核对实际
+   静态链接版本、工具链、其他传递依赖及完整对应源码，包括归档内的二进制。
+4. 各归档保留上游许可。LICENSES.txt 补充依赖声明，应用目录 NOTICES.txt
+   含 GPL、BSD、ISC 等条款。商业交付前核实微软 VC++ 和 WebView2 的
+   分发资格、适用条款和用户告知，另行保存依据。此清单不授予微软许可。
+
+以下每行依次为标识、文件名、SHA-256 和原厂来源。前三项在安装器中，
+其余原件在本源码包中。网络分发应在二进制旁持续提供免费源码下载，
+物理交付应在同一介质附带完整源码。保留接收者依法享有的复制、修改及分发权。

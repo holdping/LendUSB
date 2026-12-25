@@ -11,6 +11,13 @@ use tokio::sync::oneshot;
 pub(super) struct Peer {
     pub host: Ipv4Addr,
     pub cert: Vec<u8>,
+    /** 从 0.6 升级保留原授权，但不自动向中继开放旧电脑。 */
+    #[serde(default)]
+    pub relay: bool,
+    #[serde(default)]
+    pub alias: String,
+    #[serde(default)]
+    pub favorite: bool,
     pub policies: BTreeMap<String, Policy>,
 }
 
@@ -29,6 +36,8 @@ pub(super) struct Saved {
     /** 旧版状态不含收藏，默认空集合，受原有 DPAPI 保护。 */
     #[serde(default)]
     pub favorites: BTreeMap<String, center::Target>,
+    #[serde(default)]
+    pub relay: Option<relay::Config>,
     pub peers: BTreeMap<String, Peer>,
     pub paused: bool,
     events: VecDeque<Event>,
@@ -110,6 +119,7 @@ pub(super) fn expired() -> crate::IpcErrorPayload {
 #[derive(Default)]
 pub(super) struct State {
     pub saved: Saved,
+    pub remote: relay::Session,
     pub guarded: bool,
     pub listening: bool,
     pub requests: BTreeMap<Ipv4Addr, Instant>,
@@ -160,6 +170,9 @@ impl State {
             .or_insert_with(|| Peer {
                 host,
                 cert,
+                relay: false,
+                alias: String::new(),
+                favorite: false,
                 policies: BTreeMap::new(),
             })
             .host = host;
@@ -288,8 +301,14 @@ impl State {
             .approvals
             .get(&(item.peer.clone(), item.id.clone()))
             .ok_or_else(expired)?;
+        /* 仅对已邀请的同一证书允许一次直连与中继之间的路径变化，仍核验原选择、接口和票据。 */
+        let peer = self.peer(&item.peer)?;
+        let via = relay::reference(&peer.cert);
+        let switched = peer.relay
+            && ((a.item.host == via && item.host.is_private())
+                || (a.item.host.is_private() && item.host == via));
         if a.item.busid != item.busid
-            || a.item.host != item.host
+            || (a.item.host != item.host && !switched)
             || !matches!(a.decision, Policy::Once | Policy::Always)
             || !a
                 .tracking
@@ -467,6 +486,7 @@ impl State {
     /** 撤销同时使挂起申请、一次许可和该电脑的租约失效。 */
     pub fn revoke(&mut self, key: &str) -> Result<()> {
         let old = self.saved.peers.remove(key).ok_or_else(unpaired)?;
+        self.remote.hints.remove(key);
         self.saved.favorites.retain(|_, f| f.peer != key);
         self.interrupted.retain(|(peer, _), _| peer != key);
         self.approvals.retain(|(peer, _), _| peer != key);
@@ -493,9 +513,17 @@ impl State {
         for (_, s) in std::mem::take(&mut self.active) {
             let _ = s.stop.send(());
         }
+        self.remote.invite = None;
         self.approvals.clear();
         self.requests.clear();
         self.code = None;
+    }
+
+    /** 改配时只清理中继发起的审批和租约，保留所有局域网会话。 */
+    pub fn stop_remote(&mut self) {
+        self.approvals.retain(|_, a| a.item.host.octets()[0] != 240);
+        self.active
+            .retain(|_, lease| lease.item.host.octets()[0] != 240);
     }
 
     /** 暂停不改动第三方软件管理的原生设备绑定。 */

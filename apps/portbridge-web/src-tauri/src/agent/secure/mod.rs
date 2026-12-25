@@ -31,9 +31,15 @@ mod center;
 mod meter;
 mod network;
 mod policy;
+mod relay;
 pub mod sdk;
 #[cfg(test)]
+#[path = "../../../../../../relay/src/server.rs"]
+mod server;
+#[cfg(test)]
 mod tests;
+#[path = "../../../../../../relay/src/wire.rs"]
+mod wire;
 use policy::{Access, State};
 
 const PORT: u16 = 43241;
@@ -83,6 +89,7 @@ struct Route {
     peer: String,
     target: center::Target,
     port: Option<u16>,
+    relayed: bool,
     meter: Arc<meter::Meter>,
     abort: tokio::task::AbortHandle,
 }
@@ -200,6 +207,10 @@ impl Service {
                 runtime,
                 _owner: owner,
             });
+        }
+        {
+            let _entered = runtime.enter();
+            relay::start(&hub);
         }
         let mut first = runtime
             .block_on(TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)))
@@ -324,6 +335,17 @@ pub(super) fn execute(action: Action) -> Result<Value> {
     let svc = service()?;
     let hub = &svc.hub;
     match action {
+        Action::RelayStatus {}
+        | Action::RelayConfigure { .. }
+        | Action::RelayDisable {}
+        | Action::RelayInvite {}
+        | Action::RelayCancel {}
+        | Action::RelayJoin { .. }
+        | Action::PeerProbe { .. }
+        | Action::PeerUpdate { .. } => {
+            let _entered = svc.runtime.enter();
+            return relay::run(hub.clone(), action);
+        }
         Action::DeviceCenter {} => return Ok(center::snapshot(hub)),
         Action::ExportDiagnostics {} => return Ok(center::report(hub)),
         Action::FavoriteSet {

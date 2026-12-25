@@ -86,6 +86,13 @@ export function validatePrivateIpv4(input: string, localAddresses: string[] = []
     };
   }
   const [a, b] = nums;
+  if (a === 240) {
+    return {
+      valid: false,
+      normalized,
+      message: "这是内部中继引用标识，不能手动输入；请从「我的电脑」中选择对应电脑。"
+    };
+  }
   const isPrivate =
     a === 10 ||
     (a === 172 && b >= 16 && b <= 31) ||

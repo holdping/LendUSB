@@ -32,6 +32,8 @@ export interface TransferSession {
   interruptions: number;
   encrypted: boolean;
   autoEligible: boolean;
+  /** 0.7.0 可选连接路径；缺省时由界面保持兼容展示，中继时 RTT 仅反映本机到中继这一段。 */
+  path?: "direct" | "relay";
 }
 
 /** 快照只反映当前用户的收藏和经驱动回读的加密连接。 */

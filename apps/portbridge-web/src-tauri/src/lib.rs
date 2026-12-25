@@ -89,7 +89,7 @@ fn with_device_access<T>(
     let _slot = match command {
         "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" | "PEER_VERSION"
         | "DEVICE_CENTER" | "FAVORITE_RESOLVE" | "RECOVERY_LIST" | "DISMISS_RECOVERY"
-        | "SECURITY_STATUS" | "CHECK_APPROVAL" => {
+        | "SECURITY_STATUS" | "RELAY_STATUS" | "PEER_PROBE" | "CHECK_APPROVAL" => {
             READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok())
         }
         "DISCOVER_HOSTS" => DISCOVERY_LOCK.try_lock().ok(),

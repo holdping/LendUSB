@@ -34,6 +34,25 @@ pub(super) struct ApprovalRef {
     deny_unknown_fields
 )]
 pub(super) enum Action {
+    RelayStatus {},
+    RelayConfigure {
+        endpoint: String,
+        key: String,
+    },
+    RelayDisable {},
+    RelayInvite {},
+    RelayCancel {},
+    RelayJoin {
+        invite: String,
+    },
+    PeerProbe {
+        peer: String,
+    },
+    PeerUpdate {
+        peer: String,
+        alias: String,
+        favorite: bool,
+    },
     DeviceCenter {},
     ExportDiagnostics {},
     FavoriteSet {
@@ -89,11 +108,52 @@ pub(super) fn digest(s: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+/** 240/8 仅为本进程保留的证书引用，不能直接用于 IP 拨号或主机发现。 */
+pub(super) fn target(ip: Ipv4Addr) -> bool {
+    ip.is_private() || ip.octets()[0] == 240
+}
+
+/** 配置只接受主机和非零 TCP 端口，不接受 URI、凭据或额外选项。 */
+pub(super) fn endpoint_ok(value: &str) -> bool {
+    let Some((name, port)) = value.rsplit_once(':') else {
+        return false;
+    };
+    name.len() <= 253
+        && name.split('.').all(|part| {
+            (1..=63).contains(&part.len())
+                && !part.starts_with('-')
+                && !part.ends_with('-')
+                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        && port.len() <= 5
+        && port.bytes().all(|b| b.is_ascii_digit())
+        && port.parse::<u16>().is_ok_and(|p| p > 0)
+}
+
+/** 分离目标路由和一次性口令。后者不交给中继服务器。 */
+pub(super) fn invitation(value: &str) -> Option<(&str, &str)> {
+    let (route, secret) = value.strip_prefix("LU7-")?.split_once('-')?;
+    (digest(route)
+        && secret.len() == 32
+        && secret
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+    .then_some((route, secret))
+}
+
 /** 未识别的命令留给既有白名单，已识别但形状错误的命令不会降级。 */
 pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
     if !matches!(
         command,
-        "SECURITY_STATUS"
+        "RELAY_STATUS"
+            | "RELAY_CONFIGURE"
+            | "RELAY_DISABLE"
+            | "RELAY_INVITE"
+            | "RELAY_CANCEL"
+            | "RELAY_JOIN"
+            | "PEER_PROBE"
+            | "PEER_UPDATE"
+            | "SECURITY_STATUS"
             | "DEVICE_CENTER"
             | "EXPORT_DIAGNOSTICS"
             | "FAVORITE_SET"
@@ -120,6 +180,12 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
     let action: Action =
         serde_json::from_value(json!({"command":command,"payload":payload})).map_err(|_| bad())?;
     let valid = match &action {
+        Action::RelayConfigure { endpoint, key } => endpoint_ok(endpoint) && digest(key),
+        Action::RelayJoin { invite } => invitation(invite).is_some(),
+        Action::PeerProbe { peer } => digest(peer),
+        Action::PeerUpdate { peer, alias, .. } => {
+            digest(peer) && alias.chars().count() <= 40 && !alias.chars().any(char::is_control)
+        }
         Action::FavoriteResolve { key } => digest(key),
         Action::FavoriteSet {
             key,
@@ -127,7 +193,7 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
             auto_recover,
         } => digest(key) && (*enabled || !*auto_recover),
         Action::CheckApproval(a) | Action::CancelClaim(a) | Action::ResumeClaim(a) => {
-            a.host.is_private() && digest(&a.id) && digest(&a.ticket)
+            target(a.host) && digest(&a.id) && digest(&a.ticket)
         }
         Action::PairConnect { host, code } => {
             host.is_private() && code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit())

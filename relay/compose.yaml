@@ -1,0 +1,17 @@
+# 部署前配置管理员生成的随机密钥，缺少密钥时拒绝启动。
+# 容器内只运行无特权中继，宿主机仅需开放选定的 TCP 端口。
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "${LENDUSB_PORT:-43242}:43242/tcp"
+    environment:
+      LENDUSB_LISTEN: "0.0.0.0:43242"
+      LENDUSB_KEY: "${LENDUSB_KEY:?set LENDUSB_KEY first}"
+      LENDUSB_CONNECTIONS: "${LENDUSB_CONNECTIONS:-256}"
+      LENDUSB_BYTES_PER_SEC: "${LENDUSB_BYTES_PER_SEC:-0}"
+      LENDUSB_IDLE_SECONDS: "${LENDUSB_IDLE_SECONDS:-900}"

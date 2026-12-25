@@ -10,6 +10,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "apps/portbridge-web"
 RUST = WEB / "src-tauri"
+RELAY = ROOT / "relay"
 DATA = ROOT / "ci/license-data"
 CATALOG = WEB / "src/generated/licenses.json"
 WINDOWS = ROOT / "packaging/windows/packages.json"
@@ -44,7 +45,8 @@ def check_license(name, value):
 def inputs():
     """绑定锁文件、项目声明和安装器材料。快速导出也拒绝依赖已变的旧清单。"""
     paths = [ROOT / "LICENSE", WEB / "package.json", WEB / "package-lock.json",
-             RUST / "Cargo.toml", RUST / "Cargo.lock", WINDOWS, *sorted(DATA.glob("*.txt"))]
+             RUST / "Cargo.toml", RUST / "Cargo.lock", RELAY / "Cargo.toml", RELAY / "Cargo.lock",
+             WINDOWS, *sorted(DATA.glob("*.txt"))]
     return {p.relative_to(ROOT).as_posix(): hashlib.sha256(read(p).encode()).hexdigest() for p in paths}
 
 
@@ -94,11 +96,14 @@ def rust():
     """只收录普通依赖路径。构建脚本、开发依赖和过程宏也做许可检查，但不冒充运行库。"""
     runtime = set()
     packages = {}
-    for target in TARGETS:
+    # 中继使用独立的锁文件和默认特性，按各目标计算运行依赖后取并集。
+    # 同名同版本组件共享原文，禁止遗漏中继单独新增的组件。
+    for folder, target in ((folder, target) for folder in (RUST, RELAY) for target in TARGETS):
+        features = ["--features", "tauri/custom-protocol"] if folder == RUST else []
         meta = json.loads(subprocess.check_output([
             "cargo", "metadata", "--format-version", "1", "--locked", "--offline",
-            "--features", "tauri/custom-protocol", "--filter-platform", target,
-        ], cwd=RUST))
+            *features, "--filter-platform", target,
+        ], cwd=folder))
         nodes = {n["id"]: n["deps"] for n in meta["resolve"]["nodes"]}
         records = {p["id"]: p for p in meta["packages"]}
         root = meta["resolve"]["root"]
@@ -196,6 +201,7 @@ def generate():
     verify_materials()
     pkg = json.loads(read(WEB / "package.json"))
     if (pkg["license"] != "MIT" or tomllib.loads(read(RUST / "Cargo.toml"))["package"]["license"] != "MIT"
+            or tomllib.loads(read(RELAY / "Cargo.toml"))["package"]["license"] != "MIT"
             or tomllib.loads(read(ROOT / "sdk/rust/control_plane_codec/Cargo.toml"))["package"]["license"] != "MIT"):
         raise ValueError("自研包 MIT 声明不一致")
     texts, components = {}, []

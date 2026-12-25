@@ -8,7 +8,7 @@ tags:
 project: LendUSB
 category: index
 created: 2026-12-20
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -30,7 +30,7 @@ flowchart LR
     C --> D["4. 验证与排障<br/>desktop-0.6 验收 / troubleshooting"]
 ```
 
-1. **桌面用户**：先读[双机快速开始](ui/quickstart-flow.md)，再按平台查看 [Windows 按需安装包](integration/windows-installer.md) 或 [Ubuntu 0.6 联调指南](integration/linux-desktop-0.6.md)。
+1. **桌面用户**：先读[双机快速开始](ui/quickstart-flow.md)，再按平台查看 [Windows 安装包](integration/windows-installer.md) 或 [Ubuntu 0.6 联调指南](integration/linux-desktop-0.6.md)。
 2. **协议与架构开发者**：先读[跨平台架构设计](architecture/usb-bridge-design.md)与[控制面协议 v1](api/control-plane-v0.md)，再对照 [control-plane.proto](../schemas/control-plane.proto) 与 [Protobuf Codec 参考接口](api/control-plane-codec.md)。
 3. **应用 / 嵌入式集成方**：按目标形态选择[用户态 Rust USB SDK](sdk/desktop-usb-0.6.md) 或[嵌入式 C99 SDK 设计](sdk/embedded-sdk-design.md)。
 4. **测试与维护者**：先看 [0.6.0 桌面验收记录](verification/desktop-0.6.md) 与 [MVP 验证矩阵](verification/mvp-test-matrix.md)，遇到环境或驱动异常优先检索[排障知识库](#7-排障知识库)。
@@ -49,7 +49,7 @@ flowchart LR
 
 | 文档 | 适用范围 |
 | --- | --- |
-| [Windows x64 按需安装包](integration/windows-installer.md) | Windows 10/11 安装位置、共享/接入组件选择、驱动校验与卸载 |
+| [Windows x64 在线标准版与离线完整版](integration/windows-installer.md) | Windows 10/11 安装位置、共享/接入组件选择、驱动校验与卸载 |
 | [Windows 安全共享安装与验收](integration/windows-secure-install.md) | TCP 3240 端口隔离、TCP 43241 加密监听与防火墙规则说明 |
 | [LendUSB 0.6 Ubuntu 桌面联调](integration/linux-desktop-0.6.md) | Ubuntu 24.04 `.deb` 安装、polkit 角色配置、网络命名空间隔离与只读排查 |
 | [Ubuntu 一键安装与修复](integration/linux-setup.md) | 单文件安装器参数（`--role` / `--check`）、内嵌 usbip 工具与升级约定 |
@@ -75,6 +75,7 @@ flowchart LR
 | `0.4.x` | [Windows 安全共享](api/desktop-0.4.md) | SPAKE2 配对、双向 TLS、按设备审批、倒计时续接与同页重连 |
 | `0.5.0` | [Windows 0.5.0 桌面接口](api/desktop-0.5.md) | 跨重启收藏、托盘菜单、传输监控、断网自动恢复与脱敏诊断导出 |
 | `0.6.0` | [跨平台桌面接口](api/desktop-0.6.md) | PB-LAN3 发现、平台/架构识别、Linux `CONFIGURE_ROLES` 与 macOS SDK 模式 |
+| `0.7.0` | [远程电脑与自建中继](api/desktop-0.7.md) | 远程邀请、连接路径、设备授权与中继部署 |
 
 ### 控制面协议与底层适配器
 
@@ -120,6 +121,7 @@ flowchart LR
 
 | 文档 | 覆盖问题 |
 | --- | --- |
+| [中继续期和 USB 延迟采样](troubleshooting/relay-0.7.md) | 登记间歇超时、审批时切换路径、延迟偏高或缺失 |
 | [Linux 端口枚举与常驻窗口故障复现](troubleshooting/desktop-linux-0.6.md) | Linux 0.6 端口 0 归属、系统角色与常驻会话排障 |
 | [Windows 0.5 断开、重连与端口竞态](troubleshooting/windows-recovery-0.5.md) | 断网恢复、主动断开边界与虚拟端口状态竞态 |
 | [两台 Windows 电脑安全联调排障](troubleshooting/windows-secure-0.4.md) | 0.4 安全配对、审批续接与端口隔离排障记录 |

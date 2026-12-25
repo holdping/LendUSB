@@ -26,10 +26,11 @@ jobs:
         run: |
           npm ci --prefix apps/portbridge-web --ignore-scripts
           cargo fetch --locked --manifest-path apps/portbridge-web/src-tauri/Cargo.toml
+          cargo fetch --locked --manifest-path relay/Cargo.toml
       - name: Check notices and source archives
         run: |
           python3 ci/licenses.py check
-          python3 -B -m unittest ci.test_licenses ci.test_distribution
+          python3 -B -m unittest ci.test_licenses ci.test_distribution ci.test_offline
           python3 ci/licenses.py export build/NOTICES.txt
           mkdir -p build/windows/cache
           for key in hostSource wslSource autoSource; do
@@ -84,6 +85,22 @@ jobs:
           npm ci
           npm test
           npm run build
+      # 中继不需要桌面依赖或 USB 驱动。验证固定协议与容器构建边界。
+      - name: Relay handshake and limits
+        working-directory: relay
+        run: |
+          cargo fmt --check
+          cargo test --locked
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo build --release --locked
+      - name: Validate relay deployment
+        if: matrix.os == 'ubuntu-24.04'
+        working-directory: relay
+        run: |
+          export LENDUSB_KEY="$(target/release/lendusb-relay keygen)"
+          docker compose config --quiet
+          docker compose build
+          docker compose run --rm --no-deps relay keygen | grep -Eq '^[0-9a-f]{64}$'
       - name: Agent, encrypted sessions and USB SDK
         working-directory: apps/portbridge-web/src-tauri
         run: |

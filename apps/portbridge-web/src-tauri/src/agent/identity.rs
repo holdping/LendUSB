@@ -184,13 +184,22 @@ impl Identity {
         code: &str,
         server: bool,
     ) -> io::Result<Vec<u8>> {
-        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+        /* 本机六位码与远程高熵邀请分别在入口验证；SPAKE2 角色域也隔离两类凭证。 */
+        let remote = code.len() == 32
+            && code
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase());
+        if !remote && (code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit())) {
             return Err(invalid(()));
         }
-        let roles = (
-            Role::new(b"PortBridge/4/client"),
-            Role::new(b"PortBridge/4/host"),
-        );
+        let roles = if remote {
+            (Role::new(b"LendUSB/7/client"), Role::new(b"LendUSB/7/host"))
+        } else {
+            (
+                Role::new(b"PortBridge/4/client"),
+                Role::new(b"PortBridge/4/host"),
+            )
+        };
         let password = Password::new(code.as_bytes());
         let (session, message) = if server {
             Spake2::<Ed25519Group>::start_b(&password, &roles.0, &roles.1)

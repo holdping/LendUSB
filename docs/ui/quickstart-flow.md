@@ -4,7 +4,7 @@ tags: [USB, USB/IP, LendUSB, UI]
 project: LendUSB
 category: ui
 created: 2026-12-20
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -17,7 +17,7 @@ source_repo: USB-IP
 
 ## 开始前
 
-Windows x64 的两台电脑可以使用同一个 [LendUSB 按需安装包](../integration/windows-installer.md)。缺少原厂组件时需要联网。A 勾选“共享”，B 勾选“接入”。若同一台电脑需要两种功能，保留两个勾选即可。安装后按提示手动重启。
+Windows x64 的两台电脑可以使用同一个 [LendUSB 安装包](../integration/windows-installer.md)。标准版按需联网获取缺少的组件。离线完整版内置驱动和运行库，目前仅供本地验收。A 勾选“共享”，B 勾选“接入”。若同一台电脑需要两种功能，保留两个勾选即可。安装后按提示手动重启。
 
 | 角色 | Windows | Linux |
 | --- | --- | --- |

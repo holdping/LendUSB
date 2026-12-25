@@ -167,7 +167,7 @@ async fn acquire(hub: &Hub, host: Ipv4Addr, id: &str) -> Result<(network::Tunnel
     let network::Import::Ready(ready) = grant else {
         return Err(offline());
     };
-    let (_, mut stream, d) = *ready;
+    let (_, mut stream, d, _) = *ready;
     let mut response = [0; 320];
     timeout(LIMIT, async {
         stream.write_u8(1).await?;

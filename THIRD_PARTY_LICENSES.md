@@ -8,14 +8,16 @@ Windows 安装目录包含 `LendUSB-MIT.txt` 与 `NOTICES.txt`。Ubuntu 将项�
 
 ## 1. 系统组件与分发方式
 
-Windows 安装器仅打入应用、隔离脚本和两份许可声明。用户选择功能后，安装器复用已有组件，从上游 HTTPS 地址获取缺少的安装程序，校验锁定的 SHA-256 再运行。下列外部安装程序及其源码 ZIP 均不在 Windows 发行包中。安装项的具体版本以本机为准。
+Windows 在线标准版包含应用、隔离脚本和两份许可声明，按需从上游 HTTPS 地址获取缺少的安装程序。离线完整版另含两个原厂 USB/IP 安装程序和微软 WebView2 x64 独立安装程序。两版均复用已有组件，按角色安装缺少的组件，运行前核对锁定的 SHA-256。实际安装版本以本机为准。
+
+离线完整版的源码材料单独放在同版本的 `Offline-Sources.zip`。其中 `README.txt` 说明归档、子模块和构建步骤，`SHA256SUMS` 列出原件摘要。离线版的 `NOTICES.txt` 还包含源码包摘要、.NET、System.CommandLine、wxWidgets 和 musl 的补充声明。请在二进制下载位置同时提供配套源码，或在同一交付介质上附带源码。
 
 | 组件 | 本版使用方式 | 适用许可与获取途径 |
 | --- | --- | --- |
-| [usbipd-win 5.3.0](https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0) | Windows 共享端从原厂获取 MSI，通过子进程调用 | GPL-3.0-only，见 [主工程](https://github.com/dorssel/usbipd-win/tree/v5.3.0) 及下方独立构建输入 |
-| [usbip-win2 0.9.8.1](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) | Windows 接入端从上游获取安装器，通过子进程调用 | BSD-2-Clause 适用于该项目，内含的微软运行库有单独条款 |
+| [usbipd-win 5.3.0](https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0) | Windows 共享端通过子进程调用原厂 MSI | GPL-3.0-only，见 [主工程](https://github.com/dorssel/usbipd-win/tree/v5.3.0) 及下方独立构建输入 |
+| [usbip-win2 0.9.8.1](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) | Windows 接入端通过子进程调用原厂安装器 | BSD-2-Clause 适用于该项目，内含的微软运行库有单独条款 |
 | Microsoft Visual C++ v14 Redistributable x64 | 上述接入端安装器内含 `VC_redist.x64.exe` 14.51.36247，安装接入端时可能安装它 | [Microsoft 再分发说明](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170)，LendUSB 不授予其再分发权 |
-| [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) | 系统缺失时从微软获取引导程序，运行时由微软提供 | [Microsoft 条款入口](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，与下列 SDK 加载器分开处理 |
+| [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) | 标准版按需获取引导程序，离线版内置 Evergreen x64 独立安装程序 | [Microsoft 条款入口](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，与下列 SDK 加载器分开处理 |
 | [WebView2Loader 1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47) | Windows x64 程序链接的原生加载器 | BSD-3-Clause，微软 SDK 的 LICENSE 与 NOTICE 均收入离线清单 |
 | Ubuntu `usbip`、`usbipd` | Ubuntu 24.04 amd64/arm64 安装包自带原生工具，独立子进程运行 | GPL-2.0-only。DEB 与内嵌同一 DEB 的安装器均含 `/usr/share/doc/portbridge/usbip/` 下的 `GPL-2`、`copyright`、`origin` 和 `source.tar.gz` |
 
@@ -23,9 +25,9 @@ WebView2 可能向微软发送诊断数据。如运行环境启用 Microsoft Def
 
 ### Windows 上游组件追溯
 
-以下材料用于核对原厂版本。若另行托管、镜像或制作离线合包，必须独立复核对应源码、再分发授权和声明义务。不要将构建缓存随产品发布。
+以下材料用于核对原厂版本。离线版对外分发前必须复核完整对应源码、实际静态依赖、微软再分发授权与告知义务。上游归档可能包含二进制。不要单独分发不完整的归档或发布构建缓存。
 
-- [VirtualBox 7.2.2 源码](https://download.virtualbox.org/virtualbox/7.2.2/VirtualBox-7.2.2.tar.bz2)对应 Oracle 的 VBoxUSB 与 VBoxUSBMon 驱动。上游版本声明位于 usbipd-win 源码中的 `Drivers/README.md`。发布方提供的 SHA-256 为 `b0e63bfb855327aecf1122cda33390c33734e5ffed72f123f5edf786a8ce1393`。此完整上游归档须另行下载。
+- [VirtualBox 7.2.2 源码](https://download.virtualbox.org/virtualbox/7.2.2/VirtualBox-7.2.2.tar.bz2)对应 Oracle 的 VBoxUSB 与 VBoxUSBMon 驱动。上游版本声明位于 usbipd-win 源码中的 `Drivers/README.md`。发布方提供的 SHA-256 为 `b0e63bfb855327aecf1122cda33390c33734e5ffed72f123f5edf786a8ce1393`。离线版配套源码包包含这份原件。
 - [usbipd-win-wsl v1.3.0](https://github.com/dorssel/usbipd-win-wsl/tree/v1.3.0) 对应 `usbipd-win-wsl-v1.3.0-source.zip`，内含构建工作流。GitHub 归档会省略子模块内容，重建时需同时取得 [WSL2-Linux-Kernel 固定提交](https://github.com/microsoft/WSL2-Linux-Kernel/tree/427645e3db3a8896714f22a3d3fe0c3f7b317ad4/tools/usb/usbip) 和 [libudev-zero 固定提交](https://github.com/illiliti/libudev-zero/tree/ee32ac5f6494047b9ece26e7a5920650cdf46655)。其中静态链接的 libudev-zero 适用 [ISC 许可](https://github.com/illiliti/libudev-zero/blob/ee32ac5f6494047b9ece26e7a5920650cdf46655/LICENSE)，版权及全文收入清单。上游还使用 [musl libc](https://musl.libc.org/)，详见其 README 与构建工作流。
 - [usbip-auto-attach v1.2](https://github.com/andrewleech/usbip-auto-attach/tree/v1.2) 对应 `usbip-auto-attach-v1.2-source.zip`，含源文件、Makefile 和 Dockerfile。
 - Windows 安装程序由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成。分发时保留安装引擎自带的作者和站点声明。

@@ -164,13 +164,16 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
             share: false,
             connect: false,
         } => return Err(invalid()),
-        Request::Diagnose { host: Some(host) }
-        | Request::PeerVersion { host }
-        | Request::DismissRecovery { host, .. }
+        Request::Diagnose { host: Some(host) } | Request::PeerVersion { host }
+            if !host.is_private() =>
+        {
+            return Err(invalid())
+        }
+        Request::DismissRecovery { host, .. }
         | Request::RemoteList { host }
         | Request::Claim { host, .. }
         | Request::Release { host, .. }
-            if !host.is_private() =>
+            if !security::target(*host) =>
         {
             return Err(invalid())
         }

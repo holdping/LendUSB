@@ -23,6 +23,7 @@ fn setup_socket(tcp: &TcpStream) -> Result<()> {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) enum Query {
+    Info,
     List,
     Restore {
         id: String,
@@ -64,6 +65,7 @@ pub(super) struct Summary {
 /** 不接收远程自由格式错误消息，避免伪造桌面操作指引。 */
 #[derive(Serialize, Deserialize)]
 pub(super) enum Reply {
+    Info(String, String),
     Devices(Vec<Summary>),
     Ready,
     Waiting(String),
@@ -215,8 +217,62 @@ pub(super) async fn pair(hub: &Hub, host: Ipv4Addr, code: Option<String>) -> Res
     .map_err(|_| offline())?
 }
 
+/** 仅向局域网地址尝试直连。虚拟引用必须进入中继选择，不能落到系统路由。 */
+pub(super) async fn direct(hub: &Hub, host: Ipv4Addr, cert: &[u8]) -> Result<Tunnel> {
+    if !(host.is_private() || (!hub.persist && host.is_loopback()))
+        || inventory::addresses().contains(&host)
+    {
+        return Err(offline());
+    }
+    timeout(Duration::from_millis(1100), async {
+        let sock = TcpStream::connect((host, hub.port))
+            .await
+            .map_err(|_| offline())?;
+        authenticate(hub, sock, cert).await
+    })
+    .await
+    .map_err(|_| offline())?
+}
+
+/** 两种传输使用完全相同的双向 TLS 校验。 */
+async fn authenticate(hub: &Hub, mut sock: TcpStream, cert: &[u8]) -> Result<Tunnel> {
+    setup_socket(&sock)?;
+    sock.write_all(b"PB4T").await.map_err(|_| offline())?;
+    hub.me.connect(sock, cert).await.map_err(|_| unpaired())
+}
+
+/** 旧版不支持 Info 时只读枚举验证可达性，不伪造系统或版本。 */
+pub(super) async fn info(hub: &Hub, host: Ipv4Addr, expected: &str) -> Result<Value> {
+    let (peer, _, reply, epoch, elapsed) = match query(hub, host, Query::Info).await {
+        Ok(r) => r,
+        Err(e) if e.code == "TRANSPORT_UNAVAILABLE" => query(hub, host, Query::List).await?,
+        Err(e) => return Err(e),
+    };
+    if peer != expected {
+        return Err(unpaired());
+    }
+    let (os, app) = match reply {
+        Reply::Info(os, app)
+            if matches!(os.as_str(), "LINUX" | "WINDOWS" | "MACOS")
+                && app.len() <= 32
+                && app.bytes().all(|c| c.is_ascii_digit() || c == b'.') =>
+        {
+            (Some(os), Some(app))
+        }
+        Reply::Devices(_) => (None, None),
+        _ => return Err(offline()),
+    };
+    Ok(
+        json!({"host":host,"path":if epoch.is_some(){"relay"}else{"direct"},"platform":os,"appVersion":app,"latencyMs":elapsed.as_millis() as u64}),
+    )
+}
+
 /** 锁定目标证书，控制指令和 USB 数据共用同一个新建的加密连接。 */
-async fn query(hub: &Hub, host: Ipv4Addr, req: Query) -> Result<(String, Tunnel, Reply)> {
+async fn query(
+    hub: &Hub,
+    host: Ipv4Addr,
+    req: Query,
+) -> Result<(String, Tunnel, Reply, Option<u64>, Duration)> {
     let (peer, cert) = hub.target(host)?;
     verified_query(hub, host, peer, cert, req).await
 }
@@ -228,18 +284,42 @@ async fn verified_query(
     peer: String,
     cert: Vec<u8>,
     req: Query,
-) -> Result<(String, Tunnel, Reply)> {
+) -> Result<(String, Tunnel, Reply, Option<u64>, Duration)> {
     timeout(Duration::from_secs(22), async {
-        let mut sock = TcpStream::connect((host, hub.port))
-            .await
-            .map_err(|_| offline())?;
-        setup_socket(&sock)?;
-        sock.write_all(b"PB4T").await.map_err(|_| offline())?;
-        let mut tls = hub.me.connect(sock, &cert).await.map_err(|_| unpaired())?;
+        /* 只在发送请求之前选择路径。审批、导入和 USB 操作绝不跨路径重放。 */
+        let (mut tls, epoch) = match direct(hub, host, &cert).await {
+            Ok(tls) => (tls, None),
+            Err(e) => {
+                /* 收藏恢复会逐个验证广播候选，不能把中继成功误判成对任意候选的地址证明。 */
+                {
+                    let s = hub.lock();
+                    let p = s.peer(&peer)?;
+                    if !p.relay || p.host != host {
+                        return Err(e);
+                    }
+                }
+                if let Some(tls) =
+                    relay::nearby(hub, &peer, &cert, matches!(req, Query::List)).await
+                {
+                    (tls, None)
+                } else {
+                    let (sock, generation) = relay::dial(hub, &peer).await?;
+                    (authenticate(hub, sock, &cert).await?, Some(generation))
+                }
+            }
+        };
+        {
+            let s = hub.lock();
+            if s.peer(&peer)?.cert != cert || epoch.is_some_and(|n| !s.remote.current(n)) {
+                return Err(unpaired());
+            }
+        }
+        /* 查询耗时从已认证隧道发出请求时开始，排除发现、重试和握手。 */
+        let started = Instant::now();
         send(&mut tls, &req).await?;
         match receive(&mut tls).await? {
             Reply::Error(code) => Err(denied(&code)),
-            reply => Ok((peer, tls, reply)),
+            reply => Ok((peer, tls, reply, epoch, started.elapsed())),
         }
     })
     .await
@@ -267,7 +347,8 @@ pub(super) async fn signed_list(
     peer: String,
     cert: Vec<u8>,
 ) -> Result<Vec<Summary>> {
-    let (_, _, Reply::Devices(items)) = verified_query(hub, host, peer, cert, Query::List).await?
+    let (_, _, Reply::Devices(items), _, _) =
+        verified_query(hub, host, peer, cert, Query::List).await?
     else {
         return Err(offline());
     };
@@ -301,7 +382,7 @@ pub(super) async fn list(hub: &Hub, host: Ipv4Addr) -> Result<Vec<Device>> {
 /** 等待只返回票据，已批准才允许创建本地代理和调驱动。 */
 pub(super) enum Import {
     Waiting(String),
-    Ready(Box<(String, Tunnel, Device)>),
+    Ready(Box<(String, Tunnel, Device, Option<u64>)>),
 }
 
 /** 在已配对的加密连接上仅查询或取消原申请，不执行列表刷新、导入和驱动命令。 */
@@ -375,7 +456,7 @@ pub(super) async fn request_mode(
             (None, false) => Query::Import { id: item.id },
         }
     };
-    let (verified, tls, reply) = query(hub, host, request).await?;
+    let (verified, tls, reply, epoch, _) = query(hub, host, request).await?;
     if verified != peer {
         return Err(unpaired());
     }
@@ -387,6 +468,7 @@ pub(super) async fn request_mode(
             peer,
             tls,
             inventory::secured(native_id, item.busid, item.product, item.name),
+            epoch,
         )))),
         _ => Err(offline()),
     }
@@ -430,12 +512,17 @@ async fn negotiate(
     hub: &Hub,
     mut tcp: TcpStream,
     ip: Ipv4Addr,
+    epoch: Option<u64>,
 ) -> Result<Option<(Tunnel, String, Query)>> {
     setup_socket(&tcp)?;
     let mut magic = [0; 4];
     tcp.read_exact(&mut magic).await.map_err(|_| offline())?;
     match &magic {
-        b"PB4?" | b"PB4+" => {
+        b"PB7+" if epoch.is_some() => {
+            relay::accept_invite(hub, tcp, epoch.ok_or_else(unpaired)?).await?;
+            return Ok(None);
+        }
+        b"PB4?" | b"PB4+" if epoch.is_none() => {
             incoming_pair(hub, tcp, ip, &magic == b"PB4?").await?;
             return Ok(None);
         }
@@ -447,6 +534,7 @@ async fn negotiate(
         .saved
         .peers
         .values()
+        .filter(|p| epoch.is_none() || p.relay)
         .map(|p| p.cert.clone())
         .collect();
     if certs.is_empty() {
@@ -454,7 +542,13 @@ async fn negotiate(
     }
     let (mut tls, cert) = hub.me.accept(tcp, &certs).await.map_err(|_| unpaired())?;
     let key = fingerprint(&cert);
-    hub.lock().peer(&key)?;
+    {
+        let state = hub.lock();
+        let peer = state.peer(&key)?;
+        if epoch.is_some_and(|n| !state.remote.current(n) || !peer.relay) {
+            return Err(unpaired());
+        }
+    }
     let request = receive(&mut tls).await?;
     Ok(Some((tls, key, request)))
 }
@@ -466,18 +560,39 @@ enum Setup {
 }
 
 /** TLS 完成后才可枚举可见设备，只有确切的本地摘要通过审批才能切换数据转发。 */
-async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
-    let Some((mut tls, peer, query)) = timeout(LIMIT, negotiate(hub, tcp, ip))
+pub(super) async fn incoming(
+    hub: &Hub,
+    tcp: TcpStream,
+    ip: Ipv4Addr,
+    epoch: Option<u64>,
+) -> Result<()> {
+    let Some((mut tls, peer, query)) = timeout(LIMIT, negotiate(hub, tcp, ip, epoch))
         .await
         .map_err(|_| offline())??
     else {
         return Ok(());
+    };
+    let ip = if epoch.is_some() {
+        relay::reference(&hub.lock().peer(&peer)?.cert)
+    } else {
+        ip
     };
     let setup = async {
         /* 查询和取消只访问内存。审批通过也不会在查询时分配租约或触发驱动。 */
         let restoring = matches!(query, Query::Restore { .. });
         let (id, selection, ticket) = match query {
             Query::Restore { id } if digest(&id) => (id, None, None),
+            Query::Info => {
+                let s = hub.lock();
+                s.peer(&peer)?;
+                if s.saved.paused {
+                    return Err(denied("SHARING_PAUSED"));
+                }
+                return Ok(Setup::Control(Reply::Info(
+                    crate::contract_platform_name(),
+                    env!("CARGO_PKG_VERSION").into(),
+                )));
+            }
             Query::List => {
                 return Ok::<_, crate::IpcErrorPayload>(Setup::Control(Reply::Devices(
                     shared(hub, &peer).await?,
@@ -520,6 +635,9 @@ async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
         };
         /* 首次申请与签发票据必须原子完成，避免共享端先点同意造成状态丢失。 */
         hub.edit(|s| {
+            if epoch.is_some_and(|n| !s.remote.current(n)) {
+                return Err(unavailable());
+            }
             let auth = match (selection, ticket) {
                 (Some(key), Some(t)) => s.resume(&item, &key, &t)?,
                 (Some(key), None) => match s.claim(&item) {
@@ -584,7 +702,7 @@ pub(super) async fn listen(hub: Arc<Hub>, listener: TcpListener) {
         let h = hub.clone();
         tokio::spawn(async move {
             let _keep = permit;
-            let _ = incoming(&h, tcp, ip).await;
+            let _ = incoming(&h, tcp, ip, None).await;
         });
     }
 }

@@ -219,6 +219,7 @@ pub(super) fn snapshot(hub: &Hub) -> Value {
         let key = t.key();
         let faults = history.0.get(&key).map_or(0, |w| w.faults);
         let mut v = r.meter.snapshot();
+        v["path"] = json!(if r.relayed { "relay" } else { "direct" });
         v.as_object_mut().unwrap().extend(
             json!({"key":key,"host":r.host,"port":port,"busid":t.busid,
             "name":t.name,"vidPid":t.product,"interruptions":faults,"autoEligible":t.eligible()})
@@ -348,7 +349,7 @@ fn locate(svc: &Service, t: &Target) -> Result<(Ipv4Addr, Ipv4Addr, Device)> {
         )
     };
     let local = inventory::addresses();
-    let first = if prior.is_private() && !local.contains(&prior) {
+    let first = if super::super::security::target(prior) && !local.contains(&prior) {
         svc.runtime.block_on(probe(hub, prior, t, &cert))
     } else {
         Err(offline())

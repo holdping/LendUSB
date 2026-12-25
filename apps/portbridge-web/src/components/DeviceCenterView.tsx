@@ -39,6 +39,8 @@ export function PortTelemetryStrip({
   onFavorite
 }: PortTelemetryStripProps) {
   const isFav = Boolean(favorite);
+  const isRelay = session.path === "relay";
+  const pathLabel = session.path === "relay" ? "中继" : session.path === "direct" ? "直连" : "";
   const quality = describeNetworkQuality(session.rttUs);
   return (
     <>
@@ -51,6 +53,12 @@ export function PortTelemetryStrip({
           <span>已连 {formatDuration(session.elapsedMs)}</span>
           <span className="pbc-telemetry-sep" aria-hidden="true">·</span>
           <span>{session.encrypted ? "加密" : "未加密"}</span>
+          {pathLabel && (
+            <>
+              <span className="pbc-telemetry-sep" aria-hidden="true">·</span>
+              <span>{pathLabel}</span>
+            </>
+          )}
           <span className="pbc-telemetry-sep" aria-hidden="true">·</span>
           <span className={quality.tone === "warn" ? "pbc-telemetry-warn" : undefined}>
             {quality.label}
@@ -117,8 +125,14 @@ export function PortTelemetryStrip({
               <span className="pbc-metric-label">传输加密</span>
               <span className="pbc-metric-value">{session.encrypted ? "TLS 加密" : "未加密"}</span>
             </div>
+            {pathLabel && (
+              <div className="pbc-metric-item">
+                <span className="pbc-metric-label">连接路径</span>
+                <span className="pbc-metric-value">{pathLabel}</span>
+              </div>
+            )}
             <div className="pbc-metric-item">
-              <span className="pbc-metric-label">TCP RTT</span>
+              <span className="pbc-metric-label">{isRelay ? "到中继 RTT" : "TCP RTT"}</span>
               <span className="pbc-metric-value">{formatRttMs(session.rttUs)}</span>
             </div>
             <div className="pbc-metric-item">
@@ -126,6 +140,11 @@ export function PortTelemetryStrip({
               <span className="pbc-metric-value">{formatUsbP95(session.usbP95Us)}</span>
             </div>
           </div>
+          {isRelay && (
+            <p className="pbc-telemetry-tip">
+              中继模式下该延迟仅反映本机到中继这一段，不代表端到端延迟。
+            </p>
+          )}
           {quality.tip && <p className="pbc-telemetry-tip">{quality.tip}</p>}
         </div>
       )}
@@ -149,6 +168,8 @@ export interface FavoritesSectionProps {
   onConnect: (fav: SavedDevice) => void;
   onToggleAutoRecover: (fav: SavedDevice, next: boolean) => void;
   onRemove: (fav: SavedDevice) => void;
+  /** 0.7.0 可选主机显示标签格式化器，防止裸露 240.x.y.z 内部引用。 */
+  formatHostLabel?: (host: string) => string;
 }
 
 /** 渲染「收藏的设备」区块，支持原设备解析接入与受控断网自动恢复开关。 */
@@ -165,7 +186,8 @@ export function FavoritesSection({
   approvalSlot,
   onConnect,
   onToggleAutoRecover,
-  onRemove
+  onRemove,
+  formatHostLabel = (host) => host
 }: FavoritesSectionProps) {
   if (favorites.length === 0) return null;
 
@@ -228,7 +250,7 @@ export function FavoritesSection({
                   </span>
                 </div>
                 <div className="policy-desc reconnect-meta">
-                  <span className="mono">{fav.host}</span>
+                  <span className="mono">{formatHostLabel(fav.host)}</span>
                   <span> · 接口 </span>
                   <span className="mono">{fav.busid || "未知"}</span>
                   {fav.vidPid && (
@@ -312,10 +334,17 @@ export interface FavoriteHostsBarProps {
   items: FavoriteHostSummary[];
   disabled: boolean;
   onPickHost: (host: string) => void;
+  /** 0.7.0 可选主机显示标签格式化器，避免直接显示 240.x.y.z 内部引用。 */
+  formatHostLabel?: (host: string) => string;
 }
 
 /** 渲染接入页的收藏常用地址，点击仅查找共享电脑，绝不自动接入。 */
-export function FavoriteHostsBar({ items, disabled, onPickHost }: FavoriteHostsBarProps) {
+export function FavoriteHostsBar({
+  items,
+  disabled,
+  onPickHost,
+  formatHostLabel = (host) => host
+}: FavoriteHostsBarProps) {
   if (items.length === 0) return null;
   return (
     <div className="pbc-fav-hosts" aria-label="收藏的常用地址">
@@ -330,7 +359,7 @@ export function FavoriteHostsBar({ items, disabled, onPickHost }: FavoriteHostsB
             title={`${item.label}${item.count > 1 ? ` 等 ${item.count} 台设备` : ""}`}
             onClick={() => onPickHost(item.host)}
           >
-            <span className="mono">{item.host}</span>
+            <span className="mono">{formatHostLabel(item.host)}</span>
             <span>{item.count > 1 ? `${item.count} 台收藏` : item.label}</span>
           </button>
         ))}

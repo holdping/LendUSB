@@ -1,10 +1,10 @@
 ---
-title: Windows x64 按需安装包
+title: Windows x64 在线标准版与离线完整版
 tags: [USB, Windows, installer, LendUSB]
 project: LendUSB
 category: integration
 created: 2026-12-24
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -12,7 +12,14 @@ source_repo: USB-IP
 
 从 0.3.0 开始，更新前请右键托盘图标选择“退出 LendUSB”（旧版为“退出 PortBridge”）。如需停止共享或断开接入，请在退出前单独操作。安装器先用进度条显示文件校验和所选缺失组件的安装步骤，再显示应用文件的复制进度。原厂安装程序执行期间保持在当前步骤，完成并复查后才前进。已安装的驱动不重复计入。
 
-在两台 Windows x64 电脑上分别运行同一份 LendUSB 安装包（`LendUSB-Setup-x64.exe` 或版本副本 `LendUSB-Setup-0.6.0-x64.exe`）。请提前保存工作并关闭串口监视器和烧录工具。安装虚拟 USB 驱动可能造成 USB 设备短暂断开。安装需要管理员权限。
+在两台 Windows x64 电脑上分别以管理员身份运行安装包。请提前保存工作并关闭串口监视器和烧录工具，安装虚拟 USB 驱动可能导致 USB 设备短暂断开。
+
+| 版本 | 文件 | 缺少组件时的行为 |
+| --- | --- | --- |
+| 在线标准版 | `LendUSB-Setup-0.6.0-x64.exe` 或同内容的 `LendUSB-Setup-x64.exe` | 通过 HTTPS 从原厂获取选中的驱动安装程序，WebView2 使用微软联网引导程序 |
+| 离线完整版 | `LendUSB-Setup-0.6.0-x64-Offline.exe` | 从 EXE 内取出所需原厂安装程序，WebView2 使用 Evergreen x64 独立安装程序，校验失败即停止 |
+
+离线完整版目前仅供本地验收。安装时无需读取旁置 ZIP。分发时须将同版本 `LendUSB-0.6.0-x64-Offline-Sources.zip` 与安装包配套交付，并完成[商发检查](../verification/licenses.md)。两版共用升级身份、角色选择和卸载记录。
 
 ## 选择安装位置
 
@@ -34,7 +41,7 @@ source_repo: USB-IP
 > [!warning] 共享范围和系统变更
 > 0.4.0 勾选共享时会先阻止外部 TCP 3240 直连，专用和域网络通过 TCP 43241 使用配对与加密通道。原厂 MSI 和旧绑定仍保留。此变化可能中断 WSL 和旧版原生客户端。请先停止使用旧连接，两台 Windows 都要升级。卸载时保留阻断规则，详情见[安全安装与验收](windows-secure-install.md)。
 >
-> 缺少组件时，安装器从 GitHub 上游发行页和微软获取所需文件，完成 SHA-256 验证后才启动安装。接入端原厂安装器包含微软 VC++ 运行库。断网部署请先通过获授权的渠道预装所选角色的组件和机器级 [WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)。请勿将构建缓存打包分发。当前仅支持原生 x64，Windows 版本门槛为 10.0.18362，具体设备兼容性仍取决于系统和驱动。
+> 两版都在执行安装命令前校验 SHA-256。接入端原厂安装器包含微软 VC++ 运行库。用标准版断网部署时，需预装所选角色组件和机器级 [WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)。离线版不依赖 LendUSB 下载，也不承诺阻止系统证书查询、微软诊断或后续更新。请勿将构建缓存打包分发。仅支持原生 x64，Windows 版本门槛为 10.0.18362，具体设备兼容性仍取决于系统和驱动。
 
 ## 安装检查与恢复
 
@@ -45,7 +52,7 @@ flowchart TD
     B --> C["核对内嵌文件摘要和系统登记"]
     C --> D{"所选工具与服务是否完整"}
     D -->|已有| E["保留现有安装"]
-    D -->|均未安装| F["从上游下载缺少的组件，校验摘要后安装"]
+    D -->|均未安装| F["下载或从包内提取缺少的组件，校验摘要后安装"]
     D -->|存在残留| G["停止并提示修复或取消该选项"]
     E --> H["安装桌面应用和快捷方式"]
     F --> I{"返回码和注册状态通过"}
@@ -66,13 +73,15 @@ flowchart TD
 ```powershell
 powershell.exe -NoProfile -File packaging/windows/Build.ps1
 powershell.exe -NoProfile -File packaging/windows/Verify.ps1
-Get-FileHash -Algorithm SHA256 -LiteralPath build/windows/LendUSB-Setup-x64.exe
+powershell.exe -NoProfile -File packaging/windows/Build.ps1 -Edition Offline -UseExistingApp
+powershell.exe -NoProfile -File packaging/windows/Verify.ps1 -Edition Offline
 ```
 
 | 入口 | 参数和预期结果 |
 | --- | --- |
-| `Build.ps1` | 默认编译 Tauri 应用。`-UseExistingApp` 使用已有的发布版，`-Offline` 要求已有打包材料缓存。该选项不改变最终安装器的联网行为。两者同时使用可在缓存齐全时离线重新封装。成功退出 0，输出 `build/windows/LendUSB-Setup-x64.exe`（及版本副本 `LendUSB-Setup-0.6.0-x64.exe`）和 `.sha256` 文件。 |
-| `Verify.ps1` | 无参数，管理员 PowerShell 中运行。核对外层摘要并执行四种选择的只读预检。未安装过 LendUSB（或旧版 PortBridge）时额外验证首次启动默认双选。全部通过返回 0，失败时保留诊断日志。检查文件、服务登记、哈希和选择逻辑，不验证真实驱动加载。 |
+| `Build.ps1` | `-Edition Online` 为默认值，在 `build/windows/` 输出固定名和版本名两份 EXE。`-Edition Offline` 在 `build/windows/offline-candidate/` 输出带版本的离线 EXE、配套源码 ZIP、两份 `.sha256` 和声明。成功返回 0，校验或构建失败时返回非零。 |
+| `Build.ps1 -UseExistingApp -Offline` | 前者复用已有应用，后者禁止下载打包材料。缓存齐全后加 `-Edition Offline` 即可离线重打完整版。单独使用 `-Offline` 仍生成标准版。 |
+| `Verify.ps1` | 在管理员 PowerShell 中运行，默认 `-Edition Online`。`-Edition Offline` 还会核对内嵌文件、声明和源码 ZIP，需要保留本次构建缓存。核对外层摘要并执行四种选择的只读预检。未安装过 LendUSB（或旧版 PortBridge）时额外验证首次启动默认双选。全部通过返回 0，失败时保留诊断日志。检查文件、服务登记、哈希和选择逻辑，不验证真实驱动加载。 |
 | `LendUSB-Setup-x64.exe /CHECKONLY=1 /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="check.log"` | 仅解包校验并输出计划。`/TASKS="share,connect"` 可选择组件。检查在写入之前主动停止，预期为 [Inno Setup 返回码 7](https://jrsoftware.org/ishelp/topic_setupexitcodes.htm)，还必须有 `PB:CHECK:OK` 日志且无 `PB:EXEC:` 或 `PB:DOWNLOAD:`。外层静默模式只用于检查。 |
 
 `PB:PLAN` 的 `reuse` 表示复用，`install` 表示待安装，`repair` 表示需先修复，`off` 表示未选。`PB:PATH:OK` 表示路径回归样本通过。请用 `PB:PLAN` 判断当前电脑实际探测结果。内层成功返回码只接受 0 和 3010。后者表示需要重启。驱动程序安装结束后再次检查程序和服务登记。
@@ -83,6 +92,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath build/windows/LendUSB-Setup-x64.exe
 
 ### 发布材料
 
-[依赖清单](../../packaging/windows/packages.json)锁定原始 URL、SHA-256 和签名发布者。首次构建获取便携 Inno Setup 7.1.1、原厂安装文件、许可证及上游参考归档，缓存位于 `build/windows/cache`。遇到文件变更先复查上游发行版本，不跳过验证。打包与审计阶段依赖 **Python 3.11+**，打包时对外部程序验证签名与哈希。发布包只包含应用、隔离脚本、`LendUSB-MIT.txt` 与 `NOTICES.txt`。只读自检通过 `PB:EXTERNAL:` 比对锁定摘要，不访问网络。许可生成与核对流程见[许可证清单与源码交付检查](../verification/licenses.md)与[第三方组件与许可证声明](../../THIRD_PARTY_LICENSES.md)。
+[通用清单](../../packaging/windows/packages.json)和[离线清单](../../packaging/windows/offline.json)锁定来源、SHA-256 和可执行文件签名主体。构建依赖 Python 3.11+ 与便携 Inno Setup 7.1.1。首次构建会下载所需材料，离线版额外材料保存在 `build/windows/cache/full/`。更换原厂版本时，复核归档和声明，再更新[离线检查](../../ci/windows_offline.py)的清单指纹。
+
+标准版预检记录 `PB:EXTERNAL:`。离线版即使在本机已安装全部组件，也会从 EXE 提取全部三个原厂文件，记录 `PB:HASH:` 和 `PB:EMBEDDED:`。两版均核对内嵌声明。`Verify.ps1 -Edition Offline -ForDistribution -EvidenceFile <路径>` 另查商发记录，参数见[许可证与源码交付检查](../verification/licenses.md)。
 
 本地联调包的外层安装器未签名。原厂安装程序的 Authenticode 签名和外层程序签名是两项独立的检查。旁置摘要用于检测损坏，无法独立确认来源。对外发布前应复查再分发条件、签署最终安装器、重新生成摘要并执行验证。

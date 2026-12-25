@@ -4,16 +4,31 @@ tags: [LendUSB, Linux, USB-IP, Windows, macOS, CI]
 project: LendUSB
 category: verification
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
 # LendUSB 0.6.0 桌面验收记录
 
 > [!NOTE]
-> **品牌更名与产物命名边界**：本项目已统一对外命名为 **LendUSB**（原名 PortBridge / USB Bridge），应用版本保持 `0.6.0`。当前对外安装与分发文件名为 Windows `LendUSB-Setup-x64.exe`（版本副本 `LendUSB-Setup-0.6.0-x64.exe`、`LendUSB-MIT.txt`）及 Linux `LendUSB-Setup-0.6.0-2-amd64.run` / `lendusb_0.6.0-2_amd64.deb`（arm64 同规则），内部兼容标识（如 `portbridge.exe`、DEB 内部包名 `portbridge`、systemd 单元及 `/usr/lib/portbridge/`）保持不变。下方保留更名前各阶段历史构建事实与旧 SHA-256 备查，均属历史产物，不作为更名后新产物的校验值。
+> **品牌更名与产物命名边界**：本项目已统一对外命名为 **LendUSB**（原名 PortBridge / USB Bridge），应用版本保持 `0.6.0`。在线标准版与 Linux 安装文件名为 Windows `LendUSB-Setup-x64.exe`（版本副本 `LendUSB-Setup-0.6.0-x64.exe`、`LendUSB-MIT.txt`）及 Linux `LendUSB-Setup-0.6.0-2-amd64.run` / `lendusb_0.6.0-2_amd64.deb`（arm64 同规则），内部兼容标识（如 `portbridge.exe`、DEB 内部包名 `portbridge`、systemd 单元及 `/usr/lib/portbridge/`）保持不变。下方保留更名前各阶段历史构建事实与旧 SHA-256 备查，均属历史产物，不作为更名后新产物的校验值。
 
-## 分发整改验证
+## 2026-12-26 Windows 双版本本地验收
+
+本轮复用了同一份重新编译的 Windows x64 应用。两版均保留原升级身份，外层 EXE 尚未签名。下列值只识别这一次本地构建，不能作为发布许可。
+
+| 产物 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `LendUSB-Setup-0.6.0-x64.exe` | 5908638 | `dc489586c987c6517d5ed8bdc1bde85ca4988eebf23b65e57d1d0767181634ff` |
+| `LendUSB-Setup-0.6.0-x64-Offline.exe` | 331708546 | `8c56145c71c41cd85a573454d7d84e70117f88aaad1a2d7a5e73c152cb5c7c83` |
+| `LendUSB-0.6.0-x64-Offline-Sources.zip` | 555359700 | `2cb238aa27275082d648fdb6ca4741f50080fdf9f43868cf8a5eb539a3fc8dc7` |
+
+- [构建与预检](../integration/windows-installer.md)中，两版各通过四种手选角色和带空格的中文目录预检。未触发安装程序或下载，受检文件、服务登记与防火墙快照一致。本机已有旧版安装记录，未触发首次安装默认选择分支。
+- 标准版只记录三个上游摘要。离线版逐项提取并校验两套驱动安装器与 WebView2 x64 独立安装器。另对 EXE 中连续存储的三个原件逐字节计算 SHA-256，均命中对应清单，未命中联网引导程序。
+- 配套归档和内嵌声明比对通过。未提供私有商发记录时，`Verify.ps1 -Edition Offline -ForDistribution` 返回 1。尚未核实微软再分发资格、实际静态依赖及完整源码交付，也未在全新断网机运行驱动安装。见[商发检查](licenses.md)。
+- 此次只重打 Windows 包。历史 Linux 摘要与当时的共用声明仍列在下方，离线 Windows 声明另有源码包摘要和依赖条款。
+
+## 历史分发整改验证
 
 以下哈希仅对应 2026-12-25 本地复测的构建。重新编译或签名后，请重新生成摘要。旧版同名安装器可能仍内含驱动，不能只凭文件名选包。
 

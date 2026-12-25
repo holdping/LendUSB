@@ -43,11 +43,20 @@ Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 [Messages]
 WizardSelectDir=选择安装位置
 SelectDirDesc=将 LendUSB 安装到哪个文件夹？
+#ifdef OfflineFull
+SelectDirLabel3=内置 WebView2 离线安装程序。组件可能向微软发送诊断数据，详见 https://aka.ms/privacy。
+#else
 SelectDirLabel3=缺少 WebView2 时会从微软下载并安装。组件可能向微软发送诊断数据，详见 https://aka.ms/privacy。
+#endif
 SelectDirBrowseLabel=输入本机文件夹路径，或点击“浏览”选择位置。升级时建议沿用原目录。
 WizardSelectTasks=这台电脑要做什么？
+#ifdef OfflineFull
+SelectTasksDesc=离线完整版从本包安装缺少的组件，接入端含微软 VC++ 运行库。
+SelectTasksLabel2=安装驱动时 USB 可能短暂断开。%n勾选共享会阻止 TCP 3240 直连，旧版和 WSL 可能无法接入。
+#else
 SelectTasksDesc=缺少的组件将从原厂下载，接入端含微软 VC++ 运行库。
 SelectTasksLabel2=安装需联网获取缺少的组件，USB 可能短暂断开。%n勾选共享会阻止 TCP 3240 直连，旧版和 WSL 可能无法接入。
+#endif
 ButtonInstall=立即安装(&I)
 FinishedHeadingLabel=LendUSB 已安装
 FinishedLabel=请从桌面打开 LendUSB。共享时请使用专用或域网络。%n卸载应用会保留驱动、共享登记和 TCP 3240 阻断规则。
@@ -56,8 +65,13 @@ FinishedLabel=请从桌面打开 LendUSB。共享时请使用专用或域网络�
 Name: "share"; Description: "共享插在这台电脑上的设备  ·  usbipd-win"; GroupDescription: "选择功能"
 Name: "connect"; Description: "接入另一台电脑的设备  ·  usbip-win2"; GroupDescription: "选择功能"
 
+; 离线版仅额外携带三个原厂文件。源码材料单独交付，安装时不读取外部文件。
+#ifdef OfflineFull
+#include "OfflineFiles.iss"
+#endif
+
 [Files]
-; 只嵌入自研程序、隔离脚本与声明。原厂源码 ZIP 也可能含驱动和辅助程序。
+; 两版共用应用、隔离脚本与声明。
 Source: "Guard.ps1"; Flags: dontcopy
 Source: "InstallFirewall.ps1"; Flags: dontcopy
 Source: "{#AppFile}"; DestDir: "{app}"; Flags: ignoreversion
@@ -335,12 +349,21 @@ begin
   Log('PB:HASH:' + Kind);
 end;
 
-{ 下载地址、文件名和 SHA-256 均由打包机从已验证签名的锁定版本写入。
-  不接受命令行覆盖，不读取安装包旁的同名文件。预检只验证参数，不联网。 }
+{ 编译时只保留一种获取路径。离线预检查验全部内嵌文件，安装时仅解包所需组件。
+  在线预检只检查固定参数。两版都不接受外部路径或命令行换源。 }
 procedure PrepareUpstream(Kind, Name, Url, Expected: String; Needed: Boolean);
+#ifndef OfflineFull
 var
   Target: String;
+#endif
 begin
+#ifdef OfflineFull
+  if Checking or Needed then begin
+    IndicateStep('正在解包并校验 ' + Name + '…');
+    VerifyFile(Kind, Name, Expected);
+    Log('PB:EMBEDDED:' + Kind + ':' + Expected);
+  end;
+#else
   if (Pos('https://', Url) <> 1) or (ExtractFileName(Name) <> Name) or
      (Length(Expected) <> 64) then
     RaiseException('原厂组件配置无效，请重新获取 LendUSB。');
@@ -361,6 +384,7 @@ begin
       GetExceptionMessage);
   end;
   Log('PB:HASH:' + Kind);
+#endif
 end;
 
 { 返回码 3010 表示成功且需稍后重启。外层安装器从不代替使用者重启。 }
@@ -374,7 +398,11 @@ function PackageFailure(Title: String; Code: Integer): String;
 begin
   Result := Title + ' 安装失败，返回码为 ' + IntToStr(Code) + '。';
   if Title = 'WebView2' then
+#ifdef OfflineFull
+    Result := Result + '请检查系统权限和磁盘空间，或单独安装 Microsoft Edge WebView2 离线运行时。'
+#else
     Result := Result + '请检查网络连接，或先安装 Microsoft Edge WebView2 离线运行时。'
+#endif
   else
     Result := Result + '请检查系统权限、驱动签名及已有安装。';
 end;
@@ -498,7 +526,7 @@ begin
   if (PlanError(InstallNew, Skip) <> '') or
      (Pos('usbipd-win', PlanError(Incomplete, Skip)) = 0) or
      (Pos('usbip-win2', PlanError(Skip, Incomplete)) = 0) or
-     (Pos('网络', PackageFailure('WebView2', 1)) = 0) or
+     (Pos('离线运行时', PackageFailure('WebView2', 1)) = 0) or
      (Pos('驱动签名', PackageFailure('WebView2', 1)) <> 0) then
     RaiseException('安装恢复条件自检未通过。');
   Log('PB:RECOVERY:OK');
@@ -527,12 +555,13 @@ begin
     VerifyFile('app', 'portbridge.exe', '{#AppHash}');
     { 自检与安装使用同一校验路径，组件选择不影响随包声明。 }
     VerifyFile('notices', 'NOTICES.txt', '{#NoticesHash}');
+    if Checking then Log('PB:NOTICES:{#NoticesHash}');
     VerifyFile('mit', 'LendUSB-MIT.txt', '{#MitHash}');
     if Checking or WizardIsTaskSelected('share') then begin
       VerifyFile('guard', 'Guard.ps1', '{#GuardHash}');
       VerifyFile('firewall', 'InstallFirewall.ps1', '{#InstallFirewallHash}');
     end;
-    { 残缺安装先报错。所有下载必须在首次执行系统工具或写入防火墙之前完成。 }
+    { 残缺安装先报错。所有依赖必须在首次执行系统工具或写入防火墙之前准备完成。 }
     if not Checking then begin
       Result := PlanError(HostPlan, ClientPlan);
       if Result <> '' then Exit;
@@ -557,7 +586,7 @@ begin
   if RuntimeMissing then begin
     Result := RunPackage('WebView2', TempPath + '{#webviewFile}', '/silent /install');
     if (Result = '') and not HasRuntime then
-      Result := '尚未检测到系统 WebView2。请联网安装 Microsoft Edge WebView2 Runtime 后重试。';
+      Result := '尚未检测到系统 WebView2。请安装 Microsoft Edge WebView2 Runtime 后重试。';
     if Result <> '' then Exit;
   end;
   { 先封闭直连，再安装服务，避免 MSI 第一次启动时将原生端口暴露在网络上。 }

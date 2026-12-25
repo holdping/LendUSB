@@ -1,0 +1,48 @@
+{
+  "runtime": {
+    "name": "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+    "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/dce095bb-66f3-4fd6-b0f0-fe4592ee7bc4/MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+    "sha256": "3676000d661ef2532b384d985c4e508862f3f7c0426a9e7c66895c28d9f0c8ac",
+    "signer": "Microsoft Corporation"
+  },
+  "virtualbox": {
+    "name": "VirtualBox-7.2.2.tar.bz2",
+    "url": "https://download.virtualbox.org/virtualbox/7.2.2/VirtualBox-7.2.2.tar.bz2",
+    "sha256": "b0e63bfb855327aecf1122cda33390c33734e5ffed72f123f5edf786a8ce1393"
+  },
+  "kernel": {
+    "name": "WSL2-427645e3.tar.gz",
+    "url": "https://codeload.github.com/microsoft/WSL2-Linux-Kernel/tar.gz/427645e3db3a8896714f22a3d3fe0c3f7b317ad4",
+    "sha256": "4db95163ccdc42fd3ec13e4d49531029c6cdcdc1b4faf01d51ba58554d88e4a5"
+  },
+  "udev": {
+    "name": "libudev-zero-ee32ac5f.zip",
+    "url": "https://codeload.github.com/illiliti/libudev-zero/zip/ee32ac5f6494047b9ece26e7a5920650cdf46655",
+    "sha256": "7bd9af54482330f1ceed667cb80040b43172186b200966c30a79259f8d0d34a6"
+  },
+  "clientSource": {
+    "name": "usbip-win2-0.9.8.1.zip",
+    "url": "https://codeload.github.com/vadimgrn/usbip-win2/zip/refs/tags/v.0.9.8.1",
+    "sha256": "39fdc6d115e77897c042994ddf8b5843ad5bcc77469a786ebf41688949c8fe4b"
+  },
+  "musl": {
+    "name": "musl-1.2.3.tar.gz",
+    "url": "https://musl.libc.org/releases/musl-1.2.3.tar.gz",
+    "sha256": "7d5b0b6062521e4627e099e4c9dc8248d32a30285e959b7eecaa780cf8cfd4a4"
+  },
+  "wx": {
+    "name": "wxWidgets-v3.3.3.tar.gz",
+    "url": "https://codeload.github.com/wxWidgets/wxWidgets/tar.gz/refs/tags/v3.3.3",
+    "sha256": "072b388b9e9fca02dedb08520e06591a5abf4b04feed7ae72faf5463e061b1dc"
+  },
+  "dotnet": {
+    "name": "dotnet-runtime-v9.0.9.tar.gz",
+    "url": "https://codeload.github.com/dotnet/runtime/tar.gz/refs/tags/v9.0.9",
+    "sha256": "356adff6177e050b5f6e55de5e50e937932395c0123009ca4fc9fd9a1d998822"
+  },
+  "commandline": {
+    "name": "system-commandline.zip",
+    "url": "https://codeload.github.com/dotnet/command-line-api/zip/refs/tags/v2.0.0-rc.1.25451.107",
+    "sha256": "14a3f3a3ba181387de71b707fa88a5c87eb381cb85722c1318f04abd2cd21a1b"
+  }
+}

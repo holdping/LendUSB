@@ -111,6 +111,8 @@ const assert = require("node:assert/strict");
       await details.locator("pre").first().waitFor();
       assert.match(await details.innerText(), expected);
       assert.equal((await details.innerText()).includes("按需联网获取"), name === "libudev-zero");
+      /* 离线版随附的安装项和应用链接的加载器应分别说明。 */
+      assert.equal((await details.innerText()).includes("离线完整版内置"), name === "libudev-zero");
     }
     await page.keyboard.press("Escape");
     await licenses.waitFor({state:"hidden"});
@@ -1745,5 +1747,471 @@ const assert = require("node:assert/strict");
     assert.deepEqual(v6MacErrors, []);
     await v6MacPage.close();
     console.log("PASS v0.6.0 cross-platform discovery, Linux role setup & port 0, macOS SDK mode");
+
+    /* =====================================================================
+     * 0.7.0 远程电脑与自建中继无头回归（纯模拟 IPC，绝不访问外网或真实驱动）
+     * 覆盖：我的电脑（别名/收藏/探测/失败不撤销/查找/撤销）、240.x.y.z 全程隔离、
+     * 中继配置/登记/邀请倒计时/取消/停用、LU7 邀请配对、中继 RTT 监控与旧端降级。
+     * ===================================================================== */
+    const v7Page = await browser.newPage({viewport:{width:1220,height:760}});
+    const v7Errors = [];
+    v7Page.setDefaultTimeout(8500);
+    v7Page.on("pageerror", e => { v7Errors.push(e.message); console.log(e.message); });
+    await v7Page.route("**/*", route => {
+      const {hostname,pathname} = new URL(route.request().url());
+      if (hostname!=="portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({path:path.join(__dirname,"../dist",pathname==="/" ? "index.html" : pathname)});
+    });
+    await v7Page.addInitScript(() => {
+      const PEER_HOME = "a".repeat(64);
+      const PEER_LAN = "b".repeat(64);
+      const PEER_NEW = "e".repeat(64);
+      const RELAY_REF = "240.0.1.9";
+      const RELAY_REF_NEW = "240.0.1.10";
+      const LAN_IP = "192.168.88.42";
+      const INVITE_NEW = "LU7-" + "f".repeat(64) + "-" + "1".repeat(32);
+      const state = {
+        endpoint: null,
+        registered: false,
+        inviteExpiresAtMs: null,
+        inviteTtlMs: 120_000,
+        attached: false,
+        forcePairRequired: false,
+        recovery: [],
+        approvalChecks: 0,
+        computers: [
+          { peer: PEER_LAN, host: LAN_IP, alias: "工位电脑", favorite: false, relay: false },
+          { peer: PEER_HOME, host: RELAY_REF, alias: "", favorite: true, relay: true }
+        ],
+        peers: [
+          { peer: PEER_LAN, host: LAN_IP, policies: {} },
+          { peer: PEER_HOME, host: RELAY_REF, policies: {} }
+        ],
+        events: [
+          { time: Math.floor(Date.now() / 1000) - 30, action: "已完成跨网配对", host: RELAY_REF, busid: "" }
+        ]
+      };
+      window.v7State = state;
+      window.v7Calls = [];
+      window.__TAURI_INTERNALS__ = {invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.7.0",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v7-mock"
+          };
+        }
+        const { command, payload } = args;
+        window.v7Calls.push({ command, payload });
+        const mkErr = (code, message) => ({ code, message, retryable: false, detailId: "v7-mock" });
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "RECOVERY_LIST": return state.recovery.map(r => ({ ...r }));
+          case "DISCOVER_HOSTS": return [];
+          case "PEER_VERSION":
+            if (typeof payload.host === "string" && payload.host.startsWith("240.")) {
+              throw mkErr("INVALID_ARGUMENT", "relay ref leaked to PEER_VERSION");
+            }
+            return "0.7.0";
+          case "DIAGNOSE":
+            return [{ id: "network", label: "局域网", state: "ok", detail: "检测到 1 个私网 IPv4 地址。" }];
+          case "PORT_LIST":
+            return state.attached
+              ? [{ port: 1, host: RELAY_REF, busid: "7-2" }]
+              : [];
+          case "DEVICE_CENTER":
+            return {
+              favorites: [],
+              sessions: state.attached ? [{
+                key: "c".repeat(64),
+                host: RELAY_REF,
+                busid: "7-2",
+                port: 1,
+                name: "USB-Enhanced-SERIAL CH343",
+                vidPid: "1a86:55d3",
+                elapsedMs: 42_000,
+                upBytes: 2048,
+                downBytes: 4096,
+                upBps: 512,
+                downBps: 1024,
+                rttUs: 28_000,
+                usbP95Us: null,
+                interruptions: 0,
+                encrypted: true,
+                autoEligible: true,
+                path: "relay"
+              }] : []
+            };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64),
+              guarded: true,
+              listening: true,
+              paused: false,
+              autostart: false,
+              peers: state.peers,
+              pairing: [],
+              pairingExpiresAtMs: {},
+              codeHost: null,
+              codeExpiresAtMs: null,
+              pending: [],
+              active: [],
+              events: state.events
+            };
+          case "RELAY_STATUS":
+            return {
+              endpoint: state.endpoint,
+              registered: state.registered,
+              inviteExpiresAtMs: state.inviteExpiresAtMs,
+              computers: state.computers.map(c => ({ ...c }))
+            };
+          case "RELAY_CONFIGURE":
+            state.endpoint = payload.endpoint;
+            state.registered = true;
+            return true;
+          case "RELAY_DISABLE":
+            state.endpoint = null;
+            state.registered = false;
+            state.inviteExpiresAtMs = null;
+            return true;
+          case "RELAY_INVITE": {
+            const expiresAtMs = Date.now() + state.inviteTtlMs;
+            state.inviteExpiresAtMs = expiresAtMs;
+            return { invite: INVITE_NEW, expiresAtMs };
+          }
+          case "RELAY_CANCEL":
+            state.inviteExpiresAtMs = null;
+            return true;
+          case "RELAY_JOIN":
+            if (!state.computers.some(c => c.peer === PEER_NEW)) {
+              state.computers.push({ peer: PEER_NEW, host: RELAY_REF_NEW, alias: "", favorite: false, relay: true });
+              state.peers.push({ peer: PEER_NEW, host: RELAY_REF_NEW, policies: {} });
+            }
+            return { host: RELAY_REF_NEW, peer: PEER_NEW };
+          case "PEER_UPDATE":
+            state.computers = state.computers.map(c =>
+              c.peer === payload.peer ? { ...c, alias: payload.alias, favorite: payload.favorite } : c
+            );
+            return true;
+          case "PEER_PROBE":
+            if (payload.peer === PEER_HOME) {
+              return { host: RELAY_REF, path: "relay", latencyMs: 42, platform: "WINDOWS", appVersion: "0.7.0" };
+            }
+            throw mkErr("TRANSPORT_UNAVAILABLE", "peer offline");
+          case "REMOTE_LIST":
+            if (payload.host !== RELAY_REF) throw mkErr("TRANSPORT_UNAVAILABLE", "unexpected host");
+            if (state.forcePairRequired) {
+              throw mkErr("PAIR_REQUIRED", "peer revoked trust " + RELAY_REF);
+            }
+            return [{
+              id: "dev-relay-1",
+              busid: "7-2",
+              vidPid: "1a86:55d3",
+              name: "USB-Enhanced-SERIAL CH343",
+              allowed: true,
+              forced: false,
+              state: "remote",
+              client: null
+            }];
+          case "CLAIM":
+            state.approvalChecks = 0;
+            return { ticket: "7".repeat(64) };
+          case "CHECK_APPROVAL":
+            state.approvalChecks += 1;
+            return state.approvalChecks >= 1 ? "approved" : "waiting";
+          case "RESUME_CLAIM":
+            state.attached = true;
+            return [{ port: 1, host: RELAY_REF, busid: "7-2" }];
+          case "REVOKE_PEER":
+            state.computers = state.computers.filter(c => c.peer !== payload.peer);
+            state.peers = state.peers.filter(p => p.peer !== payload.peer);
+            return true;
+          default:
+            throw mkErr("UNSUPPORTED", "unexpected v7 command " + command);
+        }
+      }};
+    });
+    const snapV7 = async (name) => {
+      if (!process.env.PB_SCREENSHOTS) return;
+      await v7Page.waitForTimeout(200);
+      await v7Page.screenshot({path: path.join(process.env.PB_SCREENSHOTS, `qa-v70-${name}.png`), fullPage: true});
+    };
+    const V7_KEY = "0123456789abcdef".repeat(4);
+    const V7_JOIN_INVITE = "LU7-" + "c".repeat(64) + "-" + "d".repeat(32);
+
+    await v7Page.goto("http://portbridge.test/");
+    await v7Page.locator(".nav-item").nth(1).click();
+    await v7Page.getByRole("heading", { name: "我的电脑" }).waitFor();
+
+    /* 收藏电脑置顶且严禁暴露 240.0.1.9 */
+    const firstComputerText = await v7Page.locator(".pbr7-row").first().innerText();
+    assert.match(firstComputerText, /中继电脑 aaaaaaaa/);
+    assert.match(firstComputerText, /未检测/);
+    assert.doesNotMatch(await v7Page.locator("body").innerText(), /240\.0\.1\.9/);
+
+    /* 拒绝在局域网地址栏手动输入 240.x.y.z */
+    const addrInput = v7Page.getByLabel("共享电脑的局域网 IPv4 地址");
+    await addrInput.fill("240.0.1.2");
+    assert.match(await v7Page.locator("#connect-address-hint").innerText(), /中继引用/);
+    assert.equal(await v7Page.getByRole("button", { name: "查找设备", exact: true }).first().isDisabled(), true);
+    await addrInput.fill("");
+
+    /* 主动探测在线（中继）与探测失败（不视作已撤销） */
+    await v7Page.locator(".pbr7-row").first().getByRole("button", { name: "探测" }).click();
+    await v7Page.waitForFunction(() => document.querySelector(".pbr7-row")?.innerText.includes("42 ms"));
+    assert.match(await v7Page.locator(".pbr7-row").first().innerText(), /在线.*中继.*42 ms.*Windows.*v0\.7\.0/s);
+    await v7Page.locator(".pbr7-row").nth(1).getByRole("button", { name: "探测" }).click();
+    await v7Page.waitForFunction(() => document.querySelectorAll(".pbr7-row")[1]?.innerText.includes("不代表已撤销授权"));
+    assert.equal(await v7Page.locator(".pbr7-row").count(), 2);
+
+    /* 内联重命名（≤40 字） */
+    await v7Page.locator(".pbr7-row").first().getByRole("button", { name: "重命名" }).click();
+    await v7Page.locator(".pbr7-rename-form input").fill("家中工作站");
+    await v7Page.locator(".pbr7-rename-form").getByRole("button", { name: "保存" }).click();
+    await v7Page.waitForFunction(() => document.querySelector(".pbr7-row")?.innerText.includes("家中工作站"));
+    await snapV7("connect");
+
+    /* 粘贴一次性邀请完成配对：提交即清内存、不落盘、不自动接入 */
+    const joinInput = v7Page.getByLabel("粘贴跨网邀请码");
+    assert.equal(await joinInput.getAttribute("type"), "password");
+    await joinInput.fill(V7_JOIN_INVITE);
+    await v7Page.getByRole("button", { name: "完成配对" }).click();
+    await v7Page.waitForFunction(() => document.querySelectorAll(".pbr7-row").length === 3);
+    assert.equal(await joinInput.inputValue(), "");
+    const callsAfterJoin = await v7Page.evaluate(() => window.v7Calls.map(c => c.command));
+    assert.equal(callsAfterJoin.includes("REMOTE_LIST"), false);
+    assert.equal(callsAfterJoin.includes("CLAIM"), false);
+    const storageAfterJoin = await v7Page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
+    assert.equal(storageAfterJoin.includes(V7_JOIN_INVITE), false);
+    assert.equal(storageAfterJoin.includes("240.0.1.10"), false);
+
+    /* 点选中继电脑查找设备并走审批接入流程；全程不泄 240.0.1.9，不传给 PEER_VERSION/DIAGNOSE/DISCOVER_HOSTS */
+    await v7Page.locator(".pbr7-row").first().getByRole("button", { name: "查找设备" }).click();
+    await v7Page.locator(".live-row").first().waitFor();
+    assert.equal(await v7Page.locator(".pbr7-source-bar").innerText().then(t => t.includes("家中工作站")), true);
+    assert.doesNotMatch(await v7Page.locator("body").innerText(), /240\.0\.1\.9/);
+    await v7Page.locator(".live-row").first().click();
+    await v7Page.getByRole("button", { name: "接入到本机" }).click();
+    await v7Page.locator("dialog[open]").waitFor();
+    assert.match(await v7Page.locator("dialog[open]").innerText(), /家中工作站/);
+    assert.doesNotMatch(await v7Page.locator("dialog[open]").innerText(), /240\.0\.1\.9/);
+    await v7Page.locator("dialog[open]").getByRole("button", { name: "接入到本机" }).click();
+
+    /* 自动续接进入已接入设备页，验证中继 RTT 文案与未测语义 */
+    await v7Page.locator(".pbc-telemetry-strip").waitFor({ timeout: 8500 });
+    assert.match(await v7Page.locator(".pbc-telemetry-strip").innerText(), /中继/);
+    assert.doesNotMatch(await v7Page.locator("body").innerText(), /240\.0\.1\.9/);
+    await v7Page.locator(".pbc-telemetry-strip").getByRole("button", { name: "详情" }).click();
+    const v7DetailText = await v7Page.locator(".pbc-telemetry-detail-wrap").innerText();
+    assert.match(v7DetailText, /到中继 RTT/);
+    assert.match(v7DetailText, /28 ms/);
+    assert.match(v7DetailText, /本机到中继这一段/);
+    assert.match(v7DetailText, /未测/);
+    await snapV7("ports-relay");
+
+    const storageAfterClaim = await v7Page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
+    assert.equal(storageAfterClaim.includes("240.0.1.9"), false);
+    const leakedRelayCalls = await v7Page.evaluate(() =>
+      window.v7Calls.filter(c =>
+        ["PEER_VERSION", "DISCOVER_HOSTS", "DIAGNOSE"].includes(c.command) &&
+        JSON.stringify(c.payload || {}).includes("240.")
+      )
+    );
+    assert.deepEqual(leakedRelayCalls, []);
+
+    /* 安全管理 -> 设置：配置中继、校验密钥提交清空、生成邀请并验证倒计时递减、取消与停用 */
+    await v7Page.locator(".nav-item").nth(3).click();
+    await v7Page.getByRole("button", { name: "设置", exact: true }).click();
+    await v7Page.getByRole("heading", { name: "中继服务与跨网邀请" }).waitFor();
+    const keyInput = v7Page.locator("#pbr7-relay-key");
+    assert.equal(await keyInput.getAttribute("type"), "password");
+    await v7Page.locator("#pbr7-relay-endpoint").fill("relay.example.com:8443");
+    await keyInput.fill(V7_KEY);
+    await v7Page.getByRole("button", { name: "保存并启用中继" }).click();
+    await v7Page.waitForFunction(() => document.querySelector(".pbr7-settings-card")?.innerText.includes("已登记"));
+    assert.equal(await keyInput.inputValue(), "");
+    const storageAfterCfg = await v7Page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
+    assert.equal(storageAfterCfg.includes(V7_KEY), false);
+
+    await v7Page.getByRole("button", { name: "生成跨网邀请" }).click();
+    const timerLoc = v7Page.locator(".pbr7-countdown");
+    await timerLoc.waitFor();
+    const t1 = parseInt((await timerLoc.innerText()).match(/(\d+)/)[1], 10);
+    await v7Page.waitForTimeout(1300);
+    const t2 = parseInt((await timerLoc.innerText()).match(/(\d+)/)[1], 10);
+    assert(t2 < t1, `invite countdown should decrement: ${t1} -> ${t2}`);
+    const storageAfterInvite = await v7Page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
+    assert.equal(storageAfterInvite.includes("LU7-"), false);
+    await snapV7("settings-invite");
+
+    /* 900x620、390x844 与深色主题零横向溢出 */
+    for (const [width, height] of [[900, 620], [390, 844]]) {
+      await v7Page.setViewportSize({ width, height });
+      await v7Page.waitForTimeout(220);
+      assert(await v7Page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await snapV7(String(width));
+    }
+    await v7Page.setViewportSize({ width: 1220, height: 760 });
+    await v7Page.locator(".topbar-right button").first().click();
+    await v7Page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    assert.equal(await v7Page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+    await snapV7("dark");
+
+    await v7Page.getByRole("button", { name: "取消邀请" }).click();
+    await timerLoc.waitFor({ state: "hidden" });
+
+    /* 改配中继须二次确认（列出断开/取消/清除风险，绝不回显新密钥）；取消不覆盖 */
+    const V7_KEY_2 = "fedcba9876543210".repeat(4);
+    await v7Page.locator("#pbr7-relay-endpoint").fill("relay2.example.com:9443");
+    await keyInput.fill(V7_KEY_2);
+    await v7Page.getByRole("button", { name: "保存并启用中继" }).click();
+    assert.equal(await keyInput.inputValue(), "");
+    await v7Page.locator("dialog[open]").waitFor();
+    const reconfigDialogText = await v7Page.locator("dialog[open]").innerText();
+    assert.match(reconfigDialogText, /替换中继配置/);
+    assert.match(reconfigDialogText, /断开当前通过中继连接的设备/);
+    assert.match(reconfigDialogText, /取消未过期邀请/);
+    assert.match(reconfigDialogText, /1 台已接入/);
+    assert.equal(reconfigDialogText.includes(V7_KEY_2), false);
+    await v7Page.locator("dialog[open]").getByRole("button", { name: "取消", exact: true }).click();
+    await v7Page.locator("dialog[open]").waitFor({ state: "hidden" });
+    assert.match(await v7Page.locator(".pbr7-settings-card").innerText(), /relay\.example\.com:8443/);
+
+    await v7Page.locator("#pbr7-relay-endpoint").fill("relay2.example.com:9443");
+    await keyInput.fill(V7_KEY_2);
+    await v7Page.getByRole("button", { name: "保存并启用中继" }).click();
+    assert.equal(await keyInput.inputValue(), "");
+    await v7Page.locator("dialog[open]").getByRole("button", { name: "替换中继配置" }).click();
+    await v7Page.waitForFunction(() => document.querySelector(".pbr7-settings-card")?.innerText.includes("relay2.example.com:9443"));
+    const storageAfterReconfig = await v7Page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
+    assert.equal(storageAfterReconfig.includes(V7_KEY_2), false);
+
+    /* 邀请到期自动清除原文并给出明确过期重发提示 */
+    await v7Page.evaluate(() => { window.v7State.inviteTtlMs = 2100; });
+    await v7Page.getByRole("button", { name: "生成跨网邀请" }).click();
+    await v7Page.locator(".pbr7-invite-box").waitFor();
+    await v7Page.waitForFunction(() => document.querySelector(".pbr7-invite-block")?.innerText.includes("已过期"), { timeout: 6000 });
+    assert.equal(await v7Page.locator(".pbr7-invite-box").count(), 0);
+    assert.match(await v7Page.locator(".pbr7-invite-block").innerText(), /重新生成/);
+
+    /* 停用中继须二次确认（列出断开/取消/清除旧配置） */
+    await v7Page.getByRole("button", { name: "停用中继" }).click();
+    await v7Page.locator("dialog[open]").waitFor();
+    const disableDialogText = await v7Page.locator("dialog[open]").innerText();
+    assert.match(disableDialogText, /断开当前通过中继连接的设备/);
+    assert.match(disableDialogText, /清除旧中继配置/);
+    await v7Page.locator("dialog[open]").getByRole("button", { name: "停用中继" }).click();
+    await v7Page.waitForFunction(() => document.querySelector(".pbr7-settings-card")?.innerText.includes("未配置"));
+
+    /* P1-1：断连恢复面板隐藏 240.0.1.9 且点击「重新查找」不将其填入局域网地址框 */
+    await v7Page.evaluate(() => {
+      window.v7State.attached = false;
+      window.v7State.recovery = [{ host: "240.0.1.9", busid: "7-2", port: 1, state: "ready" }];
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await v7Page.locator(".nav-item").nth(2).click();
+    await v7Page.locator(".pbr-recovery").waitFor();
+    const recText = await v7Page.locator(".pbr-recovery").innerText();
+    const recRetryAria = await v7Page.locator(".pbr-recovery").getByRole("button", { name: /重新查找/ }).getAttribute("aria-label");
+    assert.match(recText, /家中工作站/);
+    assert.doesNotMatch(recText, /240\.0\.1\.9/);
+    assert.match(recRetryAria || "", /家中工作站/);
+    assert.doesNotMatch(recRetryAria || "", /240\.0\.1\.9/);
+    await v7Page.locator(".pbr-recovery").getByRole("button", { name: /重新查找/ }).click();
+    await v7Page.locator(".live-row").first().waitFor();
+    assert.match(await v7Page.locator(".pbr7-source-bar").innerText(), /家中工作站/);
+    assert.doesNotMatch(await v7Page.locator("body").innerText(), /240\.0\.1\.9/);
+
+    /* P1-2：中继电脑遇 PAIR_REQUIRED 时引导重新通过 LU7- 邀请配对，禁止发起局域网 PAIR_REQUEST */
+    await v7Page.evaluate(() => {
+      window.v7State.recovery = [];
+      window.v7State.forcePairRequired = true;
+    });
+    await v7Page.getByRole("button", { name: "更换电脑", exact: true }).click();
+    await v7Page.locator(".pbr7-row").first().getByRole("button", { name: "查找设备" }).click();
+    await v7Page.locator(".pbs-pair-panel").waitFor();
+    const relayPairText = await v7Page.locator(".pbs-pair-panel").innerText();
+    assert.match(relayPairText, /家中工作站/);
+    assert.match(relayPairText, /LU7-/);
+    assert.match(relayPairText, /通过邀请配对/);
+    assert.equal(await v7Page.getByRole("button", { name: /申请配对/ }).count(), 0);
+    assert.equal(await v7Page.getByLabel(/6 位配对码/).count(), 0);
+    assert.doesNotMatch(await v7Page.locator("body").innerText(), /240\.0\.1\.9/);
+    const pairLeakCalls = await v7Page.evaluate(() =>
+      window.v7Calls.filter(c => ["PAIR_REQUEST", "PAIR_CONNECT"].includes(c.command))
+    );
+    assert.deepEqual(pairLeakCalls, []);
+    await snapV7("relay-reinvite");
+    await v7Page.evaluate(() => { window.v7State.forcePairRequired = false; });
+
+    /* 安全管理 -> 可信电脑：不泄露 240.0.1.9，并可通过确认框撤销信任 */
+    await v7Page.locator(".nav-item").nth(3).click();
+    await v7Page.getByRole("button", { name: /可信电脑/ }).click();
+    assert.doesNotMatch(await v7Page.locator("body").innerText(), /240\.0\.1\.9/);
+    assert.match(await v7Page.locator(".pbs-section").last().innerText(), /家中工作站/);
+    await v7Page.locator(".pbs-row").filter({ hasText: "家中工作站" }).getByRole("button", { name: "撤销信任" }).click();
+    await v7Page.locator("dialog[open]").waitFor();
+    assert.match(await v7Page.locator("dialog[open]").innerText(), /家中工作站/);
+    await v7Page.locator("dialog[open]").getByRole("button", { name: "撤销信任" }).click();
+    await v7Page.waitForFunction(() => !document.querySelector(".pbs-section:last-of-type")?.innerText.includes("家中工作站"));
+    assert.equal(await v7Page.locator(".pbs-row").filter({ hasText: "家中工作站" }).count(), 0);
+
+    assert.deepEqual(v7Errors, []);
+    await v7Page.close();
+
+    /* 0.7.0 旧端无新 IPC（UNSUPPORTED）静默降级回归 */
+    const v7LegacyPage = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v7LegacyErrors = [];
+    v7LegacyPage.setDefaultTimeout(8500);
+    v7LegacyPage.on("pageerror", e => { v7LegacyErrors.push(e.message); console.log(e.message); });
+    await v7LegacyPage.route("**/*", route => {
+      const {hostname,pathname} = new URL(route.request().url());
+      if (hostname!=="portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({path:path.join(__dirname,"../dist",pathname==="/" ? "index.html" : pathname)});
+    });
+    await v7LegacyPage.addInitScript(() => {
+      window.__TAURI_INTERNALS__ = {invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.6.0",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v6-legacy"
+          };
+        }
+        const { command } = args;
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            throw { code: "UNSUPPORTED", message: "unknown command RELAY_STATUS", retryable: false, detailId: "old-v6" };
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "old-v6" };
+        }
+      }};
+    });
+    await v7LegacyPage.goto("http://portbridge.test/");
+    await v7LegacyPage.locator(".nav-item").nth(1).click();
+    await v7LegacyPage.waitForTimeout(250);
+    assert.equal(await v7LegacyPage.getByRole("heading", { name: "我的电脑" }).count(), 0);
+    assert.equal(await v7LegacyPage.getByRole("heading", { name: "通过邀请配对" }).count(), 0);
+    await v7LegacyPage.locator(".nav-item").nth(3).click();
+    await v7LegacyPage.getByRole("button", { name: "设置", exact: true }).click();
+    await v7LegacyPage.waitForTimeout(200);
+    assert.equal(await v7LegacyPage.getByRole("heading", { name: "中继服务与跨网邀请" }).count(), 0);
+    assert.deepEqual(v7LegacyErrors, []);
+    await v7LegacyPage.close();
+    console.log("PASS v0.7.0 relay settings, invite countdown, join, my computers, probe, RTT path & legacy fallback");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

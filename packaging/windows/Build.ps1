@@ -1,10 +1,14 @@
 ﻿<#
-  生成 Windows x64 单文件安装包。默认先编译正式应用，再从固定来源取得依赖。
-  -UseExistingApp 只用于已生成的发布版。-Offline 禁止下载打包材料。
+  默认生成 Windows 在线标准版。-Edition Offline 单独生成离线验收包及源码材料。
+  -UseExistingApp 复用已生成的发布版。-Offline 只禁止下载打包材料。
   此脚本仅使用本地便携编译器，不运行 USB 驱动或修改系统启动策略。
 #>
 [CmdletBinding()]
-param([switch]$UseExistingApp, [switch]$Offline)
+param(
+    [switch]$UseExistingApp,
+    [switch]$Offline,
+    [ValidateSet('Online','Offline')][string]$Edition = 'Online'
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -12,6 +16,8 @@ $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $web = Join-Path $root 'apps\portbridge-web'
 $app = Join-Path $web 'src-tauri\target\release\portbridge.exe'
 $build = Join-Path $root 'build\windows'
+$full = $Edition -eq 'Offline'
+$output = $build
 $cache = (New-Item -ItemType Directory -Path (Join-Path $build 'cache') -Force).FullName
 $packages = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'packages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
@@ -35,11 +41,11 @@ function Assert-Package([string]$Path, $Spec) {
   下载到子目录以保留原始扩展名。只允许 HTTPS，保留未下载完的文件以便续传。
   已缓存但摘要失配时必须人工排查，不自动替换来源或接受新版本。
 #>
-function Get-PackageFile($Spec) {
-    $path = Join-Path $cache $Spec.name
+function Get-PackageFile($Spec, [string]$Folder = $cache) {
+    $path = Join-Path $Folder $Spec.name
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         if ($Offline) { throw "Offline cache miss: $path" }
-        $stage = (New-Item -ItemType Directory -Path (Join-Path $cache 'partial') -Force).FullName
+        $stage = (New-Item -ItemType Directory -Path (Join-Path $Folder 'partial') -Force).FullName
         $part = Join-Path $stage $Spec.name
         curl.exe --fail --location --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 1200 --retry 2 --continue-at - --output $part $Spec.url
         if ($LASTEXITCODE -ne 0) { throw "Failed downloading $($Spec.name)" }
@@ -75,24 +81,48 @@ if (-not $UseExistingApp) {
     } finally { Pop-Location }
 }
 Assert-X64App $app
+$version = (Get-Item -LiteralPath $app).VersionInfo.FileVersion.Trim()
+if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid version: $version" }
 <# 在下载或执行原厂工具前验证发行边界。仅允许使用锁定地址，不接受镜像覆盖。 #>
 Push-Location $root
 try {
     python -B -c "from ci.source_audit import installer; installer()"
     if ($LASTEXITCODE -ne 0) { throw 'Unexpected Windows distribution inputs' }
+    if ($full) {
+        python -B -m ci.windows_offline inputs
+        if ($LASTEXITCODE -ne 0) { throw 'Unexpected offline distribution inputs' }
+    }
 } finally { Pop-Location }
-foreach ($entry in $packages.PSObject.Properties) { Get-PackageFile $entry.Value }
+foreach ($entry in $packages.PSObject.Properties) {
+    if ($full -and $entry.Name -eq 'webview') { continue }
+    Get-PackageFile $entry.Value
+}
+if ($full) {
+    <# 离线版排除联网引导程序。原厂安装程序和补充源码单独锁定，缓存不随产品交付。 #>
+    $output = (New-Item -ItemType Directory -Path (Join-Path $build 'offline-candidate') -Force).FullName
+    $extra = (New-Item -ItemType Directory -Path (Join-Path $cache 'full') -Force).FullName
+    $locked = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'offline.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($entry in $locked.PSObject.Properties) { Get-PackageFile $entry.Value $extra }
+    $packages.webview = $locked.runtime
+}
 
 <#
-  独立核实上游来源。缓存仅供审计，任何外部程序及其源码归档均不得编入安装包。
-  便携版可直接携带同目录下的两份声明，安装版使用相同字节。
+  核对共用驱动来源。离线版单独组装配套源码，并将源码包摘要写入内嵌声明。
 #>
 python -B (Join-Path $root 'ci\source_audit.py') windows $cache
 if ($LASTEXITCODE -ne 0) { throw 'Windows source archive check failed' }
-$notices = Join-Path $build 'NOTICES.txt'
-python -B (Join-Path $root 'ci\licenses.py') export $notices
-if ($LASTEXITCODE -ne 0) { throw 'License export failed' }
-Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $build 'LICENSE.txt')
+$notices = Join-Path $output 'NOTICES.txt'
+if ($full) {
+    Push-Location $root
+    try {
+        python -B -m ci.windows_offline build --version $version
+        if ($LASTEXITCODE -ne 0) { throw 'Offline source assembly failed' }
+    } finally { Pop-Location }
+} else {
+    python -B (Join-Path $root 'ci\licenses.py') export $notices
+    if ($LASTEXITCODE -ne 0) { throw 'License export failed' }
+}
+Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination (Join-Path $output 'LICENSE.txt')
 
 <#
   官方 Inno Setup 使用便携模式，编译器只放在忽略的构建目录。
@@ -113,34 +143,49 @@ Assert-Package $iscc ([pscustomobject]@{
 
 <#
   版本和摘要直接取自本次发布文件与锁定清单，避免多个脚本维护不同常量。
-  只向编译器传递三个原厂下载项的元数据，不传入缓存目录。
+  标准版只传固定下载地址。离线版只传三个已验签的文件路径，永不回退下载。
 #>
-$version = (Get-Item -LiteralPath $app).VersionInfo.FileVersion.Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid version: $version" }
-$defines = @('/Qp',"/O$build","/DAppVersion=$version","/DAppFile=$app",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
+$defines = @('/Qp',"/O$output","/DAppVersion=$version","/DAppFile=$app",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
+$base = 'LendUSB-Setup-x64'
+if ($full) {
+    $base = "LendUSB-Setup-$version-x64-Offline"
+    $defines += @('/DOfflineFull=1', "/F$base")
+}
 <# 两份隔离脚本均在安装器临时目录内校验，更新脚本时必须重新生成安装包。 #>
 foreach ($name in 'Guard','InstallFirewall') {
     $defines += "/D$($name)Hash=" + (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "$name.ps1") -Algorithm SHA256).Hash
 }
 foreach ($name in 'host','client','webview') {
-    $defines += "/D$($name)Url=" + $packages.$name.url
+    if ($full) {
+        $folder = if ($name -eq 'webview') { $extra } else { $cache }
+        $defines += "/D$($name)Path=" + (Join-Path $folder $packages.$name.name)
+        $defines += "/D$($name)Url=offline"
+    } else {
+        $defines += "/D$($name)Url=" + $packages.$name.url
+    }
     $defines += "/D$($name)File=" + $packages.$name.name
     $defines += "/D$($name)Hash=" + $packages.$name.sha256
 }
 <# 离线声明和自研许可属于安装输入，预检时单独比对。 #>
 $defines += "/DNoticesFile=$notices"
 $defines += "/DNoticesHash=" + (Get-FileHash -LiteralPath $notices -Algorithm SHA256).Hash
-$defines += "/DMitFile=" + (Join-Path $build 'LICENSE.txt')
-$defines += "/DMitHash=" + (Get-FileHash -LiteralPath (Join-Path $build 'LICENSE.txt') -Algorithm SHA256).Hash
+$defines += "/DMitFile=" + (Join-Path $output 'LICENSE.txt')
+$defines += "/DMitHash=" + (Get-FileHash -LiteralPath (Join-Path $output 'LICENSE.txt') -Algorithm SHA256).Hash
 & $iscc @defines (Join-Path $PSScriptRoot 'PortBridge.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed' }
-$setup = Join-Path $build 'LendUSB-Setup-x64.exe'
+$setup = Join-Path $output "$base.exe"
 Assert-X64App $setup
 $hash = (Get-FileHash -LiteralPath $setup).Hash
 <# 保留自动化使用的固定入口，同时输出带版本的分发副本。校验记录中的文件名须与各自副本相符。 #>
-$release = Join-Path $build "LendUSB-Setup-$version-x64.exe"
-Copy-Item -LiteralPath $setup -Destination $release
-foreach ($file in $setup, $release) {
+$files = @($setup)
+if ($full) {
+    Write-Warning 'Local acceptance only. Offline redistribution requires Verify.ps1 -Edition Offline -ForDistribution -EvidenceFile <private-record>.'
+} else {
+    $release = Join-Path $build "LendUSB-Setup-$version-x64.exe"
+    Copy-Item -LiteralPath $setup -Destination $release
+    $files += $release
+}
+foreach ($file in $files) {
     $line = "$hash  " + [IO.Path]::GetFileName($file) + [Environment]::NewLine
     [IO.File]::WriteAllText("$file.sha256", $line, [Text.Encoding]::ASCII)
     Write-Output "$file $hash"

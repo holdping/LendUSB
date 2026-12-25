@@ -3,15 +3,44 @@
   并在每次运行前后比对关键文件和服务，绝不主动启动驱动安装命令。
 #>
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('Online','Offline')][string]$Edition = 'Online',
+    [switch]$ForDistribution,
+    [string]$EvidenceFile
+)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $build = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\build\windows'))
+$root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+$version = (Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $root 'apps\portbridge-web\package.json') | ConvertFrom-Json).version
+$full = $Edition -eq 'Offline'
 $setup = Join-Path $build 'LendUSB-Setup-x64.exe'
+<# 商发检查只适用于离线版，不能静默忽略或把两种验证模式混用。 #>
+if ($ForDistribution) {
+    if (-not $full) { throw 'Use -Edition Offline for the embedded driver distribution check.' }
+    if (-not $EvidenceFile -or -not (Test-Path -LiteralPath $EvidenceFile -PathType Leaf)) {
+        throw 'Offline distribution blocked: missing private approval record. Local acceptance only.'
+    }
+    $EvidenceFile = (Resolve-Path -LiteralPath $EvidenceFile).Path
+} elseif ($EvidenceFile) { throw 'EvidenceFile requires -ForDistribution' }
+$spec = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'packages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($full) {
+    $build = Join-Path $build 'offline-candidate'
+    $setup = Join-Path $build "LendUSB-Setup-$version-x64-Offline.exe"
+    $spec.webview = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'offline.json') -Raw -Encoding UTF8 | ConvertFrom-Json).runtime
+}
 if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Missing installer: $setup" }
 <# 先比对构建产物和旁置摘要，防止意外运行已损坏或拿错的可执行文件。 #>
 $expectedDigest = ((Get-Content -LiteralPath "$setup.sha256" -Raw) -split '\s+')[0]
 if ($expectedDigest -ne (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash) { throw 'Installer digest mismatch' }
+$noticeHash = (Get-FileHash -LiteralPath (Join-Path $build 'NOTICES.txt') -Algorithm SHA256).Hash
+if (-not $full) {
+    $release = Join-Path $build "LendUSB-Setup-$version-x64.exe"
+    if ((Get-FileHash -LiteralPath $release).Hash -ne $expectedDigest -or
+        ((Get-Content -LiteralPath "$release.sha256" -Raw) -split '\s+')[0] -ne $expectedDigest) {
+        throw 'Versioned online installer mismatch'
+    }
+}
 
 <#
   采样安装文件和服务登记。连接、设备描述和 USB 序列号都不写入日志。
@@ -43,12 +72,16 @@ function Test-InstallerChoice([string]$Tasks, [string]$Expected, [string]$Direct
     if ($p.ExitCode -ne 7) { throw "Expected preflight abort 7, got $($p.ExitCode). See $log" }
     $content = Get-Content -LiteralPath $log -Raw -Encoding UTF8
     <# 预检必须离线且无安装行为。逐一比对实际编译进安装器的原厂摘要。 #>
-    $spec = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'packages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($name in 'host','client','webview') {
-        if (-not $content.Contains("PB:EXTERNAL:$($name):" + $spec.$name.sha256)) {
-            throw "Missing external digest for $name"
+        $marker = if ($full) { "PB:EMBEDDED:$($name):" } else { "PB:EXTERNAL:$($name):" }
+        if (-not $content.Contains($marker + $spec.$name.sha256)) { throw "Missing $marker" }
+        if ($full -and -not $content.Contains("PB:HASH:$name")) {
+            throw "Missing embedded file verification for $name"
         }
     }
+    $unexpected = if ($full) { 'PB:EXTERNAL:' } else { 'PB:EMBEDDED:' }
+    if ($content.Contains($unexpected)) { throw 'Installer edition mismatch' }
+    if (-not $content.Contains("PB:NOTICES:$noticeHash")) { throw 'Embedded notice mismatch' }
     if ($content.Contains('PB:DOWNLOAD:')) { throw 'Read-only preflight tried to download a package' }
     foreach ($needle in @('PB:HASH:app','PB:HASH:guard','PB:HASH:firewall','PB:HASH:notices','PB:HASH:mit',
                           'PB:PATH:OK', 'PB:SHAREPATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PROGRESS:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
@@ -94,3 +127,15 @@ try {
     if (($before -join ',') -ne ($after -join ',')) { throw 'Machine state changed during verification' }
 }
 Write-Output 'PASS no application or driver change'
+if ($full) {
+    <# 校验实际归档和内嵌声明，再绑定人工记录。只读预检不会生成或批准授权。 #>
+    $action = @('verify', '--version', $version)
+    if ($ForDistribution) { $action = @('distribution', '--version', $version, '--evidence', $EvidenceFile) }
+    Push-Location $root
+    try {
+        python -B -m ci.windows_offline @action
+        if ($LASTEXITCODE -ne 0) { throw 'Offline source or distribution verification failed' }
+    } finally { Pop-Location }
+    if ($expectedDigest -ne (Get-FileHash -LiteralPath $setup).Hash) { throw 'Installer changed during verification' }
+    if (-not $ForDistribution) { Write-Warning 'Local acceptance only. Distribution approval was not checked.' }
+}

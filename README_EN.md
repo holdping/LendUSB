@@ -3,10 +3,10 @@
   <h1>LendUSB</h1>
   <p>
     <strong>Keep it plugged in. Use it on another computer.</strong><br />
-    Encrypted USB sharing across computers on a LAN or trusted private network.
+    Share USB devices on your LAN or through a self-hosted relay.
   </p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.6.0--preview-2563eb?style=flat-square" alt="Version 0.6.0 Preview" />
+    <img src="https://img.shields.io/badge/version-0.7.0--preview-2563eb?style=flat-square" alt="Version 0.7.0 Preview" />
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0f766e?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/desktop-Tauri%202%20%2B%20Rust%20%2B%20React%2019-ea580c?style=flat-square" alt="Desktop Stack" />
     <img src="https://img.shields.io/badge/protocol-Protobuf%20v3%20%2B%20TLS%201.3-7c3aed?style=flat-square" alt="Protocol" />
@@ -30,12 +30,12 @@
 
 ---
 
-**LendUSB** (formerly **PortBridge / USB Bridge**) is a cross-platform encrypted USB sharing desktop application, control-plane protocol suite, and multi-language SDK for LAN and trusted private networks.
+**LendUSB** (formerly **PortBridge / USB Bridge**) is a cross-platform encrypted USB sharing desktop application, control-plane protocol suite, and multi-language SDK for direct LAN connections and optional self-hosted relaying.
 
 Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer authentication, per-device authorization, or host port isolation. LendUSB builds on top of native USB/IP drivers with a **resident security agent, explicit pairing & per-device approval workflow, mutual TLS 1.3 tunneling, a userspace Rust USB SDK, and a frozen cross-language Protobuf control plane**—making it safer and more practical to lend serial debuggers, dev boards, gamepads, printers, and other USB peripherals across LAN machines.
 
 > [!NOTE]
-> **Release status (`LendUSB 0.6.0` cross-platform preview)**: Bidirectional encrypted interoperability with simulated devices has been verified using native Windows and Ubuntu (WSL) binaries. Physical USB cross-machine acceptance, installed Linux systemd service validation, and native Apple Silicon macOS hardware verification remain in progress. See [0.6.0 Verification Record](docs/verification/desktop-0.6.md) for details.
+> **LendUSB 0.7.0 preview** supports a [self-hosted relay](docs/api/desktop-0.7.md) for computers on separate networks. Windows and WSL Ubuntu have exchanged simulated USB descriptors over direct connections and a Docker relay in both directions. Tests on separate NAT networks, physical devices, installed Linux services and Apple Silicon hardware remain pending.
 
 ## Screenshots
 
@@ -66,8 +66,10 @@ These screenshots show LendUSB 0.6.0 with simulated devices and connection data.
 
 ## Key Features
 
+- **Remote computers** — Configure both desktops with the same relay address and deployment key under Security → Settings. Send a single-use invitation valid for 120 seconds, then select the paired computer to browse devices. Attachment still requires device approval. The desktop tries a direct connection first and shows the active route and USB request latency. [Deployment and IPC reference](docs/api/desktop-0.7.md) (Chinese).
+
 - **Encrypted Sharing Without Plaintext Exposure**
-  - First-time pairing via 6-digit SPAKE2 code, followed by self-signed mutual TLS 1.3 tunneling over TCP `43241`. Native plaintext TCP `3240` is never exposed to the LAN.
+  - First-time LAN pairing via a 6-digit SPAKE2 code, followed by self-signed mutual TLS 1.3 tunneling over TCP `43241`. Native plaintext TCP `3240` is never exposed to the LAN.
   - Paired peers may enumerate available devices, while actual attachment requires explicit per-device host approval ("Once" or "Always") with countdown continuation.
   - Linux hosts run each import inside an isolated network namespace with a private `usbipd`; Windows hosts apply external TCP `3240` firewall isolation during installation.
 - **Desktop Experience Built for Daily Use (LendUSB)**
@@ -84,7 +86,7 @@ These screenshots show LendUSB 0.6.0 with simulated devices and connection data.
 
 | Platform | Host (Share) | Client (Connect) | Distribution | Verification Status | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| **Windows x64** (`10.0.18362+`) | Transparent (`usbipd-win`) | Transparent (`usbip-win2`) | On-demand installer / portable app | 0.5.0 dual-machine hardware verified; 0.6.0 simulated interop passing | Downloads missing drivers from upstream, checks hashes and isolates TCP 3240 |
+| **Windows x64** (`10.0.18362+`) | Transparent (`usbipd-win`) | Transparent (`usbip-win2`) | Online / offline (local testing) / portable app | 0.5.0 dual-machine hardware verified; 0.6.0 simulated interop passing | Both installers verify dependencies and isolate TCP 3240 |
 | **Ubuntu 24.04** (`amd64` / `arm64`) | Transparent (`usbip-host`) | Transparent (`vhci-hcd`) | `.deb` package / self-contained installer | 0.6.0 build, package checks, isolated service & simulated interop passing; physical USB pending | On-demand `polkit` role setup and per-import netns isolation |
 | **macOS** (`Apple Silicon`) | Not yet supported | Userspace Rust SDK (preview) | Build from source | Included in `macos-15` CI matrix; real hardware pending | Desktop UI supports discovery, pairing & enumeration; no transparent virtual mount |
 | **Embedded / Protocol Stack** | — | C99 state machine / multi-language codecs | CMake / Cargo / Python | Verified in `ubuntu` / `windows` / `macos` CI | Zero heap allocation, caller-owned buffers, shared Protobuf wire fixtures |
@@ -138,24 +140,27 @@ flowchart LR
 
 #### Windows x64
 
-Run the Windows x64 installer `LendUSB-Setup-x64.exe` (versioned copy `LendUSB-Setup-0.6.0-x64.exe`, Administrator privileges required) on both machines and select the role(s) needed (Share / Connect / Both):
+Run the x64 installer as an administrator on both machines. Select Share, Connect, or both. Both editions use the same upgrade and uninstall records.
+
+- **Online standard** `LendUSB-Setup-0.7.0-x64.exe` (also `LendUSB-Setup-x64.exe`) downloads missing components from their publishers.
+- **Offline full** `LendUSB-Setup-0.7.0-x64-Offline.exe` includes both driver installers and the standalone WebView2 x64 installer. This build is for local testing only. Redistribution rights and a clean offline installation still need verification.
 
 - **Host** installs `usbipd-win` and blocks external TCP `3240` traffic.
 - **Client** installs `usbip-win2` virtual USB drivers and required runtimes.
-- Preinstall the required drivers and WebView2 for offline use. See [Windows Installer](docs/integration/windows-installer.md) and [Windows Secure Install](docs/integration/windows-secure-install.md) *(Chinese)*.
+- See [Windows Installer](docs/integration/windows-installer.md) and [Windows Secure Install](docs/integration/windows-secure-install.md) *(Chinese)*.
 
 > [!IMPORTANT]
 > Before upgrading an existing Windows installation (including earlier PortBridge builds), disconnect active sessions, stop sharing, and exit LendUSB (or PortBridge on older releases) from the system tray.
 
 #### Ubuntu 24.04 (`amd64` / `arm64`)
 
-Download the single-file installer, release active devices, and quit any older tray instance. Run as a regular user (substitute `LendUSB-Setup-0.6.0-2-arm64.run` on ARM64) to install and configure roles with a single system authorization:
+Download the single-file installer, release active devices, and quit any older tray instance. Run as a regular user (substitute `LendUSB-Setup-0.7.0-2-arm64.run` on ARM64) to install and configure roles with a single system authorization:
 
 ```bash
-python3 -I ./LendUSB-Setup-0.6.0-2-amd64.run --role both
+python3 -I ./LendUSB-Setup-0.7.0-2-amd64.run --role both
 ```
 
-If you install the standalone `.deb` (`lendusb_0.6.0-2_amd64.deb` / `lendusb_0.6.0-2_arm64.deb`) directly, enable host/client roles from Diagnostics afterwards. See [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md) and [Ubuntu One-Click Setup](docs/integration/linux-setup.md) *(Chinese)*.
+If you install the standalone `.deb` (`lendusb_0.7.0-2_amd64.deb` / `lendusb_0.7.0-2_arm64.deb`) directly, enable host/client roles from Diagnostics afterwards. See [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md) and [Ubuntu One-Click Setup](docs/integration/linux-setup.md) *(Chinese)*.
 
 ### 2. Pair & Share in 4 Steps
 
@@ -264,6 +269,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs two matrices:
 
 | Directory | Purpose |
 | :--- | :--- |
+| [`relay/`](relay) | Standalone Rust relay and Docker Compose deployment |
 | [`apps/portbridge-web/`](apps/portbridge-web) | LendUSB desktop app (React 19 + TypeScript UI and Tauri 2 / Rust resident Agent, TLS tunnel & userspace SDK; directory name retained for compatibility) |
 | [`packaging/`](packaging) | Windows (Inno Setup driver installer, firewall isolation) and Linux (`.deb`, systemd sockets, polkit role configurator) |
 | [`schemas/`](schemas) | Frozen Protobuf v3 control-plane schema (`control-plane.proto`) and descriptor baseline |
@@ -285,6 +291,6 @@ Browse the full documentation index at [**docs/README.md**](docs/README.md) *(pr
 
 ## Security, Contributing & License
 
-- **Security & Trust Boundaries**: Intended for LAN and trusted private networks only. Do not share boot disks, actively writing storage media, your sole keyboard/mouse, or the network adapter carrying your remote session. See [SECURITY.md](SECURITY.md).
+- **Security & Trust Boundaries**: Keep raw USB/IP and the desktop listener private. For cross-network use, expose only the dedicated relay port. Do not share boot disks, actively writing storage media, your sole keyboard/mouse, or the network adapter carrying your remote session. See [SECURITY.md](SECURITY.md).
 - **Contributing**: Issues, real-hardware test reports, and Pull Requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
-- The [MIT License](LICENSE) allows commercial use of LendUSB's own work. Retain the copyright and license notices. Windows downloads missing third-party installers directly from their publishers. Ubuntu ships USB/IP tools with their corresponding source. Open **About → Open-source license** for offline terms. Under **Third-party components**, search by name or license and copy source URLs. When redistributing, retain the [third-party notices](THIRD_PARTY_LICENSES.md) and follow the [release checks](docs/verification/licenses.md).
+- The [MIT License](LICENSE) allows commercial use of LendUSB's own work. Retain the copyright and license notices. The Windows offline edition requires the matching source archive and a separate redistribution review. Ubuntu ships USB/IP tools with their corresponding source. Open **About → Open-source license** for offline terms. Under **Third-party components**, search by name or license and copy source URLs. When redistributing, retain the [third-party notices](THIRD_PARTY_LICENSES.md) and follow the [release checks](docs/verification/licenses.md).

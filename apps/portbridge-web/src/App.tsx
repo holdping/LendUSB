@@ -30,15 +30,22 @@ import {
   PortTelemetryStrip
 } from "./components/DeviceCenterView";
 import { LinuxRoleSetupPanel } from "./components/LinuxRoleSetupPanel";
+import {
+  MyComputersSection,
+  RelayJoinPanel,
+  RelaySettingsPanel
+} from "./components/RelayViews";
 import { APP_VERSION, desktopV3, type RecoveryItem } from "./services/desktopV3";
 import type { LanHost } from "./services/desktopV2";
 import type { DeviceAccess } from "./services/desktopV4";
 import { desktopV5, type SavedDevice, type TrayDeviceAction } from "./services/desktopV5";
 import { desktopV6 } from "./services/desktopV6";
+import type { Computer } from "./services/desktopV7";
 import { useRecovery } from "./services/useRecovery";
 import { useSecurity } from "./services/useSecurity";
 import { useApprovalWait } from "./services/useApprovalWait";
 import { useDeviceCenter } from "./services/useDeviceCenter";
+import { useRelay } from "./services/useRelay";
 import {
   reconnectCandidates,
   recordConnected,
@@ -90,6 +97,12 @@ import {
   findSessionForPort,
   isDeviceCenterEnabled
 } from "./utils/deviceCenterUx";
+import {
+  formatComputerDisplayName,
+  formatPeerHostLabel,
+  isRelayRefHost,
+  maskRelayRefs
+} from "./utils/relayUx";
 
 /** 正式桌面端核心导航页面定义，安全管理仅在 Windows 0.4 及以上版本可见。 */
 const pages = {
@@ -296,7 +309,22 @@ export function App({
   const [queryHost, setQueryHost] = useState("");
   const [peerVersion, setPeerVersion] = useState<string | null>(null);
   const [peerPlatform, setPeerPlatform] = useState<LanHost["platform"] | undefined>(undefined);
-  const source = page === "connect" && devices !== null && address.trim() === queryHost ? queryHost : "";
+  /* 0.7.0 仅在内存承载从「我的电脑」选中的 240.x.y.z 内部引用，绝不写入地址输入框或 localStorage。 */
+  const [selectedComputerRef, setSelectedComputerRef] = useState<{
+    peer: string;
+    host: string;
+    displayLabel: string;
+  } | null>(null);
+  const isRelaySource = Boolean(
+    page === "connect" &&
+      selectedComputerRef &&
+      queryHost === selectedComputerRef.host &&
+      isRelayRefHost(selectedComputerRef.host)
+  );
+  const source =
+    page === "connect" && devices !== null && (isRelaySource || address.trim() === queryHost)
+      ? queryHost
+      : "";
   const [recentHosts, setRecentHosts] = useState<string[]>(() => loadRecentHosts());
   const [memory, setMemory] = useState(() => readMemory());
   /* 仅保存当前窗口内成功接入后手动断开的快捷重接条目，严禁持久化或从历史推断身份。 */
@@ -339,6 +367,12 @@ export function App({
     Boolean(busy || pending || waitingApproval)
   );
   const security = useSecurity(securityEnabled, Boolean(status?.connected));
+  const relay = useRelay(securityEnabled, Boolean(status?.connected));
+  const formatHostLabel = useCallback(
+    (host: string) => formatPeerHostLabel(host, relay.computers),
+    [relay.computers]
+  );
+  const sourceLabel = source ? formatHostLabel(source) : "";
   const deviceCenter = useDeviceCenter({
     enabled: deviceCenterEnabled,
     connected: Boolean(status?.connected),
@@ -393,13 +427,13 @@ export function App({
     };
   }, []);
 
-  /** 复制局域网地址或诊断编号到剪贴板，并展示 2 秒瞬态反馈。 */
-  const handleCopyText = useCallback((value: string) => {
+  /** 复制局域网地址、邀请码或诊断编号到剪贴板，支持自定义 token 避免把敏感值留在 state。 */
+  const handleCopyText = useCallback((value: string, tokenKey?: string) => {
     if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
       return;
     }
     void navigator.clipboard.writeText(value).then(() => {
-      setCopiedValue(value);
+      setCopiedValue(tokenKey ?? value);
       if (copyTimer.current !== null) {
         window.clearTimeout(copyTimer.current);
       }
@@ -427,7 +461,7 @@ export function App({
   const canPoll = Boolean(desktop && status && !busy && !pending && !waitingApproval && !errorGuidance &&
     page !== "security" &&
     (page !== "share" || status.hostTool || status.platform === "LINUX") &&
-    (page !== "ports" || status.clientTool) && (page !== "connect" || queryHost === address.trim()));
+    (page !== "ports" || status.clientTool) && (page !== "connect" || isRelaySource || queryHost === address.trim()));
   useLiveSnapshots(page === "security" ? "status" : page, queryHost, canPoll, snapshot => {
     if (locked.current) return;
     let message = sync.stale ? "已恢复读取，列表已更新。" : "";
@@ -536,6 +570,9 @@ export function App({
     setPorts(null);
     setQueryHost(next === "connect" ? host : "");
     setPeerVersion(null);
+    if (next !== "connect" || !isRelayRefHost(host)) {
+      setSelectedComputerRef(null);
+    }
     if (next === "connect") {
       setPeerPlatform(hostPlatform);
     } else {
@@ -579,26 +616,35 @@ export function App({
           updateLocalDevices(await desktopAgent.local().catch(() => []));
         }
         await security.refresh();
+        void relay.refresh();
       } else if (effectiveNext === "connect" && host) {
-        /* 版本探测独立失败时继续显示 USB/IP 列表或安全配对提示。 */
-        const [remoteRes, versionRes] = await Promise.allSettled([
-          desktopAgent.remote(host),
-          desktopV3.peerVersion(host)
-        ]);
-        const version = versionRes.status === "fulfilled" ? versionRes.value : null;
-        setPeerVersion(version);
-        if (remoteRes.status === "rejected") {
-          throw remoteRes.reason;
+        if (isRelayRefHost(host)) {
+          /* 240.x.y.z 内部引用严禁传给 PEER_VERSION 或持久化到 recentHosts。 */
+          const remoteList = await desktopAgent.remote(host);
+          setPeerVersion(null);
+          setDevices(remoteList);
+          setLastSyncedAt(formatSyncTime(new Date()));
+        } else {
+          /* 版本探测独立失败时继续显示 USB/IP 列表或安全配对提示。 */
+          const [remoteRes, versionRes] = await Promise.allSettled([
+            desktopAgent.remote(host),
+            desktopV3.peerVersion(host)
+          ]);
+          const version = versionRes.status === "fulfilled" ? versionRes.value : null;
+          setPeerVersion(version);
+          if (remoteRes.status === "rejected") {
+            throw remoteRes.reason;
+          }
+          setDevices(remoteRes.value);
+          setRecentHosts(saveRecentHost(host));
+          setLastSyncedAt(formatSyncTime(new Date()));
         }
-        setDevices(remoteRes.value);
-        setRecentHosts(saveRecentHost(host));
-        setLastSyncedAt(formatSyncTime(new Date()));
       } else {
         setLastSyncedAt(formatSyncTime(new Date()));
       }
       return "";
     }, next === "connect" ? host : "");
-  }, [perform, updateLocalDevices, updatePorts, security.refresh, deviceCenter.refresh, waitingApproval]);
+  }, [perform, updateLocalDevices, updatePorts, security.refresh, relay.refresh, deviceCenter.refresh, waitingApproval]);
 
   const initialized = useRef(false);
   useEffect(() => {
@@ -675,7 +721,10 @@ export function App({
     /** 即时许可和等待批准都用相同的端口回读登记，不能把待审批票据当成接入结果。 */
     function finish(imported: PortRecord[]) {
       updatePorts(imported);
-      saveMemory(rememberDevice(memoryRef.current, targetHost, device));
+      /* 240.x.y.z 内部引用严禁写入 localStorage 设备历史。 */
+      if (!isRelayRefHost(targetHost)) {
+        saveMemory(rememberDevice(memoryRef.current, targetHost, device));
+      }
       if (securityEnabled) {
         setReconnectEntries((prev) => recordConnected(prev, targetHost, device, imported));
       }
@@ -686,6 +735,7 @@ export function App({
       if (!reconnect && !favoriteKey) {
         setDevices(null);
         setQueryHost("");
+        setSelectedComputerRef(null);
         setSelected("");
         setPage("ports");
       }
@@ -762,10 +812,11 @@ export function App({
     if (page === "connect" && source && device.state === "remote" && device.allowed && status?.clientTool) {
       const displayLabel = hasDistinctAlias ? `${alias}（${device.name}）` : device.name;
       const targetHost = source;
+      const targetDisplay = formatHostLabel(targetHost);
       setPending({
         label: "接入到本机",
         tone: "primary",
-        meta: [...baseMeta, { label: "共享来源主机", value: targetHost, mono: true }],
+        meta: [...baseMeta, { label: "共享来源主机", value: targetDisplay, mono: !isRelayRefHost(targetHost) }],
         riskHints: getDeviceRiskHints(device, "connect"),
         preserveListOnApproval: true,
         hostHint: targetHost,
@@ -823,6 +874,7 @@ export function App({
   /** 指定完整端口归属三元组，避免驱动复用端口后误断开。 */
   function requestDisconnect(port: ImportedPort) {
     const remembered = findPortMemory(port);
+    const displayHost = formatHostLabel(port.host);
     const meta: ConfirmationMetaItem[] = [
       ...(remembered
         ? [
@@ -832,7 +884,7 @@ export function App({
             }
           ]
         : []),
-      { label: "共享来源主机", value: port.host, mono: true },
+      { label: "共享来源主机", value: displayHost, mono: !isRelayRefHost(port.host) },
       { label: "远端接口编号", value: port.busid, mono: true },
       { label: "本机虚拟端口", value: `端口 ${port.port}`, mono: true }
     ];
@@ -852,7 +904,7 @@ export function App({
         if (deviceCenterEnabledRef.current) {
           void deviceCenter.refresh();
         }
-        return `已确认断开端口 ${port.port}（${port.host} · ${port.busid}）。`;
+        return `已确认断开端口 ${port.port}（${displayHost} · ${port.busid}）。`;
       }
     });
   }
@@ -889,7 +941,7 @@ export function App({
       tone: "danger",
       meta: [
         { label: "设备名称", value: fav.name },
-        { label: "共享来源主机", value: fav.host, mono: true },
+        { label: "共享来源主机", value: formatHostLabel(fav.host), mono: !isRelayRefHost(fav.host) },
         { label: "接口编号", value: fav.busid || "未知", mono: true },
         { label: "型号 (VID:PID)", value: fav.vidPid || "未知型号", mono: true }
       ],
@@ -991,7 +1043,10 @@ export function App({
     setPending({
       label: "接入到本机",
       tone: "primary",
-      meta: [...baseMeta, { label: "共享来源主机", value: targetHost, mono: true }],
+      meta: [
+        ...baseMeta,
+        { label: "共享来源主机", value: formatHostLabel(targetHost), mono: !isRelayRefHost(targetHost) }
+      ],
       riskHints,
       preservePortsOnFailure: true,
       hostHint: targetHost,
@@ -1205,7 +1260,10 @@ export function App({
     setPending({
       label: "接入到本机",
       tone: "primary",
-      meta: [...baseMeta, { label: "共享来源主机", value: entry.host, mono: true }],
+      meta: [
+        ...baseMeta,
+        { label: "共享来源主机", value: formatHostLabel(entry.host), mono: !isRelayRefHost(entry.host) }
+      ],
       riskHints,
       reconnect: entry,
       hostHint: entry.host,
@@ -1252,6 +1310,7 @@ export function App({
     setAddress(value);
     setDevices(null);
     setQueryHost("");
+    setSelectedComputerRef(null);
     setPeerVersion(null);
     setPeerPlatform(undefined);
     setSelected("");
@@ -1281,19 +1340,129 @@ export function App({
     load("security");
   }
 
+  /** 停用或改配中继完成后清理可能已失效的中继列表缓存，并回读最新端口与设备中心。 */
+  async function syncAfterRelayChange() {
+    if (selectedComputerRef) {
+      setSelectedComputerRef(null);
+      setQueryHost("");
+      setDevices(null);
+      setSelected("");
+    }
+    if (status?.clientTool) {
+      try {
+        updatePorts(await desktopAgent.ports());
+      } catch {
+        /* 端口刷新失败留待下次轮询或手动刷新核对 */
+      }
+      if (deviceCenterEnabledRef.current) {
+        void deviceCenter.refresh();
+      }
+    }
+  }
+
+  /** 统计当前通过中继连接（240.x.y.z 引用或 path=relay）的已接入设备数量，避免切到安全页后因 ports 清空而漏计。 */
+  function countActiveRelayPorts(): number {
+    const keys = new Set<string>();
+    for (const item of ports ?? []) {
+      if (item.host !== null && isRelayRefHost(item.host)) {
+        keys.add(`${item.host}|${item.busid}|${item.port}`);
+      }
+    }
+    for (const session of deviceCenter.center?.sessions ?? []) {
+      if (isRelayRefHost(session.host) || session.path === "relay") {
+        keys.add(`${session.host}|${session.busid}|${session.port}`);
+      }
+    }
+    return keys.size;
+  }
+
+  /** 停用中继前明确确认：将断开当前中继设备、取消未过期邀请并清除旧配置。 */
+  function requestDisableRelay() {
+    const relayPortCount = countActiveRelayPorts();
+    const hasInvite = Boolean(
+      relay.activeInvite ||
+        (typeof relay.status?.inviteExpiresAtMs === "number" &&
+          relay.status.inviteExpiresAtMs > relay.nowMs)
+    );
+    setPending({
+      label: "停用中继",
+      tone: "danger",
+      meta: [
+        { label: "当前中继地址", value: relay.status?.endpoint || "已配置", mono: true },
+        { label: "当前中继设备", value: relayPortCount > 0 ? `${relayPortCount} 台已接入` : "无已接入设备" },
+        { label: "当前限时邀请", value: hasInvite ? "有未过期邀请（将一并取消）" : "无" }
+      ],
+      riskHints: [],
+      warning:
+        "停用将断开当前通过中继连接的设备、取消未过期邀请并清除旧中继配置，局域网已配对设备不受影响。确认继续？",
+      execute: async () => {
+        const ok = await relay.disable();
+        if (ok) {
+          await syncAfterRelayChange();
+        }
+        return "";
+      }
+    });
+  }
+
+  /** 配置或改配中继：已有配置时强制二次确认且绝不在确认框或状态中回显访问密钥。 */
+  function requestConfigureRelay(endpoint: string, key: string) {
+    const prevEndpoint = relay.status?.endpoint;
+    if (!prevEndpoint) {
+      void relay.configure(endpoint, key);
+      return;
+    }
+    const relayPortCount = countActiveRelayPorts();
+    const hasInvite = Boolean(
+      relay.activeInvite ||
+        (typeof relay.status?.inviteExpiresAtMs === "number" &&
+          relay.status.inviteExpiresAtMs > relay.nowMs)
+    );
+    setPending({
+      label: "替换中继配置",
+      tone: "danger",
+      meta: [
+        { label: "原中继地址", value: prevEndpoint, mono: true },
+        { label: "新中继地址", value: endpoint, mono: true },
+        { label: "访问密钥", value: "已输入（已清空输入框，不予显示）" },
+        { label: "当前中继设备", value: relayPortCount > 0 ? `${relayPortCount} 台已接入` : "无已接入设备" },
+        { label: "当前限时邀请", value: hasInvite ? "有未过期邀请（将一并取消）" : "无" }
+      ],
+      riskHints: [],
+      warning:
+        "改配中继将断开当前通过中继连接的设备、取消未过期邀请并清除旧中继配置，随后使用新地址与新密钥重新登记。确认继续？",
+      execute: async () => {
+        const ok = await relay.configure(endpoint, key);
+        if (ok) {
+          await syncAfterRelayChange();
+        }
+        return "";
+      }
+    });
+  }
+
   /** 二次确认撤销可信电脑；失败与成功统一由 security 状态单点反馈，杜绝吞错伪报成功。 */
   function requestRevokePeer(peer: string, hostLabel: string) {
     setPending({
       label: "撤销信任",
       tone: "danger",
       meta: [
-        { label: "对方地址", value: hostLabel, mono: true },
+        { label: "对方电脑", value: hostLabel, mono: !isRelayRefHost(hostLabel) },
         { label: "证书指纹", value: peer, mono: true }
       ],
       riskHints: [],
       warning: "撤销后对方将无法再访问本机共享设备，并断开该电脑当前已建立的加密连接。如需再次使用须重新配对。",
       execute: async () => {
-        await security.revokePeer(peer, hostLabel);
+        const ok = await security.revokePeer(peer, hostLabel);
+        if (ok) {
+          void relay.refresh();
+          if (selectedComputerRef?.peer === peer) {
+            setSelectedComputerRef(null);
+            setQueryHost("");
+            setDevices(null);
+            setSelected("");
+          }
+        }
         return "";
       }
     });
@@ -1301,12 +1470,13 @@ export function App({
 
   /** 二次确认断开某台远端电脑正在使用的共享设备；失败与成功统一由 security 状态单点反馈。 */
   function requestDisconnectSecuritySession(item: DeviceAccess, deviceLabel: string) {
+    const displayHost = formatHostLabel(item.host);
     setPending({
       label: "断开连接",
       tone: "danger",
       meta: [
         { label: "设备名称", value: deviceLabel },
-        { label: "使用电脑", value: item.host, mono: true },
+        { label: "使用电脑", value: displayHost, mono: !isRelayRefHost(item.host) },
         { label: "接口编号", value: item.busid || "未知", mono: true }
       ],
       riskHints: [],
@@ -1320,6 +1490,7 @@ export function App({
 
   /** 计算接入页需要渲染的安全配对、等待审批、拒绝、暂停或旧版升级引导插槽。 */
   const connectSecurityHost = securityActionHost || queryHost || source || address.trim();
+  const connectSecurityHostLabel = connectSecurityHost ? formatHostLabel(connectSecurityHost) : "";
   const connectSecurityErrorText = security.actionError
     ? `${security.actionError.title}：${security.actionError.actionHint}`
     : securityError
@@ -1341,6 +1512,7 @@ export function App({
   const approvalPanel = waitingApproval && approvalWait.waitState && (
     <PairAssistantPanel
       host={approvalWait.waitState.host}
+      hostLabel={formatHostLabel(approvalWait.waitState.host)}
       mode="waiting_approval"
       context={page === "ports" ? "ports" : "connect"}
       requested={false}
@@ -1362,6 +1534,7 @@ export function App({
       return (
         <PairAssistantPanel
           host={source || queryHost || securityActionHost}
+          hostLabel={formatHostLabel(source || queryHost || securityActionHost)}
           mode="legacy_peer"
           peerPlatform={peerPlatform}
           requested={false}
@@ -1375,9 +1548,28 @@ export function App({
       );
     }
     if (securityError && (securityError.kind === "PAIR_REQUIRED" || securityError.kind === "PAIR_CODE_INVALID" || securityError.kind === "PAIR_EXPIRED")) {
+      if (isRelayRefHost(connectSecurityHost)) {
+        /* 240.x.y.z 内部引用严禁发起局域网 PAIR_REQUEST 或输入 6 位码，必须重新通过 LU7- 邀请配对。 */
+        return (
+          <PairAssistantPanel
+            host={connectSecurityHost}
+            hostLabel={connectSecurityHostLabel}
+            mode="relay_pair_required"
+            requested={false}
+            busy={disabled || security.busy}
+            errorText=""
+            diagCode={[securityError.code, securityError.detailId].filter(Boolean).join(" · ")}
+            onRequestPair={() => undefined}
+            onSubmitCode={() => undefined}
+            onRecheck={() => undefined}
+            onClearHost={() => editAddress("")}
+          />
+        );
+      }
       return (
         <PairAssistantPanel
           host={connectSecurityHost}
+          hostLabel={connectSecurityHostLabel}
           mode="pair_required"
           requested={Boolean(pairRequestedHost && pairRequestedHost === connectSecurityHost)}
           busy={disabled || security.busy}
@@ -1385,11 +1577,13 @@ export function App({
           noticeText={pairRequestedHost && pairRequestedHost === connectSecurityHost ? security.notice : ""}
           diagCode={[securityError.code, securityError.detailId].filter(Boolean).join(" · ")}
           onRequestPair={(host) => {
+            if (isRelayRefHost(host)) return;
             void security.requestPair(host).then((ok) => {
               if (ok) setPairRequestedHost(host);
             });
           }}
           onSubmitCode={(host, code) => {
+            if (isRelayRefHost(host)) return;
             void security.submitPairCode(host, code).then((ok) => {
               if (ok) {
                 setPairRequestedHost("");
@@ -1408,6 +1602,7 @@ export function App({
       return (
         <PairAssistantPanel
           host={connectSecurityHost}
+          hostLabel={connectSecurityHostLabel}
           mode="approval_required"
           requested={false}
           busy={disabled || security.busy}
@@ -1424,6 +1619,7 @@ export function App({
       return (
         <PairAssistantPanel
           host={connectSecurityHost}
+          hostLabel={connectSecurityHostLabel}
           mode="approval_expired"
           requested={false}
           busy={disabled || security.busy}
@@ -1441,6 +1637,7 @@ export function App({
       return (
         <PairAssistantPanel
           host={connectSecurityHost}
+          hostLabel={connectSecurityHostLabel}
           mode="access_denied"
           requested={false}
           busy={disabled || security.busy}
@@ -1458,6 +1655,7 @@ export function App({
       return (
         <PairAssistantPanel
           host={connectSecurityHost}
+          hostLabel={connectSecurityHostLabel}
           mode="sharing_paused"
           requested={false}
           busy={disabled || security.busy}
@@ -1474,6 +1672,7 @@ export function App({
       return (
         <PairAssistantPanel
           host={connectSecurityHost}
+          hostLabel={connectSecurityHostLabel}
           mode="security_unavailable"
           requested={false}
           busy={disabled || security.busy}
@@ -1490,6 +1689,7 @@ export function App({
       return (
         <PairAssistantPanel
           host={source}
+          hostLabel={sourceLabel}
           mode="ready_info"
           sdkOnly={sdkOnlyMode}
           requested={false}
@@ -1510,6 +1710,53 @@ export function App({
     const check = validatePrivateIpv4(host, status?.addresses);
     editAddress(check.normalized);
     if (check.valid) load("connect", check.normalized, platform);
+  }
+
+  /** 从「我的电脑」发起查找；240.x.y.z 内部引用仅保存在独立内存态，绝不填入地址框或落盘。 */
+  function lookupFromComputer(computer: Computer) {
+    if (locked.current || pending || waitingApproval) return;
+    if (isRelayRefHost(computer.host)) {
+      setAddress("");
+      setDevices(null);
+      setPeerVersion(null);
+      setPeerPlatform(undefined);
+      setSelected("");
+      setErrorGuidance(null);
+      setSecurityError(null);
+      setSecurityActionHost("");
+      setNotice("");
+      setSync({ message: "", stale: false });
+      security.clearFeedback();
+      setSelectedComputerRef({
+        peer: computer.peer,
+        host: computer.host,
+        displayLabel: formatComputerDisplayName(computer)
+      });
+      load("connect", computer.host);
+      return;
+    }
+    findHost(computer.host);
+  }
+
+  /** 重新查找原来源：兼容中继 240.x.y.z 内部引用与局域网私网 IPv4。 */
+  function retryLookupHost(host: string) {
+    if (locked.current || pending || waitingApproval) return;
+    if (isRelayRefHost(host)) {
+      const matched = relay.computers.find((item) => item.host === host);
+      if (matched) {
+        lookupFromComputer(matched);
+      } else {
+        setAddress("");
+        setSelectedComputerRef({
+          peer: "",
+          host,
+          displayLabel: formatHostLabel(host)
+        });
+        load("connect", host);
+      }
+      return;
+    }
+    findHost(host);
   }
 
   /** 删除同一主机的最后一条设备历史时同时删除被隐藏的最近地址。 */
@@ -1567,7 +1814,7 @@ export function App({
   const lookupHost = errorGuidance?.lookupHost;
 
   const syncBar = syncStatusSlot ?? (sync.message && (
-    <SyncStatusBar message={sync.message} stale={sync.stale} disabled={disabled}
+    <SyncStatusBar message={maskRelayRefs(sync.message, relay.computers)} stale={sync.stale} disabled={disabled}
       onRefresh={() => load(page, queryHost, page === "connect" ? peerPlatform : undefined)} />
   ));
 
@@ -1690,8 +1937,8 @@ export function App({
           {errorGuidance && !(page === "connect" && securityEnabled && (isLegacySource || (securityError && securityError.kind !== "OTHER"))) && (
             <div className="notice-box notice-danger error-banner" role="alert">
               <div className="error-banner-body">
-                <strong className="notice-title">{errorGuidance.title}</strong>
-                <span>{errorGuidance.actionHint}</span>
+                <strong className="notice-title">{maskRelayRefs(errorGuidance.title, relay.computers)}</strong>
+                <span>{maskRelayRefs(errorGuidance.actionHint, relay.computers)}</span>
                 {(errorGuidance.code || errorGuidance.detailId) && (
                   <span className="error-code-line mono">
                     {[errorGuidance.code, errorGuidance.detailId].filter(Boolean).join(" · ")}
@@ -1705,7 +1952,7 @@ export function App({
                   disabled={disabled}
                   onClick={() =>
                     lookupHost
-                      ? findHost(lookupHost)
+                      ? retryLookupHost(lookupHost)
                       : load(page, queryHost, page === "connect" ? peerPlatform : undefined)
                   }
                 >
@@ -1739,7 +1986,7 @@ export function App({
             <div className="notice-box notice-success notice-dismissible" role="status">
               <div className="notice-success-text">
                 <CheckIcon />
-                <span>{notice}</span>
+                <span>{maskRelayRefs(notice, relay.computers)}</span>
               </div>
               <button
                 type="button"
@@ -1754,7 +2001,8 @@ export function App({
 
           <RecoveryPanel items={recovery.items} disabled={disabled || recovery.dismissing}
             getDeviceLabel={getRecoveryDeviceLabel}
-            onRetry={findHost} onDismiss={recovery.dismiss} />
+            formatHostLabel={formatHostLabel}
+            onRetry={retryLookupHost} onDismiss={recovery.dismiss} />
           {recovery.error && <p className="field-hint field-hint-danger" role="status">{recovery.error}</p>}
 
           {page === "share" && shareGuardedBlocked && (
@@ -1773,6 +2021,8 @@ export function App({
               status={status}
               address={address}
               source={source}
+              sourceLabel={sourceLabel}
+              isRelaySource={isRelaySource}
               peerVersion={peerVersion}
               peerPlatform={peerPlatform}
               sdkOnly={sdkOnlyMode}
@@ -1787,7 +2037,41 @@ export function App({
                   <FavoriteHostsBar
                     items={favoriteHostItems}
                     disabled={disabled}
-                    onPickHost={findHost}
+                    formatHostLabel={formatHostLabel}
+                    onPickHost={retryLookupHost}
+                  />
+                ) : undefined
+              }
+              computersSlot={
+                showConnectDiscoverySlots && relay.supported && relay.computers.length > 0 ? (
+                  <MyComputersSection
+                    computers={relay.computers}
+                    probes={relay.probes}
+                    disabled={disabled || relay.busy}
+                    errorText={relay.computersError}
+                    noticeText={relay.computersNotice}
+                    onLookup={lookupFromComputer}
+                    onProbe={(computer) => void relay.probePeer(computer.peer)}
+                    onToggleFavorite={(computer) =>
+                      void relay.updatePeer(computer, computer.alias, !computer.favorite)
+                    }
+                    onRename={(computer, alias) =>
+                      void relay.updatePeer(computer, alias, computer.favorite)
+                    }
+                    onRevoke={(computer) =>
+                      requestRevokePeer(computer.peer, formatComputerDisplayName(computer))
+                    }
+                  />
+                ) : undefined
+              }
+              relayJoinSlot={
+                showConnectDiscoverySlots && relay.supported ? (
+                  <RelayJoinPanel
+                    busy={relay.busy}
+                    disabled={disabled}
+                    errorText={relay.joinError}
+                    noticeText={relay.joinNotice}
+                    onJoin={(invite) => relay.join(invite)}
                   />
                 ) : undefined
               }
@@ -1853,6 +2137,27 @@ export function App({
               onTogglePause={(nextPaused) => void security.setPaused(nextPaused)}
               onToggleAutostart={(nextEnabled) => void security.setAutostart(nextEnabled)}
               onCopyFingerprint={handleCopyText}
+              formatHostLabel={formatHostLabel}
+              relaySettingsSlot={
+                relay.supported ? (
+                  <RelaySettingsPanel
+                    status={relay.status}
+                    activeInvite={relay.activeInvite}
+                    inviteExpired={relay.inviteExpired}
+                    nowMs={relay.nowMs}
+                    busy={relay.busy}
+                    disabled={disabled}
+                    copiedInvite={Boolean(relay.activeInvite && copiedValue === "relay-invite")}
+                    errorText={relay.settingsError}
+                    noticeText={relay.settingsNotice}
+                    onConfigure={(endpoint, key) => requestConfigureRelay(endpoint, key)}
+                    onDisable={requestDisableRelay}
+                    onCreateInvite={() => void relay.createInvite()}
+                    onCancelInvite={() => void relay.cancelInvite()}
+                    onCopyInvite={(invite) => handleCopyText(invite, "relay-invite")}
+                  />
+                ) : undefined
+              }
             />
           )}
 
@@ -1911,7 +2216,7 @@ export function App({
                           <div className="port-row-main">
                             <div className="port-row-title">
                               <strong className="mono">
-                                {port.host ?? "外部连接"} · {port.busid}
+                                {port.host === null ? "外部连接" : formatHostLabel(port.host)} · {port.busid}
                               </strong>
                               <span className={`status-cell ${port.host === null ? "status-neutral" : "status-ok"}`}>
                                 {port.host === null ? "外部工具接入" : "已接入"}
@@ -1981,6 +2286,7 @@ export function App({
                   waitingStatus={waitingApproval ? approvalWait.waitState?.status ?? null : null}
                   disabled={disabled || deviceCenter.saving}
                   clientToolReady={Boolean(status.clientTool)}
+                  formatHostLabel={formatHostLabel}
                   onOpenDiagnostics={() => load("status")}
                   errorText={
                     deviceCenter.actionError
@@ -2035,7 +2341,7 @@ export function App({
                               </strong>
                             </div>
                             <div className="policy-desc reconnect-meta">
-                              <span className="mono">{entry.host}</span>
+                              <span className="mono">{formatHostLabel(entry.host)}</span>
                               <span> · 接口 </span>
                               <span className="mono">{entry.device.busid || "未知"}</span>
                               {entry.device.vidPid && (

@@ -3,10 +3,10 @@
   <h1>LendUSB</h1>
   <p>
     <strong>设备不用拔，换台电脑接着用。</strong><br />
-    在局域网或可信私有网络中加密共享 USB 设备。
+    在局域网中直接连接，或通过自建中继借用异地 USB 设备。
   </p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.6.0--preview-2563eb?style=flat-square" alt="Version 0.6.0 Preview" />
+    <img src="https://img.shields.io/badge/version-0.7.0--preview-2563eb?style=flat-square" alt="Version 0.7.0 Preview" />
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0f766e?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/desktop-Tauri%202%20%2B%20Rust%20%2B%20React%2019-ea580c?style=flat-square" alt="Desktop Stack" />
     <img src="https://img.shields.io/badge/protocol-Protobuf%20v3%20%2B%20TLS%201.3-7c3aed?style=flat-square" alt="Protocol" />
@@ -30,12 +30,12 @@
 
 ---
 
-**LendUSB**（原名 **PortBridge / USB Bridge**）是一套面向局域网与可信私有网络的跨平台加密 USB 共享桌面应用、控制面协议栈与多语言 SDK。
+**LendUSB**（原名 **PortBridge / USB Bridge**）是一套支持局域网直连与自建中继的跨平台加密 USB 共享桌面应用、控制面协议栈与多语言 SDK。
 
 原生 USB/IP 协议默认通过明文 TCP 3240 暴露设备，缺少主机身份校验、设备级授权与端口隔离。LendUSB 在原生 USB/IP 驱动生态之上构建了**常驻安全 Agent、显式设备配对与审批流、TLS 1.3 加密隧道、用户态 Rust USB SDK 以及跨语言冻结控制面协议栈**，让你能够在两台局域网电脑之间更安全、可控地借用调试串口、开发板、手柄、打印机等 USB 设备。
 
 > [!NOTE]
-> **当前版本状态（LendUSB 0.6.0 跨平台联调版）**：Windows 与 Ubuntu（WSL）已通过各自原生二进制完成模拟设备的双向加密互通验证；物理 USB 跨机验收、Linux 安装后的系统服务实机验收与 macOS Apple Silicon 原生真机验收仍在进行中，详见 [0.6.0 验收记录](docs/verification/desktop-0.6.md)。
+> **LendUSB 0.7.0 预览版**支持通过[自建中继](docs/api/desktop-0.7.md)接入异地电脑。Windows 与 WSL Ubuntu 已双向验证直连和 Docker 中继下的模拟设备描述符读取。两地 NAT、物理 USB、独立 Linux 系统服务及 Apple Silicon 真机仍待验收。
 
 ## 界面预览
 
@@ -66,8 +66,10 @@
 
 ## 核心特性
 
+- **异地电脑接入**。在双方的「安全管理 → 设置」配置同一中继地址与访问密钥。共享端生成 120 秒内有效的单次邀请，接入端粘贴邀请后从「我的电脑」查找设备。接入仍需按设备授权。应用优先尝试直连，可查看实际路径和 USB 请求延迟。参阅[部署和使用指南](docs/api/desktop-0.7.md)。
+
 - **零明文暴露的安全共享**
-  - 基于 SPAKE2 配对码完成双机首次配对，随后使用自签证书进行双向认证与 TLS 1.3 加密转发（TCP `43241`），不对外开放原生明文 TCP `3240`。
+  - 局域网使用 SPAKE2 配对码完成首次配对，随后使用自签证书进行双向认证与 TLS 1.3 加密转发（TCP `43241`），不对外开放原生明文 TCP `3240`。
   - 配对后仅允许查找设备列表，真正接入必须经共享端逐台审批，支持「仅本次」与「始终允许」以及倒计时续接。
   - Linux 共享端每次导入在独立网络命名空间与私有 `usbipd` 中执行；Windows 共享端通过安装器自动配置外部 TCP `3240` 防火墙隔离。
 - **开箱即用的桌面体验（LendUSB）**
@@ -84,7 +86,7 @@
 
 | 平台 | 共享端（Host） | 接入端（Client） | 交付形态 | 当前验证状态 | 说明 |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| **Windows x64** (`10.0.18362+`) | 透明模式（`usbipd-win`） | 透明模式（`usbip-win2`） | 按需安装包 / 免安装版 | 0.5.0 已完成双机实机验收；0.6.0 模拟互通已通过 | 缺少驱动时从上游下载并校验，支持端口隔离和中文路径 |
+| **Windows x64** (`10.0.18362+`) | 透明模式（`usbipd-win`） | 透明模式（`usbip-win2`） | 在线标准版 / 离线完整版（验收）/ 免安装版 | 0.5.0 已完成双机实机验收；0.6.0 模拟互通已通过 | 两版均校验原厂组件，支持端口隔离和中文路径 |
 | **Ubuntu 24.04** (`amd64` / `arm64`) | 透明模式（`usbip-host`） | 透明模式（`vhci-hcd`） | `.deb` 包 / 单文件安装器 | 0.6.0 构建、包校验、隔离服务与模拟互通已通过；物理 USB 待实机验收 | 通过 `polkit` 按需配置角色，独立网络命名空间隔离 |
 | **macOS** (`Apple Silicon`) | 暂不支持 | 用户态 Rust SDK（开发者预览） | 源码构建 | 已纳入 `macos-15` CI 矩阵；真机硬件待验收 | 桌面端可发现、配对与枚举；不提供透明虚拟挂载 |
 | **嵌入式 / 协议栈** | — | C99 状态机 / 多语言 Codec | CMake / Cargo / Python 包 | `ubuntu` / `windows` / `macos` 三端 CI 持续验证 | 无堆内存、调用方持有缓冲区、共享 Protobuf wire fixtures |
@@ -138,24 +140,27 @@ flowchart LR
 
 #### Windows x64
 
-在两台 Windows 电脑上运行按需安装包 `LendUSB-Setup-x64.exe`（版本副本 `LendUSB-Setup-0.6.0-x64.exe`，需管理员权限），选择本机角色。缺少组件时需要联网，离线部署请预装所需驱动与 WebView2。
+在两台 Windows 电脑上以管理员身份运行安装器，按本机用途选择角色。两版沿用相同的升级和卸载记录。
+
+- **在线标准版** `LendUSB-Setup-0.7.0-x64.exe`（同内容入口 `LendUSB-Setup-x64.exe`）按需联网获取原厂组件。
+- **离线完整版** `LendUSB-Setup-0.7.0-x64-Offline.exe` 内置两端驱动安装程序与 WebView2 x64 完整运行时。目前仅供本地验收，授权和断网实装尚待核实。
 
 - 共享端自动安装 `usbipd-win` 并配置外部 TCP `3240` 端口隔离。
 - 接入端自动安装 `usbip-win2` 虚拟 USB 驱动及运行库。
-- 详细安装与升级说明参阅 [Windows 按需安装包](docs/integration/windows-installer.md) 与 [安全安装与端口隔离](docs/integration/windows-secure-install.md)。
+- 详细安装与升级说明参阅 [Windows 安装包](docs/integration/windows-installer.md) 与 [安全安装与端口隔离](docs/integration/windows-secure-install.md)。
 
 > [!IMPORTANT]
 > 升级已有 Windows 版本（含旧名 PortBridge）前，请先断开连接、停止共享并右键系统托盘选择「退出 LendUSB」（旧版为「退出 PortBridge」）。
 
 #### Ubuntu 24.04（amd64 / arm64）
 
-下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令（arm64 替换为 `LendUSB-Setup-0.6.0-2-arm64.run`），授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
+下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令（arm64 替换为 `LendUSB-Setup-0.7.0-2-arm64.run`），授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
 
 ```bash
-python3 -I ./LendUSB-Setup-0.6.0-2-amd64.run --role both
+python3 -I ./LendUSB-Setup-0.7.0-2-amd64.run --role both
 ```
 
-安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB（`lendusb_0.6.0-2_amd64.deb` / `lendusb_0.6.0-2_arm64.deb`）时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
+安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB（`lendusb_0.7.0-2_amd64.deb` / `lendusb_0.7.0-2_arm64.deb`）时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
 
 ### 2. 双机配对与共享（4 步完成）
 
@@ -277,8 +282,9 @@ GitHub Actions 工作流位于 [`.github/workflows/ci.yml`](.github/workflows/ci
 
 | 目录 | 职责 |
 | :--- | :--- |
+| [`relay/`](relay) | 独立 Rust 中继及 Docker Compose 部署文件 |
 | [`apps/portbridge-web/`](apps/portbridge-web) | LendUSB 桌面应用（React 19 + TypeScript 前端与 Tauri 2 / Rust 常驻 Agent、加密隧道及用户态 SDK；保留原仓库目录名） |
-| [`packaging/`](packaging) | Windows（Inno Setup 按需安装包、防火墙隔离）与 Linux（`.deb`、systemd 套接字与 polkit 角色配置）打包脚本 |
+| [`packaging/`](packaging) | Windows（Inno Setup 双版本安装包、防火墙隔离）与 Linux（`.deb`、systemd 套接字与 polkit 角色配置）打包脚本 |
 | [`schemas/`](schemas) | 冻结的 Protobuf v3 控制面定义（`control-plane.proto`）与 descriptor 基线 |
 | [`sdk/embedded/`](sdk/embedded) | 无堆内存 C99 嵌入式客户端状态机与 Protobuf wire codec |
 | [`sdk/rust/control_plane_codec/`](sdk/rust/control_plane_codec) | Rust 标准库控制面 Protobuf codec crate |
@@ -293,17 +299,17 @@ GitHub Actions 工作流位于 [`.github/workflows/ci.yml`](.github/workflows/ci
 
 | 类别 | 推荐文档 |
 | :--- | :--- |
-| **安装与上手** | [双机快速开始](docs/ui/quickstart-flow.md) · [Windows 按需安装包](docs/integration/windows-installer.md) · [Ubuntu 0.6 桌面联调](docs/integration/linux-desktop-0.6.md) · [Ubuntu 一键安装](docs/integration/linux-setup.md) |
+| **安装与上手** | [双机快速开始](docs/ui/quickstart-flow.md) · [Windows 安装包](docs/integration/windows-installer.md) · [Ubuntu 0.6 桌面联调](docs/integration/linux-desktop-0.6.md) · [Ubuntu 一键安装](docs/integration/linux-setup.md) |
 | **架构与协议** | [跨平台架构设计](docs/architecture/usb-bridge-design.md) · [实施路线](docs/architecture/implementation-roadmap.md) · [控制面协议 v1](docs/api/control-plane-v0.md) · [Protobuf Codec 接口](docs/api/control-plane-codec.md) |
 | **桌面 API 与 SDK** | [桌面接口 0.6](docs/api/desktop-0.6.md) · [桌面接口 0.5](docs/api/desktop-0.5.md) · [安全共享边界 0.4](docs/api/desktop-0.4.md) · [本地 Agent 契约](docs/api/desktop-agent.md) · [用户态 Rust USB SDK](docs/sdk/desktop-usb-0.6.md) · [嵌入式 C99 SDK](docs/sdk/embedded-sdk-design.md) |
 | **验证与排障** | [0.6.0 桌面验收记录](docs/verification/desktop-0.6.md) · [0.5.0 Windows 双机验收](docs/verification/windows-0.5.md) · [Linux 0.6 排障](docs/troubleshooting/desktop-linux-0.6.md) · [从源码构建桌面版](apps/portbridge-web/README.md) |
 
 ## 安全与使用边界
 
-- **仅用于可信私有网络**：当前版本以局域网与可信私有网络为运行前提，不提供公网穿透或中心账号体系。
+- **异地访问**只对外提供专用中继端口，桌面监听和原生 USB/IP 保留在本地受信网络。
 - **谨慎操作关键设备**：请勿共享系统启动盘、正在写入数据的存储设备、唯一的键鼠或当前远程控制所依赖的网络设备；拔出或断开存储设备前务必先在接入端安全弹出。
 - **不按设备类型强行限制，但依赖驱动兼容性**：LendUSB（自原 PortBridge 0.1.2 起）不对 USB 类别或型号做白名单拦截，实际可用性取决于两端 USB/IP 驱动与接入端系统驱动（摄像头、声卡、蓝牙及复合设备需逐型号验证）。
-- **第三方组件**：Windows 直接从上游获取所选的缺失组件。Ubuntu 安装包随附 USB/IP 工具及对应源码。两端均提供离线许可声明。
+- **第三方组件**：Windows 标准版按需下载组件。离线版须随附同版本源码包并通过[商发检查](docs/verification/licenses.md)。Ubuntu 安装包随附 USB/IP 工具及对应源码。两端均提供离线许可声明。
 
 ## 参与贡献与安全反馈
 

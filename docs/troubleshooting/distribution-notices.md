@@ -4,7 +4,7 @@ tags: [LendUSB, licensing, Windows, Ubuntu]
 project: LendUSB
 category: troubleshooting
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -34,15 +34,17 @@ Select-String -LiteralPath build/windows/NOTICES.txt -Pattern '2020-2021 illilit
 
 ## 修复与回归
 
-[打包脚本](../../packaging/windows/Build.ps1)仅把原厂下载配置传给安装器。[来源检查](../../ci/source_audit.py)限制允许嵌入的文件、审核来源并检查 Ubuntu 源码及例外原文。[许可生成器](../../ci/licenses.py)按固定提交或库摘要核对上游材料。仅给二进制改扩展名、只移除 MSI 却保留含二进制的归档、或直接重新生成旧清单都会漏掉实际交付内容。
+[打包脚本](../../packaging/windows/Build.ps1)默认仅传入原厂下载配置。选择 `-Edition Offline` 时才额外打入三份锁定的原厂安装文件。离线版的[源码组装脚本](../../ci/windows_offline.py)额外收集 VirtualBox、WSL 子模块及依赖材料，并把 ZIP 摘要写入安装声明。[来源检查](../../ci/source_audit.py)限制允许嵌入的文件、审核来源并检查 Ubuntu 源码及例外原文。[许可生成器](../../ci/licenses.py)按固定提交或库摘要核对上游材料。仅给二进制改扩展名、只移除 MSI 却保留含二进制的归档、或直接重新生成旧清单都会漏掉实际交付内容。
 
 ```bash
-python -B -m unittest ci.test_distribution ci.test_licenses
+python -B -m unittest ci.test_distribution ci.test_licenses ci.test_offline
 python -B ci/licenses.py check
 python -B ci/source_audit.py windows build/windows/cache
 ```
 
-本轮 12 项许可测试均通过。双平台复测摘要见[验收记录](../verification/desktop-0.6.md)。Ubuntu 源码的编译验证与只读归档检查分开执行，步骤见[发布检查](../verification/licenses.md)。
+原有 12 项许可测试和新增双版本测试均通过。双平台复测摘要见[验收记录](../verification/desktop-0.6.md)。Ubuntu 源码的编译验证与只读归档检查分开执行，步骤见[发布检查](../verification/licenses.md)。
+
+若离线版预检通过，但带 `-ForDistribution` 时报告 `Offline distribution blocked: missing private approval record`，说明未提供人工签批记录。普通预检只验证产物。按[发布检查](../verification/licenses.md)核对两份摘要、主体授权、完整源码和断网实装记录。不得使用测试数据代替批准。
 
 ## 发布前复核
 

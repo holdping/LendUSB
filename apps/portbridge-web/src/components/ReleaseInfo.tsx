@@ -146,6 +146,8 @@ export interface RecoveryPanelProps {
   disabled: boolean;
   /** 可选历史设备名或本地别名解析器，仅供辅助辨认，不当作当前设备身份。 */
   getDeviceLabel?: (item: RecoveryItem) => string | undefined;
+  /** 0.7.0 可选主机展示标签格式化器，防止正文与无障碍标签暴露 240.x.y.z 内部引用。 */
+  formatHostLabel?: (host: string) => string;
   onRetry: (host: string) => void;
   onDismiss: (item: RecoveryItem) => void;
 }
@@ -155,6 +157,7 @@ export function RecoveryPanel({
   items,
   disabled,
   getDeviceLabel,
+  formatHostLabel = (host) => host,
   onRetry,
   onDismiss
 }: RecoveryPanelProps) {
@@ -175,6 +178,7 @@ export function RecoveryPanel({
         {items.map((item) => {
           const meta = getRecoveryStateMeta(item.state);
           const key = `${item.host}|${item.busid}|${item.port}`;
+          const displayHost = formatHostLabel(item.host);
           const historyLabel = getDeviceLabel?.(item)?.trim() ?? "";
           /** changed 状态强调该名称仅为旧记录参考，避免被误认为当前设备身份。 */
           const historyPrefix = item.state === "changed" ? "上次接入（仅作参考）" : "最近记录";
@@ -188,7 +192,7 @@ export function RecoveryPanel({
                   </div>
                 )}
                 <div className="pbr-recovery-target">
-                  <span className="pbr-mono pbr-recovery-token">{item.host}</span>
+                  <span className="pbr-mono pbr-recovery-token">{displayHost}</span>
                   <span aria-hidden="true">·</span>
                   <span className="pbr-recovery-token">
                     接口 <span className="pbr-mono">{item.busid}</span>
@@ -211,7 +215,7 @@ export function RecoveryPanel({
                   type="button"
                   className="pbr-btn pbr-btn-primary"
                   disabled={disabled}
-                  aria-label={`重新查找 ${item.host}（接口 ${item.busid}，端口 ${item.port}）`}
+                  aria-label={`重新查找 ${displayHost}（接口 ${item.busid}，端口 ${item.port}）`}
                   onClick={() => onRetry(item.host)}
                 >
                   重新查找
@@ -220,7 +224,7 @@ export function RecoveryPanel({
                   type="button"
                   className="pbr-btn-quiet"
                   disabled={disabled}
-                  aria-label={`忽略 ${item.host}（接口 ${item.busid}，端口 ${item.port}）的恢复提示`}
+                  aria-label={`忽略 ${displayHost}（接口 ${item.busid}，端口 ${item.port}）的恢复提示`}
                   onClick={() => onDismiss(item)}
                 >
                   忽略

@@ -15,6 +15,13 @@ DATA = WEB / "src/generated/licenses.json"
 class LicenseDelivery(unittest.TestCase):
     """检查桌面离线清单、许可策略和两套安装包的共同输入。"""
 
+    def test_relay_bound_to_notices(self):
+        """中继独立构建时，变更任一锁定依赖必须使许可快照过期。"""
+        from ci.licenses import inputs
+        data = inputs()
+        for path in ("relay/Cargo.toml", "relay/Cargo.lock"):
+            self.assertIn(path, data)
+
     def test_policy(self):
         """未登记、缺少声明以及包含未审条款的复合表达式均需中止。"""
         from ci.licenses import check_license

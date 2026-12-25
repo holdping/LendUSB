@@ -6,6 +6,27 @@ use super::super::tests::fixture;
 use super::*;
 const IP: Ipv4Addr = Ipv4Addr::LOCALHOST;
 
+/** 外部中继探针仅允许环回端口和独立测试密钥，不调用桌面身份或联网发现。 */
+async fn configure(hub: &Arc<Hub>) -> bool {
+    let Ok(port) = std::env::var("LENDUSB_TEST_RELAY") else {
+        return false;
+    };
+    let port = port.parse::<u16>().unwrap();
+    let key = std::env::var("LENDUSB_TEST_KEY").expect("需要临时测试密钥");
+    relay::run(
+        hub.clone(),
+        Action::RelayConfigure {
+            endpoint: format!("127.0.0.1:{port}"),
+            key,
+        },
+    )
+    .unwrap();
+    while relay::run(hub.clone(), Action::RelayStatus {}).unwrap()["registered"] != true {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    true
+}
+
 /** 仅为临时测试身份开通内存配对，设备端严格验证 IMPORT 和描述符请求。 */
 async fn host(server: TcpListener) {
     let native = TcpListener::bind((IP, 0)).await.unwrap();
@@ -13,13 +34,25 @@ async fn host(server: TcpListener) {
         server.local_addr().unwrap().port(),
         native.local_addr().unwrap().port(),
     );
-    hub.lock().code = Some((
-        IP,
-        "123456".into(),
-        Instant::now() + Duration::from_secs(30),
-        1,
-    ));
-    let listen = tokio::spawn(network::listen(hub.clone(), server));
+    let listen = if configure(&hub).await {
+        /* 测试入口只交付一次性邀请。立即释放控制端口，所有 USB 请求只能走独立中继。 */
+        let (mut handoff, _) = server.accept().await.unwrap();
+        let token = relay::run(hub.clone(), Action::RelayInvite {}).unwrap();
+        handoff
+            .write_all(token["invite"].as_str().unwrap().as_bytes())
+            .await
+            .unwrap();
+        drop(server);
+        None
+    } else {
+        hub.lock().code = Some((
+            IP,
+            "123456".into(),
+            Instant::now() + Duration::from_secs(30),
+            1,
+        ));
+        Some(tokio::spawn(network::listen(hub.clone(), server)))
+    };
     loop {
         let key = hub.lock().saved.peers.keys().next().cloned();
         if let Some(peer) = key {
@@ -53,19 +86,41 @@ async fn host(server: TcpListener) {
     answer[56..60].copy_from_slice(&[134, 26, 211, 85]);
     usb.write_all(&answer).await.unwrap();
     assert_eq!(usb.read(&mut [0]).await.unwrap(), 0);
-    listen.abort();
+    if let Some(task) = listen {
+        task.abort();
+    }
 }
 
 /** 验证配对前拒绝，配对后经过真实 TLS 通道读取模拟设备描述符并主动释放。 */
 async fn client(port: u16) {
     let hub = fixture(port, 0);
     assert!(network::list(&hub, IP).await.is_err());
-    network::pair(&hub, IP, Some("123456".into()))
-        .await
-        .unwrap();
-    let item = network::list(&hub, IP).await.unwrap().remove(0);
+    let ip = if configure(&hub).await {
+        let mut handoff = TcpStream::connect((IP, port)).await.unwrap();
+        let mut invite = String::new();
+        handoff.read_to_string(&mut invite).await.unwrap();
+        let agent = hub.clone();
+        let paired =
+            tokio::task::spawn_blocking(move || relay::run(agent, Action::RelayJoin { invite }))
+                .await
+                .unwrap()
+                .unwrap();
+        let ip = paired["host"].as_str().unwrap().parse().unwrap();
+        let info = network::info(&hub, ip, paired["peer"].as_str().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(info["path"], "relay");
+        assert_eq!(info["appVersion"], env!("CARGO_PKG_VERSION"));
+        ip
+    } else {
+        network::pair(&hub, IP, Some("123456".into()))
+            .await
+            .unwrap();
+        IP
+    };
+    let item = network::list(&hub, ip).await.unwrap().remove(0);
     assert_eq!(item.vid_pid, "1a86:55d3");
-    let (mut stream, id) = acquire(&hub, IP, &item.id).await.unwrap();
+    let (mut stream, id) = acquire(&hub, ip, &item.id).await.unwrap();
     let mut buf = [0; 18];
     let transfer = Transfer {
         address: 128,

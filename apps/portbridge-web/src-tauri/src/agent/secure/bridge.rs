@@ -60,12 +60,14 @@ async fn pump<U: AsyncRead + AsyncWrite + Unpin, S: AsyncRead + AsyncWrite + Unp
     let mut from_net = tokio::io::BufReader::with_capacity(64 * 1024, c);
     let mut to_net = meter::Count {
         writer: d,
-        counter: meter.map(|m| &m.up),
+        meter,
+        outbound: true,
         failed: false,
     };
     let mut to_usb = meter::Count {
         writer: b,
-        counter: meter.map(|m| &m.down),
+        meter,
+        outbound: false,
         failed: false,
     };
     /* 区分每个方向的读端与写端。网络收发失败可进入恢复候选，本机设备结束不恢复。 */
@@ -195,7 +197,7 @@ pub(super) fn attach(
         svc.runtime
             .block_on(network::request(&svc.hub, host, &id, &before, ticket))
     };
-    let (peer, tls, mut device) = match result? {
+    let (peer, tls, mut device, epoch) = match result? {
         network::Import::Waiting(t) => return Ok(json!({"ticket":t})),
         network::Import::Ready(ready) => *ready,
     };
@@ -209,6 +211,11 @@ pub(super) fn attach(
         .map_err(|_| offline())?;
     let tcp = listener.local_addr().map_err(|_| offline())?.port();
     {
+        let state = svc.hub.lock();
+        state.peer(&peer)?;
+        if epoch.is_some_and(|n| !state.remote.current(n)) {
+            return Err(unavailable());
+        }
         let mut routes = svc.hub.routes.lock().unwrap();
         routes.retain(|_, r| !r.abort.is_finished());
         if routes.len() >= 64 || routes.contains_key(&tcp) {
@@ -229,6 +236,7 @@ pub(super) fn attach(
             Route {
                 host,
                 target,
+                relayed: epoch.is_some(),
                 meter,
                 port: None,
                 busid: device.busid.clone(),

@@ -68,6 +68,12 @@ export interface QuickStartViewProps {
   securityHintSlot?: ReactNode;
   /** 0.5.0 接入页收藏常用地址快捷查找插槽 */
   favoriteHostsSlot?: ReactNode;
+  /** 0.7.0 接入页「我的电脑」与「通过邀请配对」插槽 */
+  computersSlot?: ReactNode;
+  relayJoinSlot?: ReactNode;
+  /** 0.7.0 中继引用来源展示名（禁止将 240.x.y.z 填入地址框或直接展示） */
+  sourceLabel?: string;
+  isRelaySource?: boolean;
   /** 0.4.1 当前处于等待对方授权流程的设备 ID 与状态 */
   approvalWaitDeviceId?: string;
   approvalWaitStatus?: "waiting" | "resuming" | "cancelling" | null;
@@ -107,9 +113,14 @@ export function QuickStartView({
   disableStartShareReason = "",
   securityHintSlot,
   favoriteHostsSlot,
+  computersSlot,
+  relayJoinSlot,
+  sourceLabel = "",
+  isRelaySource = false,
   approvalWaitDeviceId = "",
   approvalWaitStatus = null
 }: QuickStartViewProps) {
+  const activeSourceLabel = sourceLabel || source;
   const local = role === "share";
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<LiveDeviceFilter>("all");
@@ -202,7 +213,7 @@ export function QuickStartView({
   const showShareFilterBar = local && devices && devices.length > 0;
   const showConnectFilterBar = !local && devices && devices.length > 1;
   const isDestructiveAction = selected?.state === "offline" || selected?.state === "shared";
-  const hasConnectExtSlots = Boolean(discoverySlot || recentSlot);
+  const hasConnectExtSlots = Boolean(discoverySlot || recentSlot || computersSlot || relayJoinSlot);
 
   return (
     <div className="quickstart-layout">
@@ -230,49 +241,68 @@ export function QuickStartView({
 
           {!local && (
             <>
-              <form
-                className="live-search"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (addressCheck.valid && !disabled) onSearch();
-                }}
-              >
-                <input
-                  ref={focusInputRef}
-                  type="text"
-                  aria-label="共享电脑的局域网 IPv4 地址"
-                  aria-invalid={hasAddressError}
-                  aria-describedby={hasAddressError ? "connect-address-hint" : undefined}
-                  required
-                  autoComplete="off"
-                  inputMode="decimal"
-                  placeholder="例如 192.168.1.20"
-                  className="field-input mono"
-                  value={address}
-                  maxLength={32}
-                  disabled={disabled}
-                  onChange={(event) => onAddress(event.currentTarget.value)}
-                />
-                <button
-                  className="btn btn-primary"
-                  type="submit"
-                  disabled={disabled || !addressCheck.valid}
+              {isRelaySource && source ? (
+                <div className="pbr7-source-bar" role="status" aria-label="当前中继来源电脑">
+                  <div className="pbr7-source-info">
+                    <strong>{activeSourceLabel}</strong>
+                    <span>通过自建中继安全连接</span>
+                  </div>
+                  {onClearSource && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={disabled}
+                      onClick={onClearSource}
+                    >
+                      更换电脑
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <form
+                  className="live-search"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (addressCheck.valid && !disabled) onSearch();
+                  }}
                 >
-                  查找设备
-                </button>
-                {source && onClearSource && (
-                  <button
-                    className="btn btn-secondary"
-                    type="button"
+                  <input
+                    ref={focusInputRef}
+                    type="text"
+                    aria-label="共享电脑的局域网 IPv4 地址"
+                    aria-invalid={hasAddressError}
+                    aria-describedby={hasAddressError ? "connect-address-hint" : undefined}
+                    required
+                    autoComplete="off"
+                    inputMode="decimal"
+                    placeholder="例如 192.168.1.20"
+                    className="field-input mono"
+                    value={address}
+                    maxLength={32}
                     disabled={disabled}
-                    onClick={onClearSource}
+                    onChange={(event) => onAddress(event.currentTarget.value)}
+                  />
+                  <button
+                    className="btn btn-primary"
+                    type="submit"
+                    disabled={disabled || !addressCheck.valid}
                   >
-                    更换电脑
+                    查找设备
                   </button>
-                )}
-              </form>
+                  {source && onClearSource && (
+                    <button
+                      className="btn btn-secondary"
+                      type="button"
+                      disabled={disabled}
+                      onClick={onClearSource}
+                    >
+                      更换电脑
+                    </button>
+                  )}
+                </form>
+              )}
 
-              {source && (
+              {source && !isRelaySource && (
                 <div className="field-hint" role="status">
                   对方 LendUSB{" "}
                   <PeerVersion
@@ -284,7 +314,7 @@ export function QuickStartView({
                 </div>
               )}
               {securityHintSlot}
-              {hasAddressError && (
+              {!isRelaySource && hasAddressError && (
                 <div id="connect-address-hint" className="field-hint field-hint-danger" role="status">
                   {addressCheck.message}
                 </div>
@@ -437,7 +467,7 @@ export function QuickStartView({
 
           {!local && devices?.length === 0 && (
             <div className="quickstart-empty" role="status">
-              <strong>{source} 没有可接入的设备</strong>
+              <strong>{activeSourceLabel} 没有可接入的设备</strong>
               <span>请确认设备已插好、已开启共享，并且没有被其他电脑占用。</span>
               {onClearSource && (
                 <button
@@ -446,7 +476,7 @@ export function QuickStartView({
                   disabled={disabled}
                   onClick={onClearSource}
                 >
-                  返回局域网发现并更换其他电脑
+                  {isRelaySource ? "返回我的电脑并更换其他电脑" : "返回局域网发现并更换其他电脑"}
                 </button>
               )}
             </div>
@@ -470,6 +500,13 @@ export function QuickStartView({
           )}
         </div>
 
+        {/* 0.7.0 我的电脑与跨网邀请配对插槽 */}
+        {!local && computersSlot && (
+          <div className="v2-slot-section">{computersSlot}</div>
+        )}
+        {!local && relayJoinSlot && (
+          <div className="v2-slot-section">{relayJoinSlot}</div>
+        )}
         {/* 0.2.0 局域网自动发现与最近使用扩展插槽：采用无嵌套发丝分割区块 */}
         {!local && discoverySlot && (
           <div className="v2-slot-section">{discoverySlot}</div>
@@ -671,8 +708,8 @@ export function QuickStartView({
         ) : source ? (
           <p>
             {sdkOnly
-              ? `当前枚举结果来自 ${source}，仅供 SDK 对接核对设备信息。`
-              : `当前设备来自 ${source}。接入后可在“已接入设备”中查看虚拟端口并随时断开。`}
+              ? `当前枚举结果来自 ${activeSourceLabel}，仅供 SDK 对接核对设备信息。`
+              : `当前设备来自 ${activeSourceLabel}。接入后可在“已接入设备”中查看虚拟端口并随时断开。`}
           </p>
         ) : null}
 

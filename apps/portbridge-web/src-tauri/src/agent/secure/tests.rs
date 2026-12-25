@@ -64,7 +64,7 @@ async fn encrypted_stream(name: &str, manual: bool) {
     let network::Import::Ready(ready) = request(false).await.unwrap() else {
         panic!("已授权设备未就绪")
     };
-    let (_, tls, d) = *ready;
+    let (_, tls, d, _) = *ready;
     let driver = TcpListener::bind((ip, 0)).await.unwrap();
     let mut usb = TcpStream::connect(driver.local_addr().unwrap())
         .await
@@ -279,6 +279,7 @@ async fn favorite_persistence_and_redaction() {
     let d = (hub.driver.devices)(false).unwrap().remove(0);
     let pending = tokio::spawn(std::future::pending::<()>());
     let route = Route {
+        relayed: false,
         host,
         busid: d.busid.clone(),
         peer: peer.clone(),
@@ -706,7 +707,7 @@ async fn encrypted_loopback() {
         else {
             panic!("续接不应重复申请");
         };
-        let (_, tls, d) = *ready;
+        let (_, tls, d, _) = *ready;
         assert!(socket2::SockRef::from(tls.get_ref().0).keepalive().unwrap());
         let driver = TcpListener::bind((ip, 0)).await.unwrap();
         let mut usb = TcpStream::connect(driver.local_addr().unwrap())
@@ -850,4 +851,196 @@ fn fail_closed_and_revoke_during_session() {
     s.set(&a.peer, &a.id, Policy::Deny).unwrap();
     assert!(rx.try_recv().is_ok());
     assert_eq!(s.claim(&a).unwrap_err().code, "PERMISSION_DENIED");
+}
+
+/** 两个临时身份和中继均通过真实 TCP 建连。未审批不可触发驱动，重复邀请和撤销后重连必须失败。 */
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn relay_pair_approve_import_revoke() {
+    timeout(Duration::from_secs(20), async {
+        let srv = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = srv.local_addr().unwrap().to_string();
+        let key = "1a".repeat(32);
+        let task = tokio::spawn(server::listen(srv, key.clone(), 32, 0, 30));
+        let driver = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let host = fixture(0, driver.local_addr().unwrap().port());
+        let guest = fixture(0, 0);
+        for agent in [&host, &guest] {
+            relay::run(
+                agent.clone(),
+                Action::RelayConfigure {
+                    endpoint: endpoint.clone(),
+                    key: key.clone(),
+                },
+            )
+            .unwrap();
+        }
+        let status = || relay::run(host.clone(), Action::RelayStatus {}).unwrap();
+        while status()["registered"] != true {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let invite = || {
+            relay::run(host.clone(), Action::RelayInvite {}).unwrap()["invite"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let join = |code: String| {
+            let g = guest.clone();
+            tokio::task::spawn_blocking(move || relay::run(g, Action::RelayJoin { invite: code }))
+        };
+        let expired = invite();
+        host.lock().remote.invite.as_mut().unwrap().1 = Instant::now();
+        assert!(join(expired).await.unwrap().is_err());
+        let revoked = invite();
+        relay::run(host.clone(), Action::RelayCancel {}).unwrap();
+        assert!(join(revoked).await.unwrap().is_err());
+        let code = invite();
+        assert!(!status().to_string().contains(&code));
+        assert!(!status().to_string().contains(&key));
+        let joined = join(code.clone()).await.unwrap().unwrap();
+        let ip: Ipv4Addr = joined["host"].as_str().unwrap().parse().unwrap();
+        assert_eq!(ip.octets()[0], 240);
+        assert!(join(code).await.unwrap().is_err());
+        /* 枚举其它候选地址失败时不可借中继成功伪造该候选的直连证明。 */
+        let other = Ipv4Addr::from(u32::from(ip) ^ 1);
+        let (owner, cert) = guest.target(ip).unwrap();
+        assert!(
+            network::signed_list(&guest, other, owner, cert)
+                .await
+                .is_err(),
+            "未核验的候选地址不能走中继"
+        );
+        let id = network::list(&guest, ip).await.unwrap()[0].id.clone();
+        let peer = fingerprint(&guest.me.cert());
+        let mut old = serde_json::to_value(&guest.lock().saved).unwrap();
+        old.as_object_mut().unwrap().remove("relay");
+        for p in old["peers"].as_object_mut().unwrap().values_mut() {
+            for field in ["relay", "alias", "favorite"] {
+                p.as_object_mut().unwrap().remove(field);
+            }
+        }
+        let old: policy::Saved = serde_json::from_value(old).unwrap();
+        assert!(!old.peers[&fingerprint(&host.me.cert())].relay);
+        let network::Import::Waiting(ticket) =
+            network::request(&guest, ip, &id, &[], None).await.unwrap()
+        else {
+            panic!("必须审批")
+        };
+        assert!(timeout(Duration::from_millis(40), driver.accept())
+            .await
+            .is_err());
+        host.lock()
+            .set(&peer, &"a".repeat(64), Policy::Once)
+            .unwrap();
+        let network::Import::Ready(ready) = network::request(&guest, ip, &id, &[], Some(&ticket))
+            .await
+            .unwrap()
+        else {
+            panic!("审批后应可导入")
+        };
+        let mut stream = ready.1;
+        stream.write_u8(1).await.unwrap();
+        stream.flush().await.unwrap();
+        let (mut usb, _) = driver.accept().await.unwrap();
+        let mut req = [0; 40];
+        usb.read_exact(&mut req).await.unwrap();
+        assert_eq!(&req[8..11], b"7-2");
+        let mut response = [0; 320];
+        response[..4].copy_from_slice(&[1, 17, 0, 3]);
+        response[264..267].copy_from_slice(b"7-2");
+        response[308..312].copy_from_slice(&[26, 134, 85, 211]);
+        usb.write_all(&response).await.unwrap();
+        let mut received = [0; 320];
+        stream.read_exact(&mut received).await.unwrap();
+        assert_eq!(response, received);
+        stream.write_all(b"LendUSB").await.unwrap();
+        stream.flush().await.unwrap();
+        let mut buf = [0; 7];
+        usb.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"LendUSB");
+        usb.write_all(b"usb-ack").await.unwrap();
+        stream.read_exact(&mut buf).await.unwrap();
+        assert_eq!(&buf, b"usb-ack");
+        host.lock().revoke(&peer).unwrap();
+        assert_eq!(usb.read(&mut buf).await.unwrap(), 0);
+        assert!(network::list(&guest, ip).await.is_err());
+        task.abort();
+    })
+    .await
+    .unwrap();
+}
+
+/** 正常续期通知应立即重新登记，服务端模拟响应 2 后验证下一次连接。 */
+#[tokio::test]
+async fn relay_regression_renewal() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = listener.local_addr().unwrap().to_string();
+    let hub = fixture(0, 0);
+    let key = "21".repeat(32);
+    relay::run(
+        hub.clone(),
+        Action::RelayConfigure {
+            endpoint,
+            key: key.clone(),
+        },
+    )
+    .unwrap();
+    let (mut tcp, _) = listener.accept().await.unwrap();
+    let (_, _, ack) = server::accept(&mut tcp, &key).await.unwrap();
+    tcp.write_all(&ack).await.unwrap();
+    tcp.write_u8(2).await.unwrap();
+    let _ = timeout(Duration::from_millis(750), listener.accept())
+        .await
+        .expect("续期不得在拨号窗口内退避")
+        .unwrap();
+    assert_eq!(
+        relay::run(hub, Action::RelayStatus {}).unwrap()["registered"],
+        true
+    );
+}
+
+/** 模拟慢握手，Info 只统计认证后的单次请求耗时。 */
+#[tokio::test]
+async fn relay_regression_query_timer() {
+    let ip = Ipv4Addr::LOCALHOST;
+    let listener = TcpListener::bind((ip, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let a = fixture(port, 0);
+    let b = fixture(port, 0);
+    let peer = b.lock().enroll(ip, a.me.cert()).unwrap();
+    a.lock().enroll(ip, b.me.cert()).unwrap();
+    tokio::spawn(async move {
+        let (tcp, _) = listener.accept().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        network::incoming(&a, tcp, ip, None).await.unwrap();
+    });
+    let result = network::info(&b, ip, &peer).await.unwrap();
+    assert_eq!(result["path"], "direct");
+    assert!(result["latencyMs"].as_u64().unwrap() < 350);
+}
+
+/** 已经远程配对的同一身份可以在等待审批时切换传输，票据仍限原选择与单次使用。 */
+#[test]
+fn relay_regression_switch_during_approval() {
+    let mut s = State::default();
+    s.guarded = true;
+    let host = Ipv4Addr::new(192, 168, 1, 9);
+    let peer = s.enroll(host, vec![3]).unwrap();
+    let mut item = Access {
+        peer: peer.clone(),
+        host,
+        id: "a".repeat(64),
+        busid: "7-2".into(),
+        name: "串口".into(),
+    };
+    assert!(s.claim(&item).is_err());
+    let id = "b".repeat(64);
+    let ticket = s.track(&item, id.clone()).unwrap();
+    s.set(&peer, &item.id, Policy::Once).unwrap();
+    item.host = relay::reference(&[3]);
+    assert!(s.resume(&item, &id, &ticket).is_err());
+    s.saved.peers.get_mut(&peer).unwrap().relay = true;
+    assert!(s.resume(&item, &id, &"a".repeat(64)).is_err());
+    assert!(s.resume(&item, &id, &ticket).is_ok());
+    assert!(s.resume(&item, &id, &ticket).is_err());
 }

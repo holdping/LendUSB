@@ -36,7 +36,13 @@ def verify_windows(files):
 
 
 def check_installer(script, specs):
-    """限制 Inno 文件白名单及预处理器参数。上游 EXE、MSI 和源码 ZIP 一律不可随包。"""
+    """限制共用文件白名单，额外的原厂安装输入只能在离线编译条件下引入。"""
+    include = '#include "OfflineFiles.iss"'
+    directives = [line.strip() for line in script.splitlines() if line.lstrip().startswith("#")]
+    allowed = {include, "#ifdef OfflineFull", "#ifndef OfflineFull", "#else", "#endif"}
+    if (set(directives) - allowed or directives.count(include) != 1
+            or f"#ifdef OfflineFull\n{include}\n#endif" not in script):
+        raise ValueError("只允许构建命令指定版本，额外安装文件必须受离线编译条件限制")
     allowed = {"Guard.ps1", "InstallFirewall.ps1", "{#AppFile}", "{#MitFile}", "{#NoticesFile}"}
     sources = []
     section = ""
@@ -73,6 +79,12 @@ def installer():
     folder = ROOT / "packaging/windows"
     specs = json.loads((folder / "packages.json").read_bytes())
     check_installer((folder / "PortBridge.iss").read_text(encoding="utf-8-sig"), specs)
+    extra = (folder / "OfflineFiles.iss").read_text(encoding="utf-8-sig").splitlines()
+    if [s.strip() for s in extra if s.strip() and not s.lstrip().startswith(";")] != [
+        "[Files]", *(f'Source: "{{#{k}Path}}"; Flags: dontcopy nocompression'
+                     for k in ("host", "client", "webview"))
+    ]:
+        raise ValueError("离线安装输入超出三个已审核原厂安装程序")
     return specs
 
 

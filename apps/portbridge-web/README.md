@@ -4,11 +4,13 @@ tags: [USB, Tauri, desktop, LendUSB]
 project: LendUSB
 category: app
 created: 2026-12-20
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
 # LendUSB 桌面应用
+
+异地电脑可在「安全管理 → 设置」中配置自建中继，使用一次性邀请完成配对。在「我的电脑」选择来源后仍按设备审批。部署与诊断见[跨网络接入接口](../../docs/api/desktop-0.7.md)。
 
 LendUSB（原名 PortBridge，目录 `apps/portbridge-web` 按兼容约束保留原名）定位为「设备不用拔，换台电脑接着用。」。0.6.0 新增 Linux 角色设置、平台与架构提示、旧版 Linux 兼容性提示和 macOS SDK 模式。启动、配对及传输限制见[桌面接口](../../docs/api/desktop-0.6.md)。从仓库根目录执行 Linux 打包与校验，命令和构建范围见[验收记录](../../docs/verification/desktop-0.6.md)。
 
@@ -28,12 +30,16 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run tauri:build -- --no-bundle
 ```
 
-Windows 可执行文件位于 `src-tauri/target/release/portbridge.exe`，已内嵌界面和 Agent，运行时无需另启开发服务器或 Python。Tauri 自带的打包命令只处理应用。制作按需从上游获取原厂组件的 [Windows x64 安装包](../../docs/integration/windows-installer.md)，请在本目录继续运行以下命令。
+Windows 可执行文件位于 `src-tauri/target/release/portbridge.exe`，已内嵌界面和 Agent，运行时无需另启开发服务器或 Python。Tauri 自带的打包命令只处理应用。制作在线标准版和本地验收用的离线完整版 [Windows x64 安装包](../../docs/integration/windows-installer.md)，请在本目录继续运行以下命令。
 
 ```powershell
 powershell.exe -NoProfile -File ..\..\packaging\windows\Build.ps1 -UseExistingApp
 powershell.exe -NoProfile -File ..\..\packaging\windows\Verify.ps1
+powershell.exe -NoProfile -File ..\..\packaging\windows\Build.ps1 -UseExistingApp -Edition Offline
+powershell.exe -NoProfile -File ..\..\packaging\windows\Verify.ps1 -Edition Offline
 ```
+
+`-Offline` 单独控制打包时是否允许下载材料。离线完整版及源码包位于 `build/windows/offline-candidate/`，仅供本地验收。对外分发前请完成[许可和源码检查](../../docs/verification/licenses.md)。
 
 本地调试用 `npm run tauri:dev`。开发窗口也会操作真实设备，勿在管理员权限下加载不可信的开发代码。`npm run dev` 仅启动 `127.0.0.1:5173` 的网页，浏览器会提示打开桌面版。
 

@@ -583,3 +583,58 @@ fn incomplete_identity_is_read_only() {
     assert!(!decode_list(Ipv4Addr::new(192, 168, 88, 21), &empty[..324]).unwrap()[0].allowed);
     assert!(sys.calls.borrow().is_empty());
 }
+
+/** 0.7 桌面契约。中继只接受固定配置，虚拟标识仅在受信设备流程使用。 */
+#[test]
+fn relay_contract_ipc() {
+    let key = "a3".repeat(32);
+    for (cmd, payload) in [
+        ("RELAY_STATUS", json!({})),
+        (
+            "RELAY_CONFIGURE",
+            json!({"endpoint":"relay.example.org:43242","key":key}),
+        ),
+        ("RELAY_DISABLE", json!({})),
+        ("RELAY_INVITE", json!({})),
+        ("RELAY_CANCEL", json!({})),
+        (
+            "RELAY_JOIN",
+            json!({"invite":format!("LU7-{key}-{}","ab".repeat(16))}),
+        ),
+        ("PEER_PROBE", json!({"peer":key})),
+        (
+            "PEER_UPDATE",
+            json!({"peer":key,"alias":"实验室","favorite":true}),
+        ),
+        ("REMOTE_LIST", json!({"host":"240.1.2.3"})),
+        ("CLAIM", json!({"host":"240.1.2.3","id":key})),
+        (
+            "CHECK_APPROVAL",
+            json!({"host":"240.1.2.3","id":key,"ticket":key}),
+        ),
+    ] {
+        assert!(parse(cmd, payload).is_ok(), "{cmd}");
+    }
+    for (cmd, payload) in [
+        (
+            "RELAY_CONFIGURE",
+            json!({"endpoint":"user@site:1","key":key}),
+        ),
+        ("RELAY_CONFIGURE", json!({"endpoint":"site:0","key":key})),
+        (
+            "RELAY_CONFIGURE",
+            json!({"endpoint":"site:43242","key":"weak"}),
+        ),
+        ("RELAY_JOIN", json!({"invite":"123456"})),
+        ("RELAY_INVITE", json!({"ttl":9999})),
+        (
+            "PEER_UPDATE",
+            json!({"peer":key,"alias":"x\n","favorite":true}),
+        ),
+        ("DIAGNOSE", json!({"host":"240.1.2.3"})),
+        ("PAIR_REQUEST", json!({"host":"240.1.2.3"})),
+        ("REMOTE_LIST", json!({"host":"8.8.8.8"})),
+    ] {
+        assert!(parse(cmd, payload).is_err(), "{cmd}");
+    }
+}

@@ -51,7 +51,7 @@ function ComponentNotice({ entry, texts }: { entry: Entry; texts: string[] }) {
           )}
           {/* 原厂安装项与程序实际链接的原生加载器有不同的交付方式。 */}
           {entry.ecosystem === "Windows" && entry.name !== "WebView2Loader" && (
-            <p>此组件由原厂提供，Windows 安装器按需联网获取。已安装的版本可能不同。</p>
+            <p>Windows 标准版按需联网获取原厂组件，离线完整版内置安装程序。已安装的版本可能不同。</p>
           )}
           <Source address={entry.source} />
           {entry.texts.map(index => <pre key={index}>{texts[index]}</pre>)}
@@ -99,7 +99,7 @@ function Notices({ data }: { data: Catalog }) {
       ) : (
         <div className="pb-notices" tabIndex={0} aria-label="MIT 许可全文">
           <p>LendUSB 自研代码采用 MIT 许可证。第三方清单涵盖各平台的随包组件和独立下载项。</p>
-          <p>Windows 版按需获取原厂驱动、VC++ 运行库和 WebView2。微软组件可能发送诊断数据，详见 https://aka.ms/privacy。</p>
+          <p>Windows 标准版按需下载驱动和运行库，离线完整版内置这些组件。微软组件可能发送诊断数据，详见 https://aka.ms/privacy。</p>
           <pre>{data.project}</pre>
         </div>
       )}
