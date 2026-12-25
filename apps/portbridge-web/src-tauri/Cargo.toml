@@ -3,7 +3,7 @@
 
 [package]
 name = "portbridge"
-version = "0.7.0"
+version = "0.7.1"
 description = "LendUSB 跨平台加密 USB 共享桌面应用"
 license = "MIT"
 edition = "2021"

@@ -331,7 +331,7 @@ const assert = require("node:assert/strict");
         const {command, payload} = args;
         window.v4Calls.push({command, payload});
         switch (command) {
-          case "DEVICE_LIST": return [padShared, diskAvail];
+          case "DEVICE_LIST": return window.v4PadAbsent ? [diskAvail] : [padShared, diskAvail];
           case "PORT_LIST": return [];
           case "RECOVERY_LIST": return [];
           case "DISCOVER_HOSTS":
@@ -413,6 +413,12 @@ const assert = require("node:assert/strict");
             if (payload.policy === "once") {
               window.v4State.pending = window.v4State.pending.filter(p => p.id !== payload.id);
               window.v4State.events.unshift({time:1735000240, action:"已允许仅本次接入", host:"192.168.88.42", busid:"2-1"});
+            } else {
+              /* 与 Agent 一致，恢复每次询问时删除持久规则，不返回显式 ask。 */
+              const peer = window.v4State.peers.find(p => p.peer === payload.peer);
+              if (!peer || payload.id !== padShared.id) throw Error("unexpected policy target");
+              if (payload.policy === "ask") delete peer.policies[payload.id];
+              else peer.policies[payload.id] = payload.policy;
             }
             return true;
           case "REVOKE_PEER":
@@ -702,6 +708,42 @@ const assert = require("node:assert/strict");
     /* 拒绝配对 */
     await btnV4("拒绝").first().click();
     await secPage.locator(".pbs-section-urgent").waitFor({state:"detached"});
+
+    /* 新配对的电脑没有显式规则。授权只影响所选电脑与设备，改回默认后仍可编辑。 */
+    await secPage.evaluate(() => {
+      window.v4State.peers.push({ peer: "peer-new", host: "192.168.88.12", policies: {} });
+    });
+    await btnV4("刷新安全状态").click();
+    const trusted = secPage.getByRole("region", { name: "已信任电脑" });
+    const newRule = trusted.getByRole("combobox", { name: /192\.168\.88\.12 .*接口 7-3/ });
+    const existingRule = trusted.getByRole("combobox", { name: /192\.168\.88\.42 / });
+    assert.equal(await newRule.inputValue(), "ask");
+    assert.equal(await trusted.getByRole("combobox").count(), 2);
+    const beforePolicy = await countV4("SET_POLICY");
+    await newRule.selectOption("always");
+    await secPage.waitForFunction(() => window.v4State.peers[1].policies["dev-pad-1"] === "always");
+    await btnV4("刷新安全状态").click();
+    assert.equal(await newRule.inputValue(), "always");
+    assert.equal(await existingRule.inputValue(), "ask");
+    await snapV4("trusted-policies");
+    await newRule.selectOption("ask");
+    await secPage.waitForFunction(() => !("dev-pad-1" in window.v4State.peers[1].policies));
+    await btnV4("刷新安全状态").click();
+    assert.equal(await newRule.inputValue(), "ask");
+    assert.deepEqual(
+      await secPage.evaluate(() => window.v4Calls.filter(v => v.command === "SET_POLICY").slice(-2).map(v => v.payload)),
+      ["always", "ask"].map(policy => ({ peer: "peer-new", id: "dev-pad-1", policy }))
+    );
+    assert.equal(await countV4("SET_POLICY"), beforePolicy + 2);
+
+    /* 手动刷新应同时读取本机设备，拔出后不再提供新授权，重新共享后恢复选择框。 */
+    await secPage.evaluate(() => { window.v4PadAbsent = true; });
+    await btnV4("刷新安全状态").click();
+    await trusted.getByText(/请先在「共享本机设备」中开始共享/).waitFor();
+    assert.equal(await newRule.count(), 0);
+    await secPage.evaluate(() => { window.v4PadAbsent = false; window.v4State.peers.pop(); });
+    await btnV4("刷新安全状态").click();
+    await existingRule.waitFor();
 
     /* 撤销信任与断开连接失败时不得弹出绿色成功提示 */
     await secPage.evaluate(() => { window.v4FailRevoke = true; window.v4FailEnd = true; });

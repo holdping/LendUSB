@@ -2119,7 +2119,8 @@ export function App({
               }
               noticeText={security.notice}
               copiedFingerprint={Boolean(security.status && copiedValue === security.status.fingerprint)}
-              onRefresh={() => void security.refresh()}
+              /* 策略行依赖本机共享清单。手动刷新与进入安全页一致，后台轮询仍只读取安全快照。 */
+              onRefresh={() => load("security")}
               onOpenPairing={(host) => void security.openPairing(host)}
               onCancelPairing={(host) => void security.cancelPairing(host)}
               onClearOpenCode={security.clearOpenCode}

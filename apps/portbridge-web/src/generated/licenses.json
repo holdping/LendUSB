@@ -1,12 +1,12 @@
 {
-  "version": "0.7.0",
+  "version": "0.7.1",
   "project": "MIT License\n\nCopyright (c) 2026 patrik\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
   "inputs": {
     "LICENSE": "242d47b1f71dd4ae982dedd2de0f2d05c406f1d659f3fcd10e862601ba32ba5f",
-    "apps/portbridge-web/package.json": "0c88627c0ff9e9906be1d5d2960c99b79cce6d40be056820457b5c7108690ba0",
-    "apps/portbridge-web/package-lock.json": "d5b99c55f6b42baf1c5dae30b061fdea930347fdd2f357faf28fa2086f2b520e",
-    "apps/portbridge-web/src-tauri/Cargo.toml": "4aa361d1131a305064b6a6346a401ce031fa435ce95af693bbe49a45389a8cf0",
-    "apps/portbridge-web/src-tauri/Cargo.lock": "dca9519b402d81a027959dc83258c9581c449ca03a9e772c1aeaeff1f364851c",
+    "apps/portbridge-web/package.json": "cf7c645310b7c1a322fcd110aafe5c906a6ecfd60958ae71308fb7f5d28374bd",
+    "apps/portbridge-web/package-lock.json": "3c84cc48d77ef055976cae50bc730a6a139c04972ee4cd4a7bc70b0162bb4a5e",
+    "apps/portbridge-web/src-tauri/Cargo.toml": "661112b8ee265bce22580ea46810e2c9fda399a4dbef6860a28977d7e6af82a7",
+    "apps/portbridge-web/src-tauri/Cargo.lock": "9603266c51e3ee8b31431c1443e80db65476fd829b420867a4ab7be81843d0e2",
     "relay/Cargo.toml": "5da231086aa9ce067a4f2684d56eb1171a63650217997b6abdc22885b1fbe2d7",
     "relay/Cargo.lock": "188edcc7ff4f34ae05b4dd85ea3b449ac2992cdfdcc435394dc6bdf414127975",
     "packaging/windows/packages.json": "b70931a744ab79bc41e4b0de5874755b98136e58d6c22a1d3d55b9d5d4ac6096",

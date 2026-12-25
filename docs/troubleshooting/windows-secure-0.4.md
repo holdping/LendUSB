@@ -4,7 +4,7 @@ tags: [PortBridge, Windows, USB-IP, 验收]
 project: LendUSB
 category: troubleshooting
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -110,3 +110,19 @@ cargo test --offline --test secure_desktop
 ```
 
 实机放行前须单独验证隐藏登录及两端系统驱动。菜单按钮、绿色提示或端口可达均不足以认定 USB 数据传输正常。接口和安全边界见 [[desktop-0.4]]。
+
+## 已信任电脑只显示“默认每次询问”
+
+**复现**　在 0.7.0 共享一台设备，配对电脑后进入“安全管理 → 可信电脑”。电脑没有保存的策略时只显示“撤销信任”。从“始终允许”恢复为“每次询问”也会使下拉框消失。
+
+**原因**　Agent 的 `secure/policy.rs` 在选择 `ask` 时移除持久规则。旧版 `SecurityView.tsx` 只遍历快照中的规则。测试数据显式写入 `ask`，漏掉了真实的空规则情形。重复配对不会补齐规则，按 `allowed` 筛选也会漏掉已经共享的设备。
+
+**修复与预防**　共享端升级至 0.7.1。界面合并当前可授权的本机设备与这台电脑已有的规则，缺少规则时按 `ask` 显示。手动刷新同时读取设备清单。回归时用空策略起步，核对同型号不同接口、两台电脑的权限隔离、改回默认及拔出后的显示。
+
+在 `apps/portbridge-web` 执行下列命令。组件测试在修复前只返回 1 个选择框，修复后两台电脑各有 2 个。最后一项需要 Playwright 和 Chromium，通过受控 IPC 验证操作和回读。
+
+```powershell
+npm.cmd test -- src/components/security.test.ts
+npm.cmd run build
+node tests/desktop-live.cjs
+```

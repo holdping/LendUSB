@@ -161,6 +161,53 @@ describe("SecurityView 三个子视图", () => {
     expect(html).not.toContain(">dev-pad-1<");
   });
 
+  /** Agent 不保存默认 ask。首次配对和恢复默认后，同一设备都应能直接修改授权。 */
+  it("空策略电脑可调整已共享和使用中的设备，另一台电脑的显式策略独立保留", () => {
+    const pad = { ...SAMPLE_LOCAL_DEVICES[0], allowed: false };
+    const other = { ...pad, id: "dev-pad-2", busid: "7-4", state: "attached" as const };
+    const html = renderToStaticMarkup(createElement(SecurityView, {
+      ...baseProps,
+      localDevices: [
+        pad, other,
+        { ...pad, id: "private", name: "未共享设备", state: "available" },
+        { ...pad, id: "forced", name: "强制绑定设备", forced: true }
+      ],
+      status: {
+        ...SAMPLE_STATUS, pending: [], active: [], pairing: [],
+        peers: [
+          { peer: "first", host: "192.168.88.12", policies: {} },
+          { peer: "second", host: "192.168.88.203", policies: { "dev-pad-1": "always" } }
+        ]
+      }
+    }));
+    const controls = html.match(/<select\b[^>]*>.*?<\/select>/gs) ?? [];
+    expect(controls).toHaveLength(4);
+    expect(controls[0]).toContain("192.168.88.12");
+    expect(controls[0]).toContain('value="ask" selected=""');
+    expect(controls[0]).toContain('value="always">始终允许');
+    expect(controls[0]).not.toContain('value="once"');
+    expect(controls[1]).toContain("7-4");
+    expect(controls[2]).toContain("192.168.88.203");
+    expect(controls[2]).toContain('value="always" selected=""');
+    expect(controls[3]).toContain('value="ask" selected=""');
+    expect(html).not.toMatch(/未共享设备|强制绑定设备/);
+  });
+
+  /** 设备离线后仍可收回旧规则，只有 Agent 能核验的在场设备才能新增永久许可。 */
+  it("保留离线设备已有的拒绝规则并禁用始终允许", () => {
+    const html = renderToStaticMarkup(createElement(SecurityView, {
+      ...baseProps,
+      localDevices: [],
+      status: {
+        ...SAMPLE_STATUS, pending: [], active: [], pairing: [],
+        peers: [{ peer: "first", host: "192.168.88.12", policies: { "dev-pad-1": "deny" } }]
+      }
+    }));
+    expect(html).toContain('value="deny" selected=""');
+    expect(html).toContain('value="ask">每次询问');
+    expect(html).toMatch(/<option value="always" disabled="">始终允许/);
+  });
+
   it("新电脑申请配对时若已有其他主机有效码，提示先取消旧码", () => {
     const html = renderToStaticMarkup(
       createElement(SecurityView, {

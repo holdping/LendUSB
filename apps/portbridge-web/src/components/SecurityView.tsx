@@ -605,6 +605,12 @@ export function SecurityView({
   );
   const activePairingHosts = getActivePairingHosts(status, openCodes, nowMs);
   const activePendingItems = getActivePendingItems(status, nowMs);
+  /* 与 Agent 的 SET_POLICY 校验保持一致。allowed 表示能否发起共享，已共享时通常为 false。 */
+  const sharedIds = new Set(
+    localDevices?.filter((device) =>
+      !device.forced && (device.state === "shared" || device.state === "attached")
+    ).map((device) => device.id)
+  );
   const urgentCount = activePairingHosts.length + activePendingItems.length;
   const hasPairingRows = displayedPairingHosts.length > 0;
   const hasPendingRows = status.pending.length > 0;
@@ -928,7 +934,7 @@ export function SecurityView({
           <section className="pbs-section" aria-label="已信任电脑">
             <div className="pbs-section-head">
               <h2 className="pbs-section-title">已信任电脑</h2>
-              <p className="pbs-section-sub">默认按「电脑 + 本机设备」每次询问；可随时调整策略或撤销信任。</p>
+              <p className="pbs-section-sub">默认每次询问。可为每台电脑单独设置各共享设备的权限。</p>
             </div>
             {status.peers.length === 0 ? (
               <p className="pbs-empty">
@@ -937,7 +943,8 @@ export function SecurityView({
             ) : (
               <div className="pbs-list">
                 {status.peers.map((peerItem) => {
-                  const policyEntries = Object.entries(peerItem.policies);
+                  /* 默认策略不会写入快照。先列出可授权设备，再保留离线设备已有的规则供收回。 */
+                  const deviceIds = [...new Set([...sharedIds, ...Object.keys(peerItem.policies)])];
                   const peerHostDisplay = peerItem.host ? formatHostLabel(peerItem.host) : "未知地址";
                   return (
                     <div className="pbs-row" key={peerItem.peer}>
@@ -949,11 +956,12 @@ export function SecurityView({
                           </span>
                         </div>
 
-                        {policyEntries.length === 0 ? (
-                          <span className="pbs-row-meta">设备授权策略：默认每次询问</span>
+                        {deviceIds.length === 0 ? (
+                          <span className="pbs-row-meta">暂无可授权的设备。请先在「共享本机设备」中开始共享。</span>
                         ) : (
                           <div className="pbs-peer-policies">
-                            {policyEntries.map(([deviceId, policy]) => {
+                            {deviceIds.map((deviceId) => {
+                              const policy = peerItem.policies[deviceId] ?? "ask";
                               const devLabel = resolveSecurityDeviceName(deviceId, undefined, undefined, localDevices);
                               const devSubLabel = resolveSecurityDeviceSubLabel(deviceId, localDevices);
                               const onceRemaining =
@@ -966,6 +974,7 @@ export function SecurityView({
                                     <span>{devLabel}</span>
                                     <span className="pbs-policy-id" title={deviceId}>
                                       {devSubLabel}
+                                      {!sharedIds.has(deviceId) && " · 当前不可新增授权"}
                                     </span>
                                   </div>
                                   <div className="pbs-policy-controls">
@@ -978,7 +987,7 @@ export function SecurityView({
                                     )}
                                     <select
                                       className="pbs-select"
-                                      aria-label={`设置 ${peerItem.host ? peerHostDisplay : formatFingerprint(peerItem.peer)} 对 ${devLabel} 的授权策略`}
+                                      aria-label={`设置 ${peerItem.host ? peerHostDisplay : formatFingerprint(peerItem.peer)} 对 ${devLabel}（${devSubLabel}）的授权策略`}
                                       value={policy}
                                       disabled={busy}
                                       onChange={(event) =>
@@ -994,7 +1003,9 @@ export function SecurityView({
                                       {policy === "once" && (
                                         <option value="once">{onceRemaining === null ? formatPolicyLabel("once") : "仅本次"}</option>
                                       )}
-                                      <option value="always">{formatPolicyLabel("always")}</option>
+                                      <option value="always" disabled={!sharedIds.has(deviceId)}>
+                                        {formatPolicyLabel("always")}
+                                      </option>
                                       <option value="deny">{formatPolicyLabel("deny")}</option>
                                     </select>
                                   </div>
