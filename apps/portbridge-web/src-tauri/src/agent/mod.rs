@@ -291,7 +291,7 @@ fn connect(sys: &impl Backend, host: Ipv4Addr, id: String) -> Result<Value> {
     }
     #[cfg(windows)]
     if sys.secured() {
-        return secure::connect(host, id);
+        return secure::connect(host, id, None);
     }
     let d = find(sys.discover(host)?, &id)?;
     if !d.allowed {

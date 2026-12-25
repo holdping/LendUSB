@@ -1,5 +1,5 @@
 /*!
- * 0.4.0 的黑盒验收。走真实单帧入口，错误输入必须在网络、持久化和驱动调用之前停止。
+ * 0.4 系列的黑盒验收。走真实单帧入口，错误输入必须在网络、持久化和驱动调用之前停止。
  */
 use serde_json::{json, Value};
 use std::io::Write;
@@ -55,6 +55,15 @@ fn reject_invalid_security_requests() {
 #[cfg(windows)]
 #[test]
 fn windows_single_frame_cannot_bypass_resident() {
+    /* 即使字段全部有效，也禁止绕过常驻 Agent 直接查询、取消或续接。 */
+    for cmd in ["CHECK_APPROVAL", "CANCEL_CLAIM", "RESUME_CLAIM"] {
+        let args = json!({"host":"192.168.88.21","id":"a".repeat(64),"ticket":"b".repeat(64)});
+        assert_eq!(
+            call(cmd, args)["Err"]["code"],
+            "SECURITY_UNAVAILABLE",
+            "{cmd}"
+        );
+    }
     for cmd in ["SECURITY_STATUS", "REMOTE_LIST"] {
         let args = if cmd == "REMOTE_LIST" {
             json!({"host":"192.0.2.1"})

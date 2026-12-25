@@ -1,7 +1,7 @@
 {
   "name": "portbridge-web",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.3",
   "type": "module",
   "description": "PortBridge 桌面控制台前端工程脚手架（对齐 USB Bridge 控制面协议 v0）",
   "scripts": {

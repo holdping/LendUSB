@@ -70,7 +70,10 @@ sequenceDiagram
 | `PORT_LIST` | `{}` | `Port[]`，读取 `usbip port` |
 | `EXPORT_DEVICE` | `{id}` | `Device[]`，新状态为 `shared` 或 `attached` |
 | `UNEXPORT_DEVICE` | `{id}` | `Device[]`，仅停止空闲共享或撤销单条离线登记 |
-| `CLAIM` | `{host,id}` | `Port[]`，复查来源、设备和现有连接，回读到对应主机及 BUSID 才成功 |
+| `CLAIM` | `{host,id}` | `Port[]` 或 `{ticket}`。Windows 0.4.1 的待审批结果只表示已申请，回读到对应主机及 BUSID 才成功 |
+| `CHECK_APPROVAL` | `{host,id,ticket}` | `"waiting"` 或 `"approved"`，只查询原申请 |
+| `CANCEL_CLAIM` | `{host,id,ticket}` | `true`，使本次申请或未消费的一次授权失效 |
+| `RESUME_CLAIM` | `{host,id,ticket}` | `Port[]`，批准后只继续一次，不能提交新申请 |
 | `RELEASE` | `{host,busid,port}` | `Port[]`，操作前精确匹配，回读确认目标端口及来源设备均已消失 |
 
 `host` 必须是 `10.0.0.0/8`、`172.16.0.0/12` 或 `192.168.0.0/16` 内的 IPv4 字符串，接入时拒绝已枚举到的本机地址。`busid` 是少于 32 字节的十进制总线和点分端口，例如 `7-2` 或 `1-2.3`。`port` 是实际枚举的无符号 16 位虚拟端口。Linux 允许端口 0，Windows 禁止端口 0，以免触发 [usbip-win2 的批量断开](https://github.com/vadimgrn/usbip-win2/blob/master/userspace/usbip/detach.cpp)。
@@ -93,7 +96,8 @@ sequenceDiagram
 | --- | --- |
 | `INVALID_ARGUMENT`、`UNSUPPORTED` | 检查字段、IP、平台和工具安装位置 |
 | `PERMISSION_DENIED` | 核对系统权限与设备准入，不能通过强制绑定绕过 |
-| `DRIVER_BUSY`、`ALREADY_CLAIMED` | 停止并发操作，核对设备占用和驱动冲突 |
+| `DRIVER_BUSY`、`ALREADY_CLAIMED` | 停止并发操作，核对设备占用、已有申请和驱动冲突 |
+| `APPROVAL_REQUIRED`、`APPROVAL_EXPIRED` | 旧共享端需手动继续，失效申请不得自动重发。详见 [Windows 接入审批](desktop-0.4.md#接入审批) |
 | `DEVICE_GONE` | 设备身份或端口归属已变化，重新选择 |
 | `TRANSFER_FAILED`、`TRANSPORT_UNAVAILABLE` | 可能已有变更，先刷新，不要直接重试写入 |
 | `RESOURCE_EXHAUSTED`、`INTERNAL` | 检查报文大小、设备数量和本地运行环境，保留 `detailId` |

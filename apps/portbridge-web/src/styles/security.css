@@ -325,6 +325,41 @@
 }
 
 /* ---------------------------------------------------------------------
+ * 独立实时剩余时间标识（区分常规 / 临近到期 / 已过期，严格 >= 13px）
+ * --------------------------------------------------------------------- */
+.pbs-countdown {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background-color: var(--state-warn-bg);
+  color: var(--state-warn);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pbs-countdown-urgent {
+  background-color: var(--state-danger-bg);
+  color: var(--state-danger);
+}
+
+.pbs-countdown-expired {
+  background-color: var(--state-neutral-bg);
+  color: var(--state-neutral);
+}
+
+.pbs-policy-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------------
  * 已信任电脑及其设备授权策略子行
  * --------------------------------------------------------------------- */
 .pbs-peer-policies {

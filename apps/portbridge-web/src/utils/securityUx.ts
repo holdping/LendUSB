@@ -13,6 +13,7 @@ import { describeControlError } from "./liveUx";
 export type SecurityErrorKind =
   | "PAIR_REQUIRED"
   | "APPROVAL_REQUIRED"
+  | "APPROVAL_EXPIRED"
   | "SECURITY_UNAVAILABLE"
   | "GUARD_UNAVAILABLE"
   | "PAIR_CODE_INVALID"
@@ -89,10 +90,113 @@ export function formatCountdown(seconds: number): string {
   return `${Math.ceil(seconds)} 秒`;
 }
 
-/** 统计当前需要用户立即处理的配对申请与设备接入审批总数。 */
-export function getPendingActionCount(status?: SecurityStatus | null): number {
+/** 严格按本机 Unix 毫秒截止时间计算剩余整秒数；缺失或非法时间返回 null，绝不伪造倒计时。 */
+export function resolveDeadlineRemaining(
+  expiresAtMs: number | null | undefined,
+  nowMs: number
+): number | null {
+  if (typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs) || expiresAtMs <= 0) {
+    return null;
+  }
+  return Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000));
+}
+
+/** 计算临时码的权威截止时间：后端提供 codeExpiresAtMs 时以其为准，仅旧 Agent 缺省时回退内存态。 */
+export function getEffectiveCodeExpiresAt(
+  status: SecurityStatus | null | undefined,
+  host: string,
+  openCodes: Record<string, { code: string; expiresAt: number }>
+): number | null {
+  if (status && "codeExpiresAtMs" in status) {
+    if (
+      status.codeHost === host &&
+      typeof status.codeExpiresAtMs === "number" &&
+      Number.isFinite(status.codeExpiresAtMs) &&
+      status.codeExpiresAtMs > 0
+    ) {
+      return status.codeExpiresAtMs;
+    }
+    return null;
+  }
+  if (status && "codeHost" in status && status.codeHost !== host) {
+    return null;
+  }
+  const local = openCodes[host];
+  return local && Number.isFinite(local.expiresAt) && local.expiresAt > 0 ? local.expiresAt : null;
+}
+
+/** 返回未过期的配对申请或有效临时码主机列表（旧 Agent 无时间戳时保留）。 */
+export function getActivePairingHosts(
+  status: SecurityStatus | null | undefined,
+  openCodes: Record<string, { code: string; expiresAt: number }> = {},
+  nowMs: number = Date.now()
+): string[] {
+  if (!status) return [];
+  const list: string[] = [];
+  for (const host of status.pairing) {
+    const exp = status.pairingExpiresAtMs?.[host];
+    const rem = resolveDeadlineRemaining(exp, nowMs);
+    if (rem === null || rem > 0) {
+      list.push(host);
+    }
+  }
+  if ("codeExpiresAtMs" in status) {
+    if (status.codeHost) {
+      const rem = resolveDeadlineRemaining(status.codeExpiresAtMs, nowMs);
+      if (rem !== null && rem > 0) list.push(status.codeHost);
+    }
+  } else {
+    const backendCodeHost = "codeHost" in status ? status.codeHost ?? null : undefined;
+    for (const [host, item] of Object.entries(openCodes)) {
+      if (item.expiresAt > nowMs && (backendCodeHost === undefined || backendCodeHost === host)) {
+        list.push(host);
+      }
+    }
+  }
+  return Array.from(new Set(list));
+}
+
+/** 返回未过期的 USB 接入审批项（旧 Agent 缺失 expiresAtMs 时保留）。 */
+export function getActivePendingItems(
+  status: SecurityStatus | null | undefined,
+  nowMs: number = Date.now()
+): DeviceAccess[] {
+  if (!status) return [];
+  return status.pending.filter((item) => {
+    const rem = resolveDeadlineRemaining(item.expiresAtMs, nowMs);
+    return rem === null || rem > 0;
+  });
+}
+
+/** 判断是否存在任意需要每秒刷新倒计时的绝对截止时间。 */
+export function hasAnyActiveSecurityDeadline(
+  status: SecurityStatus | null | undefined,
+  openCodes: Record<string, { code: string; expiresAt: number }>
+): boolean {
+  if (Object.keys(openCodes).length > 0) return true;
+  if (!status) return false;
+  if (typeof status.codeExpiresAtMs === "number" && Number.isFinite(status.codeExpiresAtMs)) {
+    return true;
+  }
+  if (status.pairingExpiresAtMs && Object.values(status.pairingExpiresAtMs).some((v) => typeof v === "number")) {
+    return true;
+  }
+  if (status.pending.some((item) => typeof item.expiresAtMs === "number")) {
+    return true;
+  }
+  return status.peers.some(
+    (peer) => peer.onceExpiresAtMs && Object.values(peer.onceExpiresAtMs).some((v) => typeof v === "number")
+  );
+}
+
+/** 统计当前需要用户立即处理的未过期配对申请、有效临时码与设备接入审批总数。 */
+export function getPendingActionCount(
+  status?: SecurityStatus | null,
+  nowMs: number = Date.now(),
+  openCodes: Record<string, { code: string; expiresAt: number }> = {}
+): number {
   if (!status) return 0;
-  return status.pairing.length + status.pending.length;
+  return getActivePairingHosts(status, openCodes, nowMs).length + getActivePendingItems(status, nowMs).length;
 }
 
 /** 将长证书指纹缩写为首 8 尾 8 便于核对，完整值通过 title 或复制获取。 */
@@ -241,12 +345,17 @@ export function extractSecurityErrorKind(
 
   const upper = haystack.toUpperCase();
   if (upper.includes("PAIR_REQUIRED")) return "PAIR_REQUIRED";
+  if (upper.includes("APPROVAL_EXPIRED")) return "APPROVAL_EXPIRED";
   if (upper.includes("APPROVAL_REQUIRED")) return "APPROVAL_REQUIRED";
   if (upper.includes("GUARD_UNAVAILABLE")) return "GUARD_UNAVAILABLE";
   if (upper.includes("SECURITY_UNAVAILABLE")) return "SECURITY_UNAVAILABLE";
   if (upper.includes("PAIR_EXPIRED")) return "PAIR_EXPIRED";
   if (upper.includes("PAIR_CODE_INVALID") || upper.includes("PAIR_INVALID")) return "PAIR_CODE_INVALID";
   if (upper.includes("SHARING_PAUSED")) return "SHARING_PAUSED";
+  /* 续接同时包含本机工具调用。Agent 的本机提权提示应交给驱动错误引导，避免误报远端拒绝。 */
+  if (code === "PERMISSION_DENIED" && haystack.includes("请以管理员身份重新打开 PortBridge")) {
+    return "OTHER";
+  }
   if (
     upper.includes("ACCESS_DENIED") ||
     haystack.includes("共享电脑已拒绝") ||
@@ -290,14 +399,27 @@ export function describeSecurityError(
     case "APPROVAL_REQUIRED":
       return {
         kind,
-        title: "等待对方同意接入",
+        title: "等待对方同意接入（旧版主机）",
         actionHint:
-          "接入申请已发送到共享电脑。请等待对方在「安全管理」中同意（仅本次 60 秒有效或始终允许），同意后再回到此处手动点击接入；本机不会自动重放请求。",
+          "接入申请已发送到共享电脑。请等待对方在「安全管理」中同意后再次手动点击「接入到本机」，无需重新扫描或查找；建议两端更新至 0.4.1 以支持同意后自动接入。",
         code: code ?? "APPROVAL_REQUIRED",
         detailId,
         retryable: true,
         canRequestPair: false,
         shouldWaitManualRetry: true,
+        isSecurityUnavailable: false
+      };
+    case "APPROVAL_EXPIRED":
+      return {
+        kind,
+        title: "授权等待已超时",
+        actionHint:
+          "本次接入申请已超过 120 秒或已失效。请确认共享电脑在线后重新手动点击接入；本机不会自动重放请求。",
+        code: code ?? "APPROVAL_EXPIRED",
+        detailId,
+        retryable: false,
+        canRequestPair: false,
+        shouldWaitManualRetry: false,
         isSecurityUnavailable: false
       };
     case "SECURITY_UNAVAILABLE":

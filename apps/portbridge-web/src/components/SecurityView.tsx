@@ -15,8 +15,11 @@ import {
   formatPolicyLabel,
   formatSecurityEventAction,
   formatSecurityEventTime,
+  getActivePairingHosts,
+  getActivePendingItems,
+  getEffectiveCodeExpiresAt,
   isValidPairingCode,
-  resolvePendingCountdown,
+  resolveDeadlineRemaining,
   resolveSecurityDeviceName,
   resolveSecurityDeviceSubLabel,
   toRiskProbeDevice
@@ -31,6 +34,8 @@ export type SecuritySection = "peers" | "events" | "settings";
 export interface SecurityAttentionBannerProps {
   pairingCount: number;
   pendingCount: number;
+  /** 等待授权或前台操作锁定期间禁用跳转按钮。 */
+  disabled?: boolean;
   onOpen: () => void;
 }
 
@@ -38,6 +43,7 @@ export interface SecurityAttentionBannerProps {
 export function SecurityAttentionBanner({
   pairingCount,
   pendingCount,
+  disabled = false,
   onOpen
 }: SecurityAttentionBannerProps) {
   const total = pairingCount + pendingCount;
@@ -52,27 +58,34 @@ export function SecurityAttentionBanner({
       <div className="pbs-attention-text">
         <span className="pbs-attention-title">待处理：{parts.join("，")}</span>
         <span className="pbs-attention-sub">
-          请核对来源电脑与设备信息后再同意；临时审批 60 秒内有效，未操作不会自动放行。
+          请核对来源电脑与设备信息后再处理。未操作不会自动放行。
         </span>
       </div>
-      <button type="button" className="btn btn-primary pbs-btn-compact" onClick={onOpen}>
+      <button
+        type="button"
+        className="btn btn-primary pbs-btn-compact"
+        disabled={disabled}
+        onClick={onOpen}
+      >
         前往处理
       </button>
     </div>
   );
 }
 
-/** 接入页 B 端配对、审批、拒绝、暂停与升级引导模式。 */
+/** 接入页 B 端配对、自动等待授权、旧版审批、拒绝、暂停与升级引导模式。 */
 export type PairAssistantMode =
   | "pair_required"
+  | "waiting_approval"
   | "approval_required"
+  | "approval_expired"
   | "access_denied"
   | "sharing_paused"
   | "security_unavailable"
   | "legacy_peer"
   | "ready_info";
 
-/** PairAssistantPanel 属性定义。 */
+/** PairAssistantPanel 属性定义（严禁传入或渲染审批票据 ticket）。 */
 export interface PairAssistantPanelProps {
   host: string;
   mode: PairAssistantMode;
@@ -83,6 +96,15 @@ export interface PairAssistantPanelProps {
   noticeText?: string;
   /** 可选脱敏诊断编号（例如 PAIR_REQUIRED · sec-pair），避免再重复显示顶部红框。 */
   diagCode?: string;
+  /** 0.4.1 自动等待授权时的设备显示名、状态与剩余秒数。 */
+  deviceLabel?: string;
+  waitStatus?: "waiting" | "resuming" | "cancelling";
+  /** 当前页面是否仍保留远端设备列表（保留时不展示冗余「重新查找」）。 */
+  hasDeviceList?: boolean;
+  /** 等待面板所在页面语境，默认接入页，本页重接时传 ports。 */
+  context?: "connect" | "ports";
+  remainingSec?: number;
+  onCancelWait?: () => void;
   onRequestPair: (host: string) => void;
   onSubmitCode: (host: string, code: string) => void;
   onRecheck: (host: string) => void;
@@ -90,7 +112,7 @@ export interface PairAssistantPanelProps {
   onOpenSecurity?: () => void;
 }
 
-/** 接入页针对配对、等待审批、拒绝、暂停、旧版升级与安全服务异常的就地引导面板。 */
+/** 接入页针对配对、自动等待授权、拒绝、暂停、旧版升级与安全服务异常的就地引导面板。 */
 export function PairAssistantPanel({
   host,
   mode,
@@ -99,6 +121,12 @@ export function PairAssistantPanel({
   errorText,
   noticeText = "",
   diagCode = "",
+  deviceLabel = "",
+  waitStatus = "waiting",
+  hasDeviceList = false,
+  context = "connect",
+  remainingSec = 120,
+  onCancelWait,
   onRequestPair,
   onSubmitCode,
   onRecheck,
@@ -153,26 +181,91 @@ export function PairAssistantPanel({
     );
   }
 
+  if (mode === "waiting_approval") {
+    const isResuming = waitStatus === "resuming";
+    const isCancelling = waitStatus === "cancelling";
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-warn" role="status" aria-label="等待对方同意后自动接入">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">
+            {isResuming
+              ? "对方已同意，正在接入…"
+              : isCancelling
+                ? "正在取消接入申请…"
+                : `等待对方同意接入${deviceLabel ? `：${deviceLabel}` : ""}`}
+          </h4>
+          <p className="pbs-pair-desc">
+            {isResuming
+              ? `正在建立加密隧道并回读 ${host} 的接入端口，请稍候。`
+              : context === "ports"
+                ? `等待 ${host} 在「安全管理」中同意，剩余 ${remainingSec} 秒。同意后将自动接入本机。`
+                : `已保留当前设备列表。对方（${host}）在「安全管理」同意后会自动接入本机，无需重新扫描；最长等待 ${remainingSec} 秒。`}
+          </p>
+        </div>
+        {onCancelWait && (
+          <div className="pbs-pair-actions">
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={waitStatus !== "waiting"}
+              onClick={onCancelWait}
+            >
+              {isCancelling ? "取消中…" : "取消"}
+            </button>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   if (mode === "approval_required") {
     return (
       <section className="pbs-pair-panel pbs-pair-panel-warn" role="status" aria-label="等待对方同意接入">
         <div className="pbs-pair-head">
-          <h4 className="pbs-pair-title">等待对方同意接入</h4>
+          <h4 className="pbs-pair-title">等待对方同意接入（旧版主机）</h4>
           <p className="pbs-pair-desc">
-            接入申请已发送到 {host}。请等待对方在「安全管理」中同意（仅本次 60 秒有效或始终允许），同意后再回到此处手动点击接入；本机不会自动重放请求。
+            接入申请已发送到 {host}。请等待对方在「安全管理」中同意后，直接点击右侧「接入到本机」，无需重新扫描或查找。建议将两端更新至 0.4.1 以支持同意后自动接入。
           </p>
         </div>
         {errorText && <p className="pbs-error-text">{errorText}</p>}
         {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
         <div className="pbs-pair-actions">
-          <button
-            type="button"
-            className="btn btn-primary pbs-btn-compact"
-            disabled={busy || !host}
-            onClick={() => onRecheck(host)}
-          >
-            对方同意后重新查找
-          </button>
+          {onClearHost && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={onClearHost}
+            >
+              更换电脑
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (mode === "approval_expired") {
+    return (
+      <section className="pbs-pair-panel pbs-pair-panel-warn" role="alert" aria-label="授权等待已超时">
+        <div className="pbs-pair-head">
+          <h4 className="pbs-pair-title">授权等待已超时</h4>
+          <p className="pbs-pair-desc">
+            {errorText || "本次接入申请已超过 120 秒或已失效。请确认共享电脑在线后重新手动点击「接入到本机」，本机不会自动重放请求。"}
+          </p>
+          {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
+        </div>
+        <div className="pbs-pair-actions">
+          {host && !hasDeviceList && (
+            <button
+              type="button"
+              className="btn btn-secondary pbs-btn-compact"
+              disabled={busy}
+              onClick={() => onRecheck(host)}
+            >
+              重新查找
+            </button>
+          )}
           {onClearHost && (
             <button
               type="button"
@@ -199,7 +292,7 @@ export function PairAssistantPanel({
           {diagCode && <p className="pbs-inline-note pbs-mono">{diagCode}</p>}
         </div>
         <div className="pbs-pair-actions">
-          {host && (
+          {host && !hasDeviceList && (
             <button
               type="button"
               className="btn btn-secondary pbs-btn-compact"
@@ -447,20 +540,40 @@ export function SecurityView({
   const recentEvents = status.events;
   const backendCodeHost = "codeHost" in status ? status.codeHost ?? null : undefined;
 
-  /** 合并配对申请 IP 与尚未过期的本地临时配对码主机；后端声明 codeHost 时严格对齐。 */
-  const pairingHosts = Array.from(
+  /* 展示层保留后端当前列表（便于短暂窗口内呈现已过期禁用态），但待办计数严格只计未过期项。 */
+  const displayedPairingHosts = Array.from(
     new Set([
       ...status.pairing,
-      ...Object.entries(openCodes)
-        .filter(([host, item]) => item.expiresAt > nowMs && (backendCodeHost === undefined || backendCodeHost === host))
-        .map(([host]) => host)
+      ...(status.codeHost && "codeExpiresAtMs" in status && typeof status.codeExpiresAtMs === "number"
+        ? [status.codeHost]
+        : Object.entries(openCodes)
+            .filter(([host, item]) => item.expiresAt > nowMs && (backendCodeHost === undefined || backendCodeHost === host))
+            .map(([host]) => host))
     ])
   );
-  const urgentCount = pairingHosts.length + status.pending.length;
+  const activePairingHosts = getActivePairingHosts(status, openCodes, nowMs);
+  const activePendingItems = getActivePendingItems(status, nowMs);
+  const urgentCount = activePairingHosts.length + activePendingItems.length;
+  const hasPairingRows = displayedPairingHosts.length > 0;
+  const hasPendingRows = status.pending.length > 0;
+  const urgentSubtitle = hasPendingRows
+    ? "请核对来源电脑和设备。批准「仅本次」后，对方有 60 秒完成接入。0.4.1 及以上版本自动继续本次接入，旧版需手动重试。"
+    : "请核对来源电脑后再操作，到期后需重新发起。";
   const currentActiveCodeHost =
-    backendCodeHost !== undefined
-      ? backendCodeHost
-      : Object.entries(openCodes).find(([, item]) => item.expiresAt > nowMs)?.[0] ?? null;
+    "codeExpiresAtMs" in status
+      ? (status.codeHost && (resolveDeadlineRemaining(status.codeExpiresAtMs, nowMs) ?? 0) > 0
+          ? status.codeHost
+          : null)
+      : backendCodeHost !== undefined
+        ? backendCodeHost
+        : Object.entries(openCodes).find(([, item]) => item.expiresAt > nowMs)?.[0] ?? null;
+
+  /** 按剩余秒数生成语义化倒计时样式类名。 */
+  function countdownClass(remaining: number): string {
+    if (remaining <= 0) return "pbs-countdown pbs-countdown-expired";
+    if (remaining <= 15) return "pbs-countdown pbs-countdown-urgent";
+    return "pbs-countdown";
+  }
 
   return (
     <div className="pbs-stack">
@@ -551,44 +664,63 @@ export function SecurityView({
 
       {section === "peers" && (
         <>
-          {(pairingHosts.length > 0 || status.pending.length > 0) && (
+          {(hasPairingRows || hasPendingRows) && (
             <section className="pbs-section pbs-section-urgent" aria-label="待处理的配对与接入审批">
               <div className="pbs-section-head">
                 <h2 className="pbs-section-title">待处理请求</h2>
-                <p className="pbs-section-sub">
-                  临时配对码仅在当前界面内存显示 120 秒；「仅本次」审批 60 秒内可消费一次。
-                </p>
+                <p className="pbs-section-sub">{urgentSubtitle}</p>
               </div>
 
               <div className="pbs-list">
-                {pairingHosts.map((host) => {
+                {displayedPairingHosts.map((host) => {
                   const openItem = openCodes[host];
-                  const remaining = openItem ? resolvePendingCountdown(openItem.expiresAt, nowMs) : 0;
-                  const hasCode = Boolean(
+                  const codeExpiresAt = getEffectiveCodeExpiresAt(status, host, openCodes);
+                  const codeRemaining = resolveDeadlineRemaining(codeExpiresAt, nowMs);
+                  const reqRemaining = resolveDeadlineRemaining(status.pairingExpiresAtMs?.[host], nowMs);
+                  const hasActiveCode = Boolean(codeRemaining !== null && codeRemaining > 0);
+                  const hasCodeRecord = codeRemaining !== null;
+                  const showLocalCodeValue = Boolean(
+                    hasActiveCode &&
                     openItem &&
-                    remaining > 0 &&
                     (backendCodeHost === undefined || backendCodeHost === host)
                   );
+                  const codeExpired = Boolean(hasCodeRecord && codeRemaining === 0);
+                  const reqExpired = Boolean(!hasCodeRecord && reqRemaining === 0);
                   const blockedByOtherCode = Boolean(currentActiveCodeHost && currentActiveCodeHost !== host);
+                  /* Agent 在 PAIR_OPEN 后已移除原申请，临时码过期时不可重新生成，需移除后由对方重新发起。 */
+                  const openDisabled = busy || blockedByOtherCode || reqExpired || codeExpired;
                   return (
                     <div className="pbs-row" key={`pair-${host}`}>
                       <div className="pbs-row-main">
                         <div className="pbs-row-title-line">
-                          <span className="pbs-row-title">配对申请</span>
+                          <span className="pbs-row-title">{hasCodeRecord ? "配对临时码" : "配对申请"}</span>
                           <span className="pbs-mono">{host}</span>
+                          {hasCodeRecord && codeRemaining !== null && (
+                            <span className={countdownClass(codeRemaining)} role="timer">
+                              {codeRemaining > 0 ? `临时码剩余 ${formatCountdown(codeRemaining)}` : "临时码已过期"}
+                            </span>
+                          )}
+                          {!hasCodeRecord && reqRemaining !== null && (
+                            <span className={countdownClass(reqRemaining)} role="timer">
+                              {reqRemaining > 0 ? `申请剩余 ${formatCountdown(reqRemaining)}` : "申请已过期"}
+                            </span>
+                          )}
                         </div>
                         <span className="pbs-row-meta">
-                          请确认这台电脑属于你或可信同事后再同意生成配对码。
-                          {blockedByOtherCode
-                            ? ` 请先取消当前 ${currentActiveCodeHost} 的配对码，再为该电脑生成新码。`
-                            : ""}
+                          {reqExpired
+                            ? "该配对申请已过期，请对方重新发起配对申请。"
+                            : codeExpired
+                              ? "临时配对码已过期，请移除后由对方重新发起配对申请。"
+                              : blockedByOtherCode
+                                ? `请先取消当前 ${currentActiveCodeHost} 的配对码，再为该电脑生成新码。`
+                                : "请确认这台电脑属于你或可信同事后再操作。"}
                         </span>
-                        {hasCode && openItem && (
+                        {showLocalCodeValue && openItem && codeRemaining !== null && (
                           <div className="pbs-temp-code-box" role="status" aria-label={`临时配对码 ${openItem.code}`}>
                             <div className="pbs-temp-code-group">
                               <span className="pbs-temp-code-value">{openItem.code}</span>
                               <span className="pbs-temp-code-hint">
-                                仅在当前界面临时显示，剩余 {formatCountdown(remaining)}，到期自动清除。
+                                仅在当前界面临时显示，到期自动清除。
                               </span>
                             </div>
                             <button
@@ -600,15 +732,24 @@ export function SecurityView({
                             </button>
                           </div>
                         )}
+                        {hasActiveCode && !showLocalCodeValue && codeRemaining !== null && (
+                          <div className="pbs-temp-code-box" role="status">
+                            <div className="pbs-temp-code-group">
+                              <span className="pbs-temp-code-hint">
+                                刷新页面不会保留码值；如需重新查看请点击「重新生成」。
+                              </span>
+                            </div>
+                          </div>
+                        )}
                       </div>
                       <div className="pbs-row-actions">
                         <button
                           type="button"
-                          className={`btn pbs-btn-compact ${hasCode || blockedByOtherCode ? "btn-secondary" : "btn-primary"}`}
-                          disabled={busy || blockedByOtherCode}
+                          className={`btn pbs-btn-compact ${hasActiveCode || blockedByOtherCode || reqExpired || codeExpired ? "btn-secondary" : "btn-primary"}`}
+                          disabled={openDisabled}
                           onClick={() => onOpenPairing(host)}
                         >
-                          {hasCode ? "重新生成" : blockedByOtherCode ? "先取消旧码" : "同意并显示配对码"}
+                          {hasActiveCode ? "重新生成" : blockedByOtherCode ? "先取消旧码" : codeExpired ? "已过期" : "同意并显示配对码"}
                         </button>
                         <button
                           type="button"
@@ -616,7 +757,7 @@ export function SecurityView({
                           disabled={busy}
                           onClick={() => onCancelPairing(host)}
                         >
-                          拒绝
+                          {reqExpired || codeExpired ? "移除" : "拒绝"}
                         </button>
                       </div>
                     </div>
@@ -626,18 +767,26 @@ export function SecurityView({
                 {status.pending.map((item) => {
                   const devLabel = resolveSecurityDeviceName(item.id, item.name, item.busid, localDevices);
                   const riskHints = getDeviceRiskHints(toRiskProbeDevice(item, localDevices), "share");
+                  const pendingRemaining = resolveDeadlineRemaining(item.expiresAtMs, nowMs);
+                  const pendingExpired = pendingRemaining === 0;
                   return (
                     <div className="pbs-row" key={`pending-${item.peer}-${item.id}`}>
                       <div className="pbs-row-main">
                         <div className="pbs-row-title-line">
                           <span className="pbs-row-title">接入审批：{devLabel}</span>
                           <span className="pbs-mono">{item.host}</span>
+                          {pendingRemaining !== null && (
+                            <span className={countdownClass(pendingRemaining)} role="timer">
+                              {pendingRemaining > 0 ? `剩余 ${formatCountdown(pendingRemaining)}` : "已过期"}
+                            </span>
+                          )}
                         </div>
                         <span className="pbs-row-meta">
                           接口 <span className="pbs-mono">{item.busid || "未知"}</span> · 指纹{" "}
                           <span className="pbs-mono" title={item.peer}>
                             {formatFingerprint(item.peer)}
                           </span>
+                          {pendingExpired ? " · 已过期，请对方重新发起。" : ""}
                         </span>
                         {riskHints.map((hint) => (
                           <div
@@ -653,15 +802,15 @@ export function SecurityView({
                         <button
                           type="button"
                           className="btn btn-primary pbs-btn-compact"
-                          disabled={busy}
+                          disabled={busy || pendingExpired}
                           onClick={() => onApprovePending(item, "once")}
                         >
-                          仅本次（60 秒）
+                          仅本次
                         </button>
                         <button
                           type="button"
                           className="btn btn-secondary pbs-btn-compact"
-                          disabled={busy}
+                          disabled={busy || pendingExpired}
                           onClick={() => onApprovePending(item, "always")}
                         >
                           始终允许
@@ -669,7 +818,7 @@ export function SecurityView({
                         <button
                           type="button"
                           className="btn btn-danger pbs-btn-compact"
-                          disabled={busy}
+                          disabled={busy || pendingExpired}
                           onClick={() => onDenyPending(item)}
                         >
                           拒绝
@@ -754,6 +903,10 @@ export function SecurityView({
                             {policyEntries.map(([deviceId, policy]) => {
                               const devLabel = resolveSecurityDeviceName(deviceId, undefined, undefined, localDevices);
                               const devSubLabel = resolveSecurityDeviceSubLabel(deviceId, localDevices);
+                              const onceRemaining =
+                                policy === "once"
+                                  ? resolveDeadlineRemaining(peerItem.onceExpiresAtMs?.[deviceId], nowMs)
+                                  : null;
                               return (
                                 <div className="pbs-policy-item" key={`${peerItem.peer}-${deviceId}`}>
                                   <div className="pbs-policy-device">
@@ -762,27 +915,36 @@ export function SecurityView({
                                       {devSubLabel}
                                     </span>
                                   </div>
-                                  <select
-                                    className="pbs-select"
-                                    aria-label={`设置 ${peerItem.host || peerItem.peer} 对 ${devLabel} 的授权策略`}
-                                    value={policy}
-                                    disabled={busy}
-                                    onChange={(event) =>
-                                      onSetPolicy(
-                                        peerItem.peer,
-                                        deviceId,
-                                        event.currentTarget.value as AccessPolicy,
-                                        devLabel
-                                      )
-                                    }
-                                  >
-                                    <option value="ask">{formatPolicyLabel("ask")}</option>
-                                    {policy === "once" && (
-                                      <option value="once">{formatPolicyLabel("once")}</option>
+                                  <div className="pbs-policy-controls">
+                                    {onceRemaining !== null && (
+                                      <span className={countdownClass(onceRemaining)} role="timer">
+                                        {onceRemaining > 0
+                                          ? `已批准 · 剩余 ${formatCountdown(onceRemaining)}`
+                                          : "单次许可已过期"}
+                                      </span>
                                     )}
-                                    <option value="always">{formatPolicyLabel("always")}</option>
-                                    <option value="deny">{formatPolicyLabel("deny")}</option>
-                                  </select>
+                                    <select
+                                      className="pbs-select"
+                                      aria-label={`设置 ${peerItem.host || peerItem.peer} 对 ${devLabel} 的授权策略`}
+                                      value={policy}
+                                      disabled={busy}
+                                      onChange={(event) =>
+                                        onSetPolicy(
+                                          peerItem.peer,
+                                          deviceId,
+                                          event.currentTarget.value as AccessPolicy,
+                                          devLabel
+                                        )
+                                      }
+                                    >
+                                      <option value="ask">{formatPolicyLabel("ask")}</option>
+                                      {policy === "once" && (
+                                        <option value="once">{onceRemaining === null ? formatPolicyLabel("once") : "仅本次"}</option>
+                                      )}
+                                      <option value="always">{formatPolicyLabel("always")}</option>
+                                      <option value="deny">{formatPolicyLabel("deny")}</option>
+                                    </select>
+                                  </div>
                                 </div>
                               );
                             })}

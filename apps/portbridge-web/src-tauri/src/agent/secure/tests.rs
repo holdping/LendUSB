@@ -123,6 +123,298 @@ fn fixture(port: u16, usb: u16) -> Arc<Hub> {
     })
 }
 
+/** 以真实双向认证发送单个控制帧，避免依赖新客户端与服务端共享的枚举声明。 */
+async fn control(client: &Hub, frame: Value) -> Value {
+    let ip = Ipv4Addr::LOCALHOST;
+    let (_, cert) = client.target(ip).unwrap();
+    let mut tcp = TcpStream::connect((ip, client.port)).await.unwrap();
+    tcp.write_all(b"PB4T").await.unwrap();
+    let mut tls = client.me.connect(tcp, &cert).await.unwrap();
+    network::send(&mut tls, &frame).await.unwrap();
+    network::receive(&mut tls).await.unwrap()
+}
+
+/** 扫描无审批，接入只申请一次。读取状态不消耗许可，取消后旧票据不能借下一次审批接入。 */
+#[tokio::test]
+async fn approval_waits_for_one_selected_device() {
+    let ip = Ipv4Addr::LOCALHOST;
+    let server = TcpListener::bind((ip, 0)).await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let host = fixture(port, 0);
+    let client = fixture(port, 0);
+    let peer = host.lock().enroll(ip, client.me.cert()).unwrap();
+    client.lock().enroll(ip, host.me.cert()).unwrap();
+    let listener = tokio::spawn(network::listen(host.clone(), server));
+    let id = "a".repeat(64);
+    let selection = network::list(&client, ip).await.unwrap().remove(0).id;
+    for _ in 0..3 {
+        let list = control(&client, json!("List")).await;
+        assert_eq!(list["Devices"][0]["approval"], true);
+        assert_eq!(host.lock().snapshot("test", false)["pending"], json!([]));
+    }
+    let begin = json!({"Begin":{"id":id,"selection":selection}});
+    let waiting = control(&client, begin.clone()).await;
+    let ticket = waiting["Waiting"].as_str().unwrap();
+    assert!(digest(ticket));
+    let early = json!({"Resume":{"id":id,"selection":selection,"ticket":ticket}});
+    assert_eq!(
+        control(&client, early).await,
+        json!({"Error":"APPROVAL_EXPIRED"})
+    );
+    assert_eq!(
+        control(&client, begin.clone()).await,
+        json!({"Error":"ALREADY_CLAIMED"})
+    );
+    let status = json!({"Check":{"selection":selection,"ticket":ticket}});
+    for _ in 0..3 {
+        assert_eq!(control(&client, status.clone()).await, json!("Pending"));
+    }
+    let snapshot = host.lock().snapshot("test", false);
+    assert_eq!(snapshot["pending"].as_array().unwrap().len(), 1);
+    assert_eq!(snapshot["active"], json!([]));
+    assert!(!snapshot.to_string().contains(ticket));
+    assert_eq!(
+        control(
+            &client,
+            json!({"Cancel":{"selection":selection,"ticket":ticket}})
+        )
+        .await,
+        json!("Cancelled")
+    );
+    assert_eq!(host.lock().snapshot("test", false)["pending"], json!([]));
+    let next = control(&client, begin).await;
+    let fresh = next["Waiting"].as_str().unwrap();
+    assert_ne!(ticket, fresh);
+    host.lock().set(&peer, &id, Policy::Once).unwrap();
+    /* 旧客户端不能取走绑定新版申请的单次许可，换选择也不能取消它。 */
+    assert_eq!(
+        control(&client, json!({"Import":{"id":id}})).await,
+        json!({"Error":"APPROVAL_REQUIRED"})
+    );
+    assert_eq!(
+        control(
+            &client,
+            json!({"Cancel":{"selection":"f".repeat(64),"ticket":fresh}})
+        )
+        .await,
+        json!({"Error":"APPROVAL_EXPIRED"})
+    );
+    assert_eq!(
+        control(&client, status).await,
+        json!({"Error":"APPROVAL_EXPIRED"})
+    );
+    let stale = json!({"Resume":{"id":id,"selection":selection,"ticket":ticket}});
+    assert_eq!(
+        control(&client, stale).await,
+        json!({"Error":"APPROVAL_EXPIRED"})
+    );
+    for _ in 0..2 {
+        let check = json!({"Check":{"selection":selection,"ticket":fresh}});
+        assert_eq!(control(&client, check).await, json!("Approved"));
+    }
+    let resume = json!({"Resume":{"id":id,"selection":selection,"ticket":fresh}});
+    assert_eq!(control(&client, resume.clone()).await, json!("Ready"));
+    assert_eq!(
+        control(&client, resume).await,
+        json!({"Error":"APPROVAL_EXPIRED"})
+    );
+    assert_eq!(host.lock().snapshot("test", false)["pending"], json!([]));
+    listener.abort();
+}
+
+/** 验证旧版缺省能力、旧版手动批准和新版拒绝。取消已批准的申请也要收回一次性许可。 */
+#[tokio::test]
+async fn approval_deny_cancel_and_legacy_import() {
+    let ip = Ipv4Addr::LOCALHOST;
+    let server = TcpListener::bind((ip, 0)).await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let host = fixture(port, 0);
+    let client = fixture(port, 0);
+    let peer = host.lock().enroll(ip, client.me.cert()).unwrap();
+    client.lock().enroll(ip, host.me.cert()).unwrap();
+    let listener = tokio::spawn(network::listen(host.clone(), server));
+    let id = "a".repeat(64);
+    let old: network::Summary =
+        serde_json::from_value(json!({"id":id,"busid":"7-2","product":"1a86:55d3","name":"串口"}))
+            .unwrap();
+    assert!(!old.approval);
+    let selection = network::list(&client, ip).await.unwrap().remove(0).id;
+    for policy in [Policy::Deny, Policy::Once] {
+        let network::Import::Waiting(ticket) = network::request(&client, ip, &selection, &[], None)
+            .await
+            .unwrap()
+        else {
+            panic!("不能跳过设备批准");
+        };
+        host.lock().set(&peer, &id, policy).unwrap();
+        if policy == Policy::Deny {
+            let err = network::approval(&client, ip, selection.clone(), ticket, false)
+                .await
+                .unwrap_err();
+            assert_eq!(err.code, "PERMISSION_DENIED");
+            assert!(network::list(&client, ip).await.unwrap().is_empty());
+            host.lock().set(&peer, &id, Policy::Ask).unwrap();
+        } else {
+            assert_eq!(
+                network::approval(&client, ip, selection.clone(), ticket.clone(), true)
+                    .await
+                    .unwrap(),
+                json!(true)
+            );
+            assert_eq!(
+                network::request(&client, ip, &selection, &[], Some(&ticket))
+                    .await
+                    .err()
+                    .unwrap()
+                    .code,
+                "APPROVAL_EXPIRED"
+            );
+        }
+    }
+    let legacy = json!({"Import":{"id":id}});
+    assert_eq!(
+        control(&client, legacy.clone()).await,
+        json!({"Error":"APPROVAL_REQUIRED"})
+    );
+    host.lock().set(&peer, &id, Policy::Once).unwrap();
+    assert_eq!(control(&client, legacy).await, json!("Ready"));
+    listener.abort();
+}
+
+/** 拒绝跨证书、换接口和撤销后的续接。永久许可独立于本次票据，暂停后仍须手动发起新操作。 */
+#[test]
+fn approval_is_scoped_to_peer_device_and_session() {
+    let mut s = State::default();
+    s.guarded = true;
+    let host = Ipv4Addr::new(192, 168, 88, 12);
+    let peer = s.enroll(host, vec![1]).unwrap();
+    let other = s.enroll(Ipv4Addr::new(192, 168, 88, 15), vec![2]).unwrap();
+    let item = Access {
+        peer: peer.clone(),
+        host,
+        id: "a".repeat(64),
+        busid: "7-2".into(),
+        name: "串口".into(),
+    };
+    let selection = "b".repeat(64);
+    for decision in [Policy::Always, Policy::Once] {
+        assert_eq!(s.claim(&item).unwrap_err().code, "APPROVAL_REQUIRED");
+        let ticket = s.track(&item, selection.clone()).unwrap();
+        s.set(&peer, &item.id, decision).unwrap();
+        assert!(s.decision(&other, &selection, &ticket, true).is_err());
+        /* 隔离未就绪时不能查询或消费批准。暂停则直接丢弃尚未使用的票据。 */
+        s.guarded = false;
+        for cancel in [false, true] {
+            assert_eq!(
+                s.decision(&peer, &selection, &ticket, cancel)
+                    .unwrap_err()
+                    .code,
+                "SECURITY_UNAVAILABLE"
+            );
+        }
+        assert!(s.resume(&item, &selection, &ticket).is_err());
+        s.guarded = true;
+        let wrong = Access {
+            busid: "7-3".into(),
+            ..item.clone()
+        };
+        assert!(s.resume(&wrong, &selection, &ticket).is_err());
+        assert_eq!(
+            s.decision(&peer, &selection, &ticket, false).unwrap(),
+            decision
+        );
+        if decision == Policy::Always {
+            s.pause(true);
+            assert_eq!(
+                s.decision(&peer, &selection, &ticket, false)
+                    .unwrap_err()
+                    .code,
+                "SHARING_PAUSED"
+            );
+            s.pause(false);
+            assert!(s.resume(&item, &selection, &ticket).is_err());
+            let (seq, _) = s.claim(&item).unwrap();
+            s.finish(&item, seq);
+            s.set(&peer, &item.id, Policy::Ask).unwrap();
+        } else {
+            s.revoke(&peer).unwrap();
+            s.enroll(host, vec![1]).unwrap();
+            assert!(s.resume(&item, &selection, &ticket).is_err());
+        }
+    }
+}
+
+/** IPC 只允许完整的原选择和临时票据，不接收驱动参数、篡改摘要或外网目标。 */
+#[test]
+fn approval_ipc_is_narrow() {
+    let payload = json!({"host":"192.168.88.21","id":"a".repeat(64),"ticket":"b".repeat(64)});
+    for command in ["CHECK_APPROVAL", "CANCEL_CLAIM", "RESUME_CLAIM"] {
+        assert!(
+            super::super::parse(command, payload.clone()).is_ok(),
+            "{command}"
+        );
+        for (field, value) in [
+            ("ticket", ""),
+            ("host", "8.8.8.8"),
+            ("id", "7-2"),
+            ("args", "--force"),
+        ] {
+            let mut bad = payload.clone();
+            bad[field] = json!(value);
+            assert!(super::super::parse(command, bad).is_err());
+        }
+    }
+}
+
+/** 用户断开后可用原选择发起新接入。经真实 TLS 验证当前策略，不沿用上次票据或权限。 */
+#[tokio::test]
+async fn reconnect_rechecks_original_selection_and_current_policy() {
+    timeout(Duration::from_secs(10), async {
+        let ip = Ipv4Addr::LOCALHOST;
+        let server = TcpListener::bind((ip, 0)).await.unwrap();
+        let port = server.local_addr().unwrap().port();
+        let host = fixture(port, 0);
+        let client = fixture(port, 0);
+        let peer = host.lock().enroll(ip, client.me.cert()).unwrap();
+        client.lock().enroll(ip, host.me.cert()).unwrap();
+        let listener = tokio::spawn(network::listen(host.clone(), server));
+        let id = "a".repeat(64);
+        let selection = network::list(&client, ip).await.unwrap().remove(0).id;
+        let request = |ticket| network::request(&client, ip, &selection, &[], ticket);
+        let network::Import::Waiting(first) = request(None).await.unwrap() else {
+            panic!("首次接入应等待授权");
+        };
+        host.lock().set(&peer, &id, Policy::Always).unwrap();
+
+        /* 首次续接使用票据，下一次点击仅使用原选择。关闭流并等待服务端释放后再操作。 */
+        for ticket in [Some(first.as_str()), None] {
+            let network::Import::Ready(stream) = request(ticket).await.unwrap() else {
+                panic!("始终允许时不应重复申请");
+            };
+            assert_eq!(host.lock().snapshot("test", false)["pending"], json!([]));
+            drop(stream);
+            while host.lock().snapshot("test", false)["active"] != json!([]) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+
+        /* 同一来源的失效选择不能匹配其他设备，也不能产生审批。 */
+        let stale = network::request(&client, ip, &"f".repeat(64), &[], None)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(stale.code, "DEVICE_GONE");
+        host.lock().set(&peer, &id, Policy::Ask).unwrap();
+        let network::Import::Waiting(next) = request(None).await.unwrap() else {
+            panic!("改为每次询问后必须重新审批");
+        };
+        assert_ne!(first, next);
+        listener.abort();
+    })
+    .await
+    .unwrap();
+}
+
 /** 从配对到撤销穿过完整网络栈和两端环回接口。超时必须失败，避免将链路卡住误判为无数据。 */
 #[tokio::test]
 async fn encrypted_loopback() {
@@ -158,8 +450,17 @@ async fn encrypted_loopback() {
         );
         host.lock().pause(false);
         let id = network::list(&client, ip).await.unwrap().remove(0).id;
-        let err = network::request(&client, ip, &id, &[]).await.err().unwrap();
-        assert_eq!(err.code, "APPROVAL_REQUIRED");
+        let network::Import::Waiting(ticket) =
+            network::request(&client, ip, &id, &[], None).await.unwrap()
+        else {
+            panic!("未批准前不能建立数据流");
+        };
+        assert_eq!(
+            network::approval(&client, ip, id.clone(), ticket.clone(), false)
+                .await
+                .unwrap(),
+            json!("waiting")
+        );
         host.lock()
             .set(&peer, &"a".repeat(64), Policy::Once)
             .unwrap();
@@ -168,12 +469,24 @@ async fn encrypted_loopback() {
             port: 1,
             busid: "7-2".into(),
         };
-        let err = network::request(&client, ip, &id, &[prior])
+        let err = network::request(&client, ip, &id, &[prior], Some(&ticket))
             .await
             .err()
             .unwrap();
         assert_eq!(err.code, "ALREADY_CLAIMED");
-        let (_, tls, d) = network::request(&client, ip, &id, &[]).await.unwrap();
+        assert_eq!(
+            network::approval(&client, ip, id.clone(), ticket.clone(), false)
+                .await
+                .unwrap(),
+            json!("approved")
+        );
+        let network::Import::Ready(ready) = network::request(&client, ip, &id, &[], Some(&ticket))
+            .await
+            .unwrap()
+        else {
+            panic!("续接不应重复申请");
+        };
+        let (_, tls, d) = *ready;
         assert!(socket2::SockRef::from(tls.get_ref().0).keepalive().unwrap());
         let driver = TcpListener::bind((ip, 0)).await.unwrap();
         let mut usb = TcpStream::connect(driver.local_addr().unwrap())

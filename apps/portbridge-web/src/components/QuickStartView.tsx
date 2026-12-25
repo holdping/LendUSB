@@ -62,6 +62,9 @@ export interface QuickStartViewProps {
   disableStartShareReason?: string;
   /** 接入页安全引导与配对面板插槽 */
   securityHintSlot?: ReactNode;
+  /** 0.4.1 当前处于等待对方授权流程的设备 ID 与状态 */
+  approvalWaitDeviceId?: string;
+  approvalWaitStatus?: "waiting" | "resuming" | "cancelling" | null;
 }
 
 /** 渲染共享本机设备与接入远程设备两条主路径的工作区 */
@@ -94,7 +97,9 @@ export function QuickStartView({
   requireSecurity = false,
   disableStartShare = false,
   disableStartShareReason = "",
-  securityHintSlot
+  securityHintSlot,
+  approvalWaitDeviceId = "",
+  approvalWaitStatus = null
 }: QuickStartViewProps) {
   const local = role === "share";
   const [query, setQuery] = useState("");
@@ -110,8 +115,28 @@ export function QuickStartView({
   const canShare = local ? status.hostTool : true;
   const selected = devices?.find((device) => device.id === selectedId);
   const selectedAlias = selected && getDeviceDisplayAlias ? getDeviceDisplayAlias(selected).trim() : "";
-  const label = getDeviceActionLabel(selected, canShare);
-  const selectedPresentation = selected ? getDeviceStatusPresentation(selected) : null;
+  const isWaitTarget = (device: UsbDevice | undefined) =>
+    Boolean(!local && approvalWaitStatus && device && device.id === approvalWaitDeviceId);
+  const getWaitPresentation = (wait: "waiting" | "resuming" | "cancelling") =>
+    wait === "resuming"
+      ? { label: "正在接入", tone: "accent" as const }
+      : wait === "cancelling"
+        ? { label: "取消中", tone: "neutral" as const }
+        : { label: "等待同意", tone: "warn" as const };
+  const selectedIsWaiting = isWaitTarget(selected) && approvalWaitStatus !== null;
+  const baseLabel = getDeviceActionLabel(selected, canShare);
+  const label = selectedIsWaiting && approvalWaitStatus
+    ? approvalWaitStatus === "resuming"
+      ? "正在接入…"
+      : approvalWaitStatus === "cancelling"
+        ? "取消中…"
+        : "等待同意"
+    : baseLabel;
+  const selectedPresentation = selected
+    ? selectedIsWaiting && approvalWaitStatus
+      ? getWaitPresentation(approvalWaitStatus)
+      : getDeviceStatusPresentation(selected)
+    : null;
   const riskHints = useMemo(
     () => (selected ? getDeviceRiskHints(selected, role) : []),
     [selected, role]
@@ -435,7 +460,10 @@ export function QuickStartView({
         {ordered.length > 0 && (
           <div className="live-list" role="group" aria-label="选择 USB 设备">
             {ordered.map((device, index) => {
-              const presentation = getDeviceStatusPresentation(device);
+              const presentation =
+                isWaitTarget(device) && approvalWaitStatus
+                  ? getWaitPresentation(approvalWaitStatus)
+                  : getDeviceStatusPresentation(device);
               const alias = getDeviceDisplayAlias ? getDeviceDisplayAlias(device).trim() : "";
               const displayTitle = alias || device.name;
               return (

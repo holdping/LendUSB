@@ -127,7 +127,15 @@ describe("securityUx 中文映射与可操作错误引导", () => {
     expect(approvalErr.kind).toBe("APPROVAL_REQUIRED");
     expect(approvalErr.shouldWaitManualRetry).toBe(true);
     expect(approvalErr.actionHint).toContain("等待");
-    expect(approvalErr.actionHint).toContain("不会自动重放");
+    expect(approvalErr.actionHint).toContain("无需重新扫描");
+    expect(approvalErr.actionHint).toContain("0.4.1");
+
+    const expiredErr = describeSecurityError(
+      new ControlPlaneError("DEVICE_GONE", false, "d-exp", "APPROVAL_EXPIRED")
+    );
+    expect(expiredErr.kind).toBe("APPROVAL_EXPIRED");
+    expect(expiredErr.title).toContain("超时");
+    expect(expiredErr.actionHint).toContain("120 秒");
 
     const unavailableErr = describeSecurityError(
       new ControlPlaneError("TRANSPORT_UNAVAILABLE", false, "d-3", "SECURITY_UNAVAILABLE")
@@ -158,6 +166,14 @@ describe("securityUx 中文映射与可操作错误引导", () => {
     expect(localDenied.kind).toBe("OTHER");
     expect(localDenied.actionHint).toContain("管理员");
 
+    /* 远端已批准也可能在本机启动接入驱动时报错，此时不应要求对方再次同意。 */
+    const localAttachDenied = describeSecurityError(
+      new ControlPlaneError("PERMISSION_DENIED", false, "d-resume", "权限不足。请以管理员身份重新打开 PortBridge 后再操作。"),
+      { remote: true }
+    );
+    expect(localAttachDenied.kind).toBe("OTHER");
+    expect(localAttachDenied.actionHint).toContain("管理员");
+
     const certConflict = describeSecurityError(
       new ControlPlaneError("PERMISSION_DENIED", false, "d-7", "该地址已关联其他证书。请先核对并移除旧电脑。"),
       { remote: true }
@@ -176,5 +192,68 @@ describe("securityUx 中文映射与可操作错误引导", () => {
     expect(reconcileOpenCodes(codes, { codeHost: "192.168.88.50" })).toEqual({});
     /* 旧后端未返回 codeHost 字段时保留现有内存态 */
     expect(reconcileOpenCodes(codes, {})).toBe(codes);
+  });
+
+  it("按本机 Unix 毫秒精确计算剩余时间，缺失字段不伪造，过期项从待办计数剔除", async () => {
+    const {
+      resolveDeadlineRemaining,
+      getEffectiveCodeExpiresAt,
+      getActivePairingHosts,
+      getActivePendingItems,
+      hasAnyActiveSecurityDeadline
+    } = await import("./securityUx");
+    const now = 1_000_000;
+    expect(resolveDeadlineRemaining(undefined, now)).toBeNull();
+    expect(resolveDeadlineRemaining(null, now)).toBeNull();
+    expect(resolveDeadlineRemaining(now + 119_200, now)).toBe(120);
+    expect(resolveDeadlineRemaining(now + 500, now)).toBe(1);
+    expect(resolveDeadlineRemaining(now, now)).toBe(0);
+    expect(resolveDeadlineRemaining(now - 3_000, now)).toBe(0);
+
+    const status = {
+      fingerprint: "AABB",
+      guarded: true,
+      listening: true,
+      paused: false,
+      autostart: false,
+      peers: [
+        {
+          peer: "p1",
+          host: "192.168.88.42",
+          policies: { d1: "once" as const },
+          onceExpiresAtMs: { d1: now + 58_000 }
+        }
+      ],
+      pairing: ["192.168.88.49", "192.168.88.50"],
+      pairingExpiresAtMs: {
+        "192.168.88.49": now + 90_000,
+        "192.168.88.50": now - 1_000
+      },
+      codeHost: "192.168.88.51",
+      codeExpiresAtMs: now + 45_000,
+      pending: [
+        { peer: "p1", host: "192.168.88.42", id: "d2", busid: "2-1", name: "手柄", expiresAtMs: now + 80_000 },
+        { peer: "p1", host: "192.168.88.42", id: "d3", busid: "2-2", name: "过期串口", expiresAtMs: now - 500 }
+      ],
+      active: [],
+      events: []
+    };
+
+    expect(getEffectiveCodeExpiresAt(status, "192.168.88.51", {})).toBe(now + 45_000);
+    expect(getEffectiveCodeExpiresAt({ ...status, codeExpiresAtMs: null }, "192.168.88.51", {
+      "192.168.88.51": { code: "123456", expiresAt: now + 90_000 }
+    })).toBeNull();
+    expect(getActivePairingHosts(status, {}, now)).toEqual(["192.168.88.49", "192.168.88.51"]);
+    expect(getActivePendingItems(status, now).map((item) => item.id)).toEqual(["d2"]);
+    /* 1 条未过期配对申请(.49) + 1 条有效临时码(.51) + 1 条未过期审批(d2) = 3 */
+    expect(getPendingActionCount(status, now)).toBe(3);
+    expect(hasAnyActiveSecurityDeadline(status, {})).toBe(true);
+    expect(hasAnyActiveSecurityDeadline({
+      ...status,
+      pairingExpiresAtMs: undefined,
+      codeExpiresAtMs: undefined,
+      pending: [{ peer: "p1", host: "192.168.88.42", id: "d2", busid: "2-1", name: "旧版无计时" }],
+      peers: [{ peer: "p1", host: "192.168.88.42", policies: { d1: "once" } }]
+    }, {})).toBe(false);
   });
 });

@@ -24,7 +24,26 @@ fn setup_socket(tcp: &TcpStream) -> Result<()> {
 #[serde(deny_unknown_fields)]
 pub(super) enum Query {
     List,
-    Import { id: String },
+    Import {
+        id: String,
+    },
+    Begin {
+        id: String,
+        selection: String,
+    },
+    Check {
+        selection: String,
+        ticket: String,
+    },
+    Cancel {
+        selection: String,
+        ticket: String,
+    },
+    Resume {
+        id: String,
+        selection: String,
+        ticket: String,
+    },
 }
 
 /** 对端只获得设备摘要，实例路径、序列号与操作参数不转发。 */
@@ -34,6 +53,9 @@ pub(super) struct Summary {
     pub busid: String,
     pub product: String,
     pub name: String,
+    /** 旧版摘要缺少该字段时保留手动授权路径，不能根据广播版本推断权限。 */
+    #[serde(default)]
+    pub approval: bool,
 }
 
 /** 不接收远程自由格式错误消息，避免伪造桌面操作指引。 */
@@ -41,14 +63,19 @@ pub(super) struct Summary {
 pub(super) enum Reply {
     Devices(Vec<Summary>),
     Ready,
+    Waiting(String),
+    Pending,
+    Approved,
+    Cancelled,
     Error(String),
 }
 
 /** 只映射已知的远端错误，不透传协议外的数据。 */
 fn denied(code: &str) -> crate::IpcErrorPayload {
     match code {
+        "APPROVAL_EXPIRED" => policy::expired(),
         "APPROVAL_REQUIRED" => fail(code, "已向共享电脑申请授权。同意后请再次点击接入。"),
-        "ALREADY_CLAIMED" => fail(code, "该设备正在使用。"),
+        "ALREADY_CLAIMED" => fail(code, "该设备正在使用或已有待处理的接入申请。"),
         "PERMISSION_DENIED" => fail(code, "共享电脑已拒绝此设备的访问。"),
         "SHARING_PAUSED" => fail(code, "共享电脑已暂停共享，请在对方恢复后重试。"),
         "DEVICE_GONE" => gone(),
@@ -245,13 +272,41 @@ pub(super) async fn list(hub: &Hub, host: Ipv4Addr) -> Result<Vec<Device>> {
         .collect())
 }
 
-/** 重新查找后再申请独占权，只有批准成功才允许创建本地代理和调驱动。 */
+/** 等待只返回票据，已批准才允许创建本地代理和调驱动。 */
+pub(super) enum Import {
+    Waiting(String),
+    Ready(Box<(String, Tunnel, Device)>),
+}
+
+/** 在已配对的加密连接上仅查询或取消原申请，不执行列表刷新、导入和驱动命令。 */
+pub(super) async fn approval(
+    hub: &Hub,
+    host: Ipv4Addr,
+    selection: String,
+    ticket: String,
+    cancel: bool,
+) -> Result<Value> {
+    let req = if cancel {
+        Query::Cancel { selection, ticket }
+    } else {
+        Query::Check { selection, ticket }
+    };
+    match (cancel, query(hub, host, req).await?.2) {
+        (true, Reply::Cancelled) => Ok(json!(true)),
+        (false, Reply::Pending) => Ok(json!("waiting")),
+        (false, Reply::Approved) => Ok(json!("approved")),
+        _ => Err(offline()),
+    }
+}
+
+/** 显式接入与批准后的续接都复核原设备，续接绝不降级为重新申请。 */
 pub(super) async fn request(
     hub: &Hub,
     host: Ipv4Addr,
     id: &str,
     ports: &[inventory::Port],
-) -> Result<(String, Tunnel, Device)> {
+    ticket: Option<&str>,
+) -> Result<Import> {
     let (peer, items) = entries(hub, host).await?;
     let item = items
         .into_iter()
@@ -264,18 +319,34 @@ pub(super) async fn request(
     {
         return Err(fail("ALREADY_CLAIMED", "此设备已接入。"));
     }
-    let (verified, tls, Reply::Ready) = query(hub, host, Query::Import { id: item.id }).await?
-    else {
-        return Err(offline());
+    let request = match (ticket, item.approval) {
+        (Some(t), true) => Query::Resume {
+            id: item.id,
+            selection: id.into(),
+            ticket: t.into(),
+        },
+        (Some(_), false) => return Err(policy::expired()),
+        (None, true) => Query::Begin {
+            id: item.id,
+            selection: id.into(),
+        },
+        (None, false) => Query::Import { id: item.id },
     };
+    let (verified, tls, reply) = query(hub, host, request).await?;
     if verified != peer {
         return Err(unpaired());
     }
-    Ok((
-        peer,
-        tls,
-        inventory::secured(id.into(), item.busid, item.product, item.name),
-    ))
+    match reply {
+        Reply::Waiting(t) if item.approval && ticket.is_none() && digest(&t) => {
+            Ok(Import::Waiting(t))
+        }
+        Reply::Ready => Ok(Import::Ready(Box::new((
+            peer,
+            tls,
+            inventory::secured(id.into(), item.busid, item.product, item.name),
+        )))),
+        _ => Err(offline()),
+    }
 }
 
 /** 原生驱动状态是设备身份来源。禁止仅根据远端提供的 BUSID 选择设备。 */
@@ -305,6 +376,7 @@ async fn shared(hub: &Hub, peer: &str) -> Result<Vec<Summary>> {
             id: d.id,
             busid: d.busid,
             product: d.vid_pid,
+            approval: true,
             name: d.name.chars().filter(|c| !c.is_control()).collect(),
         })
         .collect())
@@ -359,13 +431,36 @@ async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
         return Ok(());
     };
     let setup = async {
-        let items = shared(hub, &peer).await?;
-        let id = match query {
+        /* 查询和取消只访问内存。审批通过也不会在查询时分配租约或触发驱动。 */
+        let (id, selection, ticket) = match query {
             Query::List => {
-                return Ok::<_, crate::IpcErrorPayload>(Setup::Control(Reply::Devices(items)))
+                return Ok::<_, crate::IpcErrorPayload>(Setup::Control(Reply::Devices(
+                    shared(hub, &peer).await?,
+                )))
             }
-            Query::Import { id } => id,
+            Query::Check { selection, ticket } => {
+                let decision = hub.lock().decision(&peer, &selection, &ticket, false)?;
+                let reply = match decision {
+                    Policy::Ask => Reply::Pending,
+                    Policy::Always | Policy::Once => Reply::Approved,
+                    Policy::Deny => Reply::Error("PERMISSION_DENIED".into()),
+                };
+                return Ok(Setup::Control(reply));
+            }
+            Query::Cancel { selection, ticket } => {
+                hub.lock().decision(&peer, &selection, &ticket, true)?;
+                return Ok(Setup::Control(Reply::Cancelled));
+            }
+            Query::Import { id } => (id, None, None),
+            Query::Begin { id, selection } if digest(&selection) => (id, Some(selection), None),
+            Query::Resume {
+                id,
+                selection,
+                ticket,
+            } if digest(&selection) && digest(&ticket) => (id, Some(selection), Some(ticket)),
+            _ => return Err(policy::expired()),
         };
+        let items = shared(hub, &peer).await?;
         let d = items.into_iter().find(|d| d.id == id).ok_or_else(gone)?;
         let isolated = tokio::task::spawn_blocking(hub.driver.isolated)
             .await
@@ -378,8 +473,21 @@ async fn incoming(hub: &Hub, tcp: TcpStream, ip: Ipv4Addr) -> Result<()> {
             busid: d.busid,
             name: d.name,
         };
-        let auth = hub.edit(|s| s.claim(&item))?;
-        Ok(Setup::Stream(item, d.product, auth.0, auth.1))
+        /* 首次申请与签发票据必须原子完成，避免共享端先点同意造成状态丢失。 */
+        hub.edit(|s| {
+            let auth = match (selection, ticket) {
+                (Some(key), Some(t)) => s.resume(&item, &key, &t)?,
+                (Some(key), None) => match s.claim(&item) {
+                    Err(e) if e.code == "APPROVAL_REQUIRED" => {
+                        return Ok(Setup::Control(Reply::Waiting(s.track(&item, key)?)));
+                    }
+                    result => result?,
+                },
+                (None, None) => s.claim(&item)?,
+                _ => return Err(policy::expired()),
+            };
+            Ok(Setup::Stream(item, d.product, auth.0, auth.1))
+        })
     };
     let reply = match timeout(Duration::from_secs(18), setup)
         .await

@@ -87,7 +87,7 @@ fn with_device_access<T>(
     let busy = || agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。");
     let _slot = match command {
         "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" | "PEER_VERSION"
-        | "RECOVERY_LIST" | "DISMISS_RECOVERY" | "SECURITY_STATUS" => {
+        | "RECOVERY_LIST" | "DISMISS_RECOVERY" | "SECURITY_STATUS" | "CHECK_APPROVAL" => {
             READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok())
         }
         "DISCOVER_HOSTS" => DISCOVERY_LOCK.try_lock().ok(),

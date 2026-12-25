@@ -118,15 +118,20 @@ pub(super) async fn proxy(
 }
 
 /** 只启动一次 usbip-win2，禁用驱动自动重试。端口回读必须匹配活跃隧道及原远端接口。 */
-pub(in crate::agent) fn connect(host: Ipv4Addr, id: String) -> Result<Value> {
+pub(in crate::agent) fn connect(host: Ipv4Addr, id: String, ticket: Option<&str>) -> Result<Value> {
     let svc = service()?;
     if !digest(&id) {
         return Err(gone());
     }
     let before = ports(&Native)?;
-    let (peer, tls, device) = svc
+    /* 待批准时立即归还常驻管道和硬件锁，不创建本地代理或启动接入工具。 */
+    let (peer, tls, device) = match svc
         .runtime
-        .block_on(network::request(&svc.hub, host, &id, &before))?;
+        .block_on(network::request(&svc.hub, host, &id, &before, ticket))?
+    {
+        network::Import::Waiting(t) => return Ok(json!({"ticket":t})),
+        network::Import::Ready(ready) => *ready,
+    };
     let same = |p: &&inventory::Port| p.host == Some(host) && p.busid == device.busid;
     let listener = svc
         .runtime

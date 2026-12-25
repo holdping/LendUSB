@@ -2,7 +2,7 @@
 
 ## PortBridge 桌面应用
 
-PortBridge 0.4.0 Windows 联调版支持电脑配对、按设备授权、双向认证和加密传输。共享端需要运行[带端口隔离的安装器](docs/integration/windows-secure-install.md)，接入端也需要升级。原有设备绑定不会自动撤销，升级前请先断开旧连接，停止共享并退出托盘。详见[安全共享接口和边界](docs/api/desktop-0.4.md)。
+PortBridge 0.4.3 Windows 联调版支持电脑配对、按设备授权、双向认证和加密传输。配对后可直接查找设备，点击接入才申请授权。主动断开后，可在「已接入设备」页[重新接入原设备](docs/ui/quickstart-flow.md#连接与释放)。共享端的「安全管理」会分别显示配对和接入审批的剩余时间。两端都使用 0.4.1 或更新版本时，共享端同意即可继续本次接入。共享端需要运行[带端口隔离的安装器](docs/integration/windows-secure-install.md)。原有设备绑定不会自动撤销，升级前请先断开旧连接，停止共享并退出托盘。详见[安全共享接口和边界](docs/api/desktop-0.4.md)。
 
 Windows x64 可以用[驱动集成安装包](docs/integration/windows-installer.md)在两台电脑上安装桌面版及对应驱动。两端均使用 0.1.2 或更新版本时，PortBridge 不按型号或 USB 类别限制共享和接入。请在可信网络内[逐台选择并确认](docs/ui/quickstart-flow.md)。实际可用性取决于两端的 USB/IP 驱动和接入端的设备驱动。
 

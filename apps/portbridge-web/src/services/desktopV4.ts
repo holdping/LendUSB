@@ -10,6 +10,8 @@ export interface TrustedPeer {
   peer: string;
   host: string;
   policies: Record<string, AccessPolicy>;
+  /** 0.4.2 起按设备摘要返回已批准但尚未使用的单次许可截止时间，单位为 Unix 毫秒。 */
+  onceExpiresAtMs?: Record<string, number>;
 }
 /** 每个申请与唯一的设备摘要绑定。关闭授权弹窗不隐式批准。 */
 export interface DeviceAccess {
@@ -18,6 +20,8 @@ export interface DeviceAccess {
   id: string;
   busid: string;
   name: string;
+  /** 仅待审批行有截止时间，已连接设备没有审批倒计时。 */
+  expiresAtMs?: number;
 }
 /** 这里仅返回脱敏记录，时间为 Unix 秒。guarded 仅描述本机共享端口隔离。 */
 export interface SecurityStatus {
@@ -28,8 +32,12 @@ export interface SecurityStatus {
   autostart: boolean;
   peers: TrustedPeer[];
   pairing: string[];
+  /** 按来源 IP 返回待处理配对申请的截止时间，缺省表示旧 Agent 无计时信息。 */
+  pairingExpiresAtMs?: Record<string, number>;
   /** 同时只有一个有效码。过期、配对、撤销或重启时为 null，不在快照下发码值。 */
   codeHost?: string | null;
+  /** 临时码的独立截止时间，单位为 Unix 毫秒，与 codeHost 同时有效。 */
+  codeExpiresAtMs?: number | null;
   pending: DeviceAccess[];
   active: DeviceAccess[];
   events: Array<{ time: number; action: string; host: string; busid: string }>;
@@ -39,7 +47,7 @@ export interface SecurityStatus {
 export const desktopV4 = {
   status: () => call<SecurityStatus>("SECURITY_STATUS", {}),
   request: (host: string) => call<boolean>("PAIR_REQUEST", { host }),
-  open: (host: string) => call<{code: string; expiresIn: number}>("PAIR_OPEN", { host }),
+  open: (host: string) => call<{code: string; expiresIn: number; expiresAtMs?: number}>("PAIR_OPEN", { host }),
   cancel: (host: string) => call<boolean>("PAIR_CANCEL", { host }),
   pair: (host: string, code: string) => call<boolean>("PAIR_CONNECT", { host, code }),
   policy: (peer: string, id: string, policy: AccessPolicy) => call<boolean>("SET_POLICY", { peer, id, policy }),

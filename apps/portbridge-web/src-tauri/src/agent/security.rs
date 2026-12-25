@@ -16,6 +16,15 @@ pub(super) enum Policy {
     Deny,
 }
 
+/** 只对原始私网目标及完整设备摘要续接。票据只在当前申请有效期内使用。 */
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ApprovalRef {
+    pub host: Ipv4Addr,
+    pub id: String,
+    pub ticket: String,
+}
+
 /** 安全设置从不接受客户端提供的证书、程序路径、规则或自由文本。 */
 #[derive(Deserialize)]
 #[serde(
@@ -26,6 +35,9 @@ pub(super) enum Policy {
 )]
 pub(super) enum Action {
     SecurityStatus {},
+    CheckApproval(ApprovalRef),
+    CancelClaim(ApprovalRef),
+    ResumeClaim(ApprovalRef),
     PairRequest {
         host: Ipv4Addr,
     },
@@ -71,6 +83,9 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
     if !matches!(
         command,
         "SECURITY_STATUS"
+            | "CHECK_APPROVAL"
+            | "CANCEL_CLAIM"
+            | "RESUME_CLAIM"
             | "PAIR_REQUEST"
             | "PAIR_OPEN"
             | "PAIR_CANCEL"
@@ -90,6 +105,9 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
     let action: Action =
         serde_json::from_value(json!({"command":command,"payload":payload})).map_err(|_| bad())?;
     let valid = match &action {
+        Action::CheckApproval(a) | Action::CancelClaim(a) | Action::ResumeClaim(a) => {
+            a.host.is_private() && digest(&a.id) && digest(&a.ticket)
+        }
         Action::PairConnect { host, code } => {
             host.is_private() && code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit())
         }

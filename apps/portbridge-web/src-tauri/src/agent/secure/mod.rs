@@ -267,13 +267,12 @@ fn open(s: &mut State, host: Ipv4Addr) -> Result<Value> {
     };
     let code = format!("{number:06}");
     s.requests.remove(&host);
-    s.code = Some((
-        host,
-        code.clone(),
-        Instant::now() + Duration::from_secs(120),
-        3,
-    ));
-    Ok(json!({"code":code,"expiresIn":120}))
+    /* 前端首次显示和后续快照共用同一截止点，管道排队时间不能延长配对码寿命。 */
+    let ttl = Duration::from_secs(120);
+    let deadline = Instant::now() + ttl;
+    s.code = Some((host, code.clone(), deadline, 3));
+    let expires_at_ms = policy::SnapshotClock::capture().expires_at(deadline);
+    Ok(json!({"code":code,"expiresIn":ttl.as_secs(),"expiresAtMs":expires_at_ms}))
 }
 
 /** 共享前现场重新核对防火墙。检查只读，不修改系统或提权。 */
@@ -292,6 +291,22 @@ pub(super) fn execute(action: Action) -> Result<Value> {
     let svc = service()?;
     let hub = &svc.hub;
     match action {
+        Action::CheckApproval(a) | Action::CancelClaim(a) | Action::ResumeClaim(a)
+            if inventory::addresses().contains(&a.host) =>
+        {
+            return Err(fail("INVALID_ARGUMENT", "请选择另一台电脑。"));
+        }
+        Action::CheckApproval(a) => {
+            return svc
+                .runtime
+                .block_on(network::approval(hub, a.host, a.id, a.ticket, false));
+        }
+        Action::CancelClaim(a) => {
+            return svc
+                .runtime
+                .block_on(network::approval(hub, a.host, a.id, a.ticket, true));
+        }
+        Action::ResumeClaim(a) => return connect(a.host, a.id, Some(&a.ticket)),
         Action::SecurityStatus {} => {
             return Ok(hub
                 .lock()

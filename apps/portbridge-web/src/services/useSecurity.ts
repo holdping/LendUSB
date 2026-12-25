@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { desktopV4, type AccessPolicy, type SecurityStatus } from "./desktopV4";
 import {
   describeSecurityError,
+  hasAnyActiveSecurityDeadline,
   isValidPairingCode,
   reconcileOpenCodes,
   type SecurityErrorInfo
@@ -38,13 +39,35 @@ export function useSecurity(enabled: boolean, connected: boolean) {
   const activeRef = useRef(active);
   activeRef.current = active;
 
-  /** 主动只读拉取一次安全共享快照，并按后端 codeHost 同步擦除已失效的内存配对码。 */
+  /** 定时器与窗口恢复共用一次时钟校准，不依赖后续 IPC 成功就能抹去过期码。 */
+  const updateClock = useCallback(() => {
+    const now = Date.now();
+    setNowMs(now);
+    setOpenCodes((prev) => {
+      const entries = Object.entries(prev);
+      if (!entries.some(([, item]) => item.expiresAt <= now)) return prev;
+      return Object.fromEntries(entries.filter(([, item]) => item.expiresAt > now));
+    });
+  }, []);
+
+  /** 主动只读拉取一次安全共享快照，校准当前时钟并按后端 codeHost / codeExpiresAtMs 擦除失效码。 */
   const fetchSnapshot = useCallback(async (token: number, expectedSession: number) => {
     try {
       const snapshot = await desktopV4.status();
       if (token === sequence.current && expectedSession === session.current) {
+        const now = Date.now();
+        setNowMs(now);
         setStatus(snapshot);
-        setOpenCodes((prev) => reconcileOpenCodes(prev, snapshot));
+        setOpenCodes((prev) => {
+          if (
+            "codeExpiresAtMs" in snapshot &&
+            (snapshot.codeExpiresAtMs === null ||
+              (typeof snapshot.codeExpiresAtMs === "number" && snapshot.codeExpiresAtMs <= now))
+          ) {
+            return Object.keys(prev).length > 0 ? {} : prev;
+          }
+          return reconcileOpenCodes(prev, snapshot);
+        });
         setPollError(null);
       }
     } catch (reason) {
@@ -74,11 +97,12 @@ export function useSecurity(enabled: boolean, connected: boolean) {
     let loopId = 0;
     const currentSession = session.current;
 
-    /** 可见性变化时重建轮询，隐藏 WebView 不持续访问管道；写入期间跳过发请求但保持定时循环存活。 */
+    /** 可见性变化时立即校准时钟并擦除过期内存码（不等 IPC 返回），随后重建轮询。 */
     function resume() {
       const myLoop = ++loopId;
       window.clearTimeout(timer);
       if (!alive || document.hidden) return;
+      updateClock();
       const tick = async () => {
         if (!opLock.current) {
           const reqToken = ++sequence.current;
@@ -99,30 +123,15 @@ export function useSecurity(enabled: boolean, connected: boolean) {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [active, fetchSnapshot]);
+  }, [active, fetchSnapshot, updateClock]);
 
-  /** 存在临时配对码时每秒刷新倒计时，并在到期时立刻从内存中擦除配对码。 */
-  const hasOpenCodes = Object.keys(openCodes).length > 0;
+  /** 存在任意有效截止时间时每秒刷新时钟，跨轮询与切页不重置，并即时擦除到期内存配对码。 */
+  const hasAnyDeadline = hasAnyActiveSecurityDeadline(status, openCodes);
   useEffect(() => {
-    if (!active || !hasOpenCodes) return;
-    const timer = window.setInterval(() => {
-      const now = Date.now();
-      setNowMs(now);
-      setOpenCodes((prev) => {
-        let changed = false;
-        const next: Record<string, OpenPairingCode> = {};
-        for (const [host, item] of Object.entries(prev)) {
-          if (item.expiresAt > now) {
-            next[host] = item;
-          } else {
-            changed = true;
-          }
-        }
-        return changed ? next : prev;
-      });
-    }, 1000);
+    if (!active || !hasAnyDeadline) return;
+    const timer = window.setInterval(updateClock, 1000);
     return () => window.clearInterval(timer);
-  }, [active, hasOpenCodes]);
+  }, [active, hasAnyDeadline, updateClock]);
 
   /** 通用串行写入包装器，成功后立即重新读取 SECURITY_STATUS。 */
   const runWrite = useCallback(
@@ -179,7 +188,7 @@ export function useSecurity(enabled: boolean, connected: boolean) {
     [runWrite]
   );
 
-  /** A 端同意配对申请，将临时 6 位码和过期时间仅保存在内存中。 */
+  /** A 端同意配对申请，优先采用后端绝对截止时间 expiresAtMs，临时码仅驻留内存。 */
   const openPairing = useCallback(
     async (host: string) => {
       const result = await runWrite(
@@ -189,12 +198,17 @@ export function useSecurity(enabled: boolean, connected: boolean) {
             ? res.expiresIn
             : DEFAULT_PAIR_TTL_SEC;
           const now = Date.now();
+          const expiresAt =
+            typeof res.expiresAtMs === "number" && Number.isFinite(res.expiresAtMs) && res.expiresAtMs > 0
+              ? res.expiresAtMs
+              : now + ttlSec * 1000;
           setNowMs(now);
           setOpenCodes((prev) => ({
             ...prev,
-            [host]: { code: res.code, expiresAt: now + ttlSec * 1000 }
+            [host]: { code: res.code, expiresAt }
           }));
-          return `已为 ${host} 生成临时配对码，${ttlSec} 秒后自动失效。`;
+          /* 由临时码高亮行直接承担成功反馈，不额外保留易残留的绿色通知条。 */
+          return "";
         }
       );
       return result.ok;

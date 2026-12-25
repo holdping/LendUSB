@@ -378,7 +378,7 @@ fn pipe_timeout(command: &str) -> Option<u64> {
     match command {
         "PEER_VERSION" | "DISCOVER_HOSTS" | "DEVICE_LIST" => None,
         "REMOTE_LIST" | "DIAGNOSE" | "PORT_LIST" if !cfg!(windows) => None,
-        "CLAIM" if cfg!(windows) => Some(120),
+        "CLAIM" | "RESUME_CLAIM" if cfg!(windows) => Some(120),
         "STATUS" | "RECOVERY_LIST" | "DISMISS_RECOVERY" => Some(12),
         _ => Some(75),
     }
@@ -397,6 +397,7 @@ fn independent_reads_and_write_deadline() {
 #[test]
 fn write_covers_monitor_and_confirmation() {
     assert!(pipe_timeout("CLAIM").unwrap() > 8 + 9 + 6 * 8 + 2);
+    assert_eq!(pipe_timeout("RESUME_CLAIM"), pipe_timeout("CLAIM"));
 }
 
 /** 无会话状态的读取使用独立阻塞线程，保留网关读锁、参数白名单和工具超时。 */
@@ -431,7 +432,7 @@ fn handle(raw: &[u8]) -> Result<Value> {
         .map_err(|_| fail("INVALID_ARGUMENT", "无法读取本地 IPC 请求。"))?;
     let _guard = if matches!(
         req.command.as_str(),
-        "CLAIM" | "RELEASE" | "EXPORT_DEVICE" | "UNEXPORT_DEVICE"
+        "CLAIM" | "RESUME_CLAIM" | "RELEASE" | "EXPORT_DEVICE" | "UNEXPORT_DEVICE"
     ) {
         Native.tracker().map(|t| t.1.lock().unwrap())
     } else {

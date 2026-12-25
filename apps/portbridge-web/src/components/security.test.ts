@@ -93,6 +93,17 @@ describe("SecurityAttentionBanner", () => {
     expect(html).toContain("2 个设备接入审批");
     expect(html).toContain("前往处理");
     expect(html).toContain("role=\"alert\"");
+    expect(html).not.toContain("60 秒");
+
+    const disabledHtml = renderToStaticMarkup(
+      createElement(SecurityAttentionBanner, {
+        pairingCount: 1,
+        pendingCount: 0,
+        disabled: true,
+        onOpen: vi.fn()
+      })
+    );
+    expect(disabledHtml).toContain("disabled=\"\"");
   });
 });
 
@@ -130,10 +141,14 @@ describe("SecurityView 三个子视图", () => {
     expect(html).toContain("192.168.88.49");
     expect(html).toContain("482910");
     expect(html).toContain("120 秒");
+    /* 临时码剩余秒数仅显示一次，避免标题旁与提示框内重复 */
+    expect((html.match(/剩余 120 秒/g) ?? []).length).toBe(1);
     expect(html).toContain("临时显示");
+    expect(html).toContain("自动继续本次接入");
+    expect(html).toContain("手动重试");
     expect(html).toContain("SanDisk USB 大容量存储");
     expect(html).toContain("卸载卷");
-    expect(html).toContain("仅本次（60 秒）");
+    expect(html).toContain("仅本次");
     expect(html).toContain("始终允许");
     expect(html).toContain("拒绝");
     expect(html).toContain("正在使用");
@@ -190,6 +205,136 @@ describe("SecurityView 三个子视图", () => {
     expect(html).toContain("恢复安全共享");
     expect(html).toContain("登录自启");
   });
+
+  it("仅 USB 接入审批时不显示配对码文案，并分别显示真实倒计时与批准后 60 秒期", () => {
+    const now = 1_000_000;
+    const onlyApprovalHtml = renderToStaticMarkup(
+      createElement(SecurityView, {
+        ...baseProps,
+        openCodes: {},
+        nowMs: now,
+        status: {
+          ...SAMPLE_STATUS,
+          pairing: [],
+          codeHost: null,
+          codeExpiresAtMs: null,
+          pending: [
+            {
+              peer: "peer-win-b-00112233",
+              host: "192.168.88.42",
+              id: "dev-disk-9",
+              busid: "2-1",
+              name: "SanDisk USB 大容量存储",
+              expiresAtMs: now + 95_000
+            }
+          ],
+          peers: [
+            {
+              peer: "peer-win-b-00112233",
+              host: "192.168.88.42",
+              policies: { "dev-pad-1": "once" },
+              onceExpiresAtMs: { "dev-pad-1": now + 42_000 }
+            }
+          ]
+        }
+      })
+    );
+    expect(onlyApprovalHtml).not.toContain("临时配对码");
+    expect(onlyApprovalHtml).not.toContain("120 秒");
+    expect(onlyApprovalHtml).toContain("剩余 95 秒");
+    expect(onlyApprovalHtml).toContain("剩余 42 秒");
+    /* 单次许可已经在倒计时，下拉框不应在实际剩余秒数旁再显示固定的 60 秒。 */
+    expect(onlyApprovalHtml).not.toContain("仅本次（60 秒）");
+    const urgentSectionHtml = onlyApprovalHtml.split("正在使用")[0] ?? "";
+    expect((urgentSectionHtml.match(/60 秒/g) ?? []).length).toBe(1);
+
+    /* 旧 Agent 无 expiresAtMs 时不得伪造任何剩余秒数 */
+    const legacyHtml = renderToStaticMarkup(
+      createElement(SecurityView, {
+        ...baseProps,
+        openCodes: {},
+        nowMs: now,
+        status: {
+          ...SAMPLE_STATUS,
+          pairing: ["192.168.88.49"],
+          pending: [
+            {
+              peer: "peer-win-b-00112233",
+              host: "192.168.88.42",
+              id: "dev-disk-9",
+              busid: "2-1",
+              name: "无计时手柄"
+            }
+          ]
+        }
+      })
+    );
+    expect(legacyHtml).not.toContain("剩余 120 秒");
+    expect(legacyHtml).not.toContain("申请剩余");
+
+    /* 刷新页面后后端保留 codeHost/codeExpiresAtMs 但内存无码值：显示剩余时间与重新生成引导 */
+    const refreshedCodeHtml = renderToStaticMarkup(
+      createElement(SecurityView, {
+        ...baseProps,
+        openCodes: {},
+        nowMs: now,
+        status: {
+          ...SAMPLE_STATUS,
+          pairing: [],
+          pending: [],
+          codeHost: "192.168.88.49",
+          codeExpiresAtMs: now + 73_000
+        }
+      })
+    );
+    expect(refreshedCodeHtml).toContain("剩余 73 秒");
+    expect(refreshedCodeHtml).toContain("重新生成");
+    expect(refreshedCodeHtml).not.toContain("482910");
+
+    /* 过期码与过期审批均禁用操作按钮，不允许对已移除申请重新生成 */
+    const expiredHtml = renderToStaticMarkup(
+      createElement(SecurityView, {
+        ...baseProps,
+        openCodes: {},
+        nowMs: now,
+        status: {
+          ...SAMPLE_STATUS,
+          pairing: ["192.168.88.49"],
+          pairingExpiresAtMs: { "192.168.88.49": now - 1_000 },
+          pending: [
+            {
+              peer: "peer-win-b-00112233",
+              host: "192.168.88.42",
+              id: "dev-disk-9",
+              busid: "2-1",
+              name: "过期手柄",
+              expiresAtMs: now - 500
+            }
+          ]
+        }
+      })
+    );
+    expect(expiredHtml).toContain("已过期");
+    expect(expiredHtml).toContain("disabled=\"\"");
+
+    const expiredCodeHtml = renderToStaticMarkup(
+      createElement(SecurityView, {
+        ...baseProps,
+        openCodes: {},
+        nowMs: now,
+        status: {
+          ...SAMPLE_STATUS,
+          pairing: [],
+          pending: [],
+          codeHost: "192.168.88.49",
+          codeExpiresAtMs: now - 1_000
+        }
+      })
+    );
+    expect(expiredCodeHtml).toContain("临时码已过期");
+    expect(expiredCodeHtml).toContain("disabled=\"\"");
+    expect(expiredCodeHtml).not.toContain("重新生成</button>");
+  });
 });
 
 describe("PairAssistantPanel 与 PeerVersion 0.4 安全文案", () => {
@@ -228,9 +373,32 @@ describe("PairAssistantPanel 与 PeerVersion 0.4 安全文案", () => {
       })
     );
     expect(approvalHtml).toContain("等待对方同意");
-    expect(approvalHtml).toContain("不会自动重放");
+    expect(approvalHtml).toContain("无需重新扫描");
+    expect(approvalHtml).toContain("0.4.1");
     expect(approvalHtml).toContain("更换电脑");
     expect(approvalHtml).not.toContain("查看安全管理");
+
+    const waitingHtml = renderToStaticMarkup(
+      createElement(PairAssistantPanel, {
+        host: "192.168.88.21",
+        mode: "waiting_approval",
+        requested: false,
+        busy: false,
+        errorText: "",
+        deviceLabel: "XBOX 360 手柄",
+        waitStatus: "waiting",
+        remainingSec: 112,
+        onCancelWait: vi.fn(),
+        onRequestPair: vi.fn(),
+        onSubmitCode: vi.fn(),
+        onRecheck: vi.fn()
+      })
+    );
+    expect(waitingHtml).toContain("XBOX 360 手柄");
+    expect(waitingHtml).toContain("自动接入");
+    expect(waitingHtml).toContain("112 秒");
+    expect(waitingHtml).toContain("取消");
+    expect(waitingHtml).not.toContain("查看安全管理");
 
     const deniedHtml = renderToStaticMarkup(
       createElement(PairAssistantPanel, {
@@ -247,6 +415,40 @@ describe("PairAssistantPanel 与 PeerVersion 0.4 安全文案", () => {
     );
     expect(deniedHtml).toContain("对方已拒绝访问");
     expect(deniedHtml).not.toContain("等待对方同意");
+
+    const deniedWithList = renderToStaticMarkup(
+      createElement(PairAssistantPanel, {
+        host: "192.168.88.21",
+        mode: "access_denied",
+        requested: false,
+        busy: false,
+        hasDeviceList: true,
+        errorText: "共享电脑已拒绝此设备的访问。",
+        onRequestPair: vi.fn(),
+        onSubmitCode: vi.fn(),
+        onRecheck: vi.fn(),
+        onClearHost: vi.fn()
+      })
+    );
+    expect(deniedWithList).toContain("对方已拒绝访问");
+    expect(deniedWithList).not.toContain("重新查找");
+
+    const expiredWithList = renderToStaticMarkup(
+      createElement(PairAssistantPanel, {
+        host: "192.168.88.21",
+        mode: "approval_expired",
+        requested: false,
+        busy: false,
+        hasDeviceList: true,
+        errorText: "",
+        onRequestPair: vi.fn(),
+        onSubmitCode: vi.fn(),
+        onRecheck: vi.fn(),
+        onClearHost: vi.fn()
+      })
+    );
+    expect(expiredWithList).toContain("授权等待已超时");
+    expect(expiredWithList).not.toContain("重新查找");
 
     const pausedHtml = renderToStaticMarkup(
       createElement(PairAssistantPanel, {
@@ -364,5 +566,92 @@ describe("PairAssistantPanel 与 PeerVersion 0.4 安全文案", () => {
     expect(html).toContain("disabled=\"\"");
     expect(html).toContain("强制加密");
     expect(html).not.toContain("原生 USB/IP 未加密");
+  });
+
+  it("QuickStartView 在等待授权与正在接入态将选中设备状态与右侧按钮文案更新为等待同意/正在接入", () => {
+    const waitingHtml = renderToStaticMarkup(
+      createElement(QuickStartView, {
+        role: "connect",
+        devices: [
+          {
+            id: "d-wait",
+            name: "测试手柄",
+            busid: "1-2",
+            vidPid: "045e:028e",
+            allowed: true,
+            forced: false,
+            state: "remote",
+            client: null
+          }
+        ],
+        selectedId: "d-wait",
+        disabled: true,
+        approvalWaitDeviceId: "d-wait",
+        approvalWaitStatus: "waiting",
+        status: {
+          platform: "WINDOWS",
+          appVersion: "0.4.1",
+          addresses: ["192.168.88.12"],
+          hostTool: true,
+          clientTool: true,
+          connected: true,
+          endpoint: "stdio://usbbridge-agent",
+          protocolVersion: 1,
+          note: ""
+        },
+        address: "192.168.88.51",
+        source: "192.168.88.51",
+        noClient: "",
+        onSelect: vi.fn(),
+        onRequest: vi.fn(),
+        onAddress: vi.fn(),
+        onSearch: vi.fn()
+      })
+    );
+    expect(waitingHtml).toContain("等待同意");
+    expect(waitingHtml).not.toContain("可接入");
+    expect(waitingHtml).not.toContain("接入到本机");
+
+    const resumingHtml = renderToStaticMarkup(
+      createElement(QuickStartView, {
+        role: "connect",
+        devices: [
+          {
+            id: "d-wait",
+            name: "测试手柄",
+            busid: "1-2",
+            vidPid: "045e:028e",
+            allowed: true,
+            forced: false,
+            state: "remote",
+            client: null
+          }
+        ],
+        selectedId: "d-wait",
+        disabled: true,
+        approvalWaitDeviceId: "d-wait",
+        approvalWaitStatus: "resuming",
+        status: {
+          platform: "WINDOWS",
+          appVersion: "0.4.1",
+          addresses: ["192.168.88.12"],
+          hostTool: true,
+          clientTool: true,
+          connected: true,
+          endpoint: "stdio://usbbridge-agent",
+          protocolVersion: 1,
+          note: ""
+        },
+        address: "192.168.88.51",
+        source: "192.168.88.51",
+        noClient: "",
+        onSelect: vi.fn(),
+        onRequest: vi.fn(),
+        onAddress: vi.fn(),
+        onSearch: vi.fn()
+      })
+    );
+    expect(resumingHtml).toContain("正在接入");
+    expect(resumingHtml).not.toContain("可接入");
   });
 });

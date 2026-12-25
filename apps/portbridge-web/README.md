@@ -48,11 +48,13 @@ $env:NODE_PATH = Join-Path $tools "node_modules"
 node tests/desktop-live.cjs
 ```
 
-此测试检查快速切页、过期响应、设备移除、确认期间暂停刷新、断网恢复、单次接入、历史删除与窄窗口布局。实际驱动兼容性、局域网广播和 TCP 连通性另按[双机快速开始](../../docs/ui/quickstart-flow.md)检查。
+此测试检查快速切页、过期响应、设备移除、确认期间暂停刷新、断网恢复、单次接入、断开后原页重新接入、原页等待或取消审批、历史删除与窄窗口布局。实际驱动兼容性、局域网广播和 TCP 连通性另按[双机快速开始](../../docs/ui/quickstart-flow.md)检查。
 
 ## 代码入口
 
-Windows 0.4.0 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts 调用常驻 Agent。首次配对后仍需按设备授权。旧版可被发现，无法建立安全连接时不会自动退回原生直连。退出托盘会断开加密隧道。升级共享电脑时请勾选[共享组件](../../docs/integration/windows-secure-install.md)。
+Windows 0.4.3 的[重新接入](../../docs/api/desktop-0.4.md#主动断开后重新接入)由 `src/services/reconnect.ts` 根据成功接入和主动断开的端口回读生成。快捷项只在本窗口内保留，不能从 `deviceMemory.ts` 还原。刷新页面数据不会主动发起接入。
+
+Windows 0.4.2 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts 调用常驻 Agent，按本机返回的截止时间展示倒计时。配对后查找设备不申请授权。双方使用 0.4.1 或更新版本时，desktopAgent.ts 在接入获批后用原申请继续一次。旧版可被发现，无法建立安全连接时不会自动退回原生直连。退出托盘会断开加密隧道。升级共享电脑时请勾选[共享组件](../../docs/integration/windows-secure-install.md)。
 
 [0.3.0 的常驻 Agent](../../docs/api/desktop-0.3.md)复用本地 IPC v1，兼容 [0.2.0 的发现与诊断](../../docs/api/desktop-0.2.md)。主窗口在找到共享工具时启动 UDP 43240 发现应答。自动刷新、查找设备与运行诊断都不会接入或断开设备。Windows 关闭窗口后留在托盘，右键退出会结束本次监控。安装更新前请先退出旧版。
 

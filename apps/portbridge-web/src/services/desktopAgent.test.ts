@@ -96,4 +96,33 @@ describe("桌面 Agent", () => {
       spy.mockRestore();
     }
   });
+
+  it("0.4.1 支持 ticket 校验与 CHECK_APPROVAL / RESUME_CLAIM / CANCEL_CLAIM IPC 契约", async () => {
+    const { isClaimTicket } = await import("./desktopAgent");
+    const validTicket = "0123456789abcdef".repeat(4);
+    expect(isClaimTicket({ ticket: validTicket })).toBe(true);
+    expect(isClaimTicket({ ticket: validTicket.toUpperCase() })).toBe(false);
+    expect(isClaimTicket({ ticket: "short" })).toBe(false);
+    expect(isClaimTicket([])).toBe(false);
+    expect(isClaimTicket(null)).toBe(false);
+
+    const spy = vi.spyOn(bridge, "invokeAgentControlCall")
+      .mockResolvedValueOnce("waiting")
+      .mockResolvedValueOnce([{ port: 1, host: "192.168.88.21", busid: "7-3" }])
+      .mockResolvedValueOnce(true);
+    try {
+      expect(await desktopAgent.checkApproval("192.168.88.21", "remote-1", validTicket)).toBe("waiting");
+      expect(await desktopAgent.resumeClaim("192.168.88.21", "remote-1", validTicket)).toEqual([
+        { port: 1, host: "192.168.88.21", busid: "7-3" }
+      ]);
+      expect(await desktopAgent.cancelClaim("192.168.88.21", "remote-1", validTicket)).toBe(true);
+      expect(spy.mock.calls).toEqual([
+        ["CHECK_APPROVAL", { host: "192.168.88.21", id: "remote-1", ticket: validTicket }],
+        ["RESUME_CLAIM", { host: "192.168.88.21", id: "remote-1", ticket: validTicket }],
+        ["CANCEL_CLAIM", { host: "192.168.88.21", id: "remote-1", ticket: validTicket }]
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
