@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.4.0 Windows 安全共享 UI 组件集。
+ * LendUSB 0.4.0 Windows 安全共享 UI 组件集。
  * 包含全局待处理提示条（SecurityAttentionBanner）、接入页配对引导（PairAssistantPanel）
  * 以及包含「可信电脑 / 连接记录 / 设置」三个子视图的安全管理页（SecurityView）。
  * 所有临时 6 位配对码仅由父级内存状态传入展示，绝不持久化或写入日志。
@@ -164,8 +164,8 @@ export function PairAssistantPanel({
           </h4>
           <p className="pbs-pair-desc">
             {isOldLinux
-              ? `请先将 ${host || "共享电脑"} 的 PortBridge 升级至 0.6.0 或以上版本后再配对接入；旧版 Linux 不支持加密互通，本机不会自动退回明文。`
-              : `请先将 ${host || "共享电脑"} 的 PortBridge 升级至 0.4.0 或以上版本后再配对接入；本机不会自动退回明文。`}
+              ? `请先将 ${host || "共享电脑"} 的 LendUSB 升级至 0.6.0 或以上版本后再配对接入；旧版 Linux 不支持加密互通，本机不会自动退回明文。`
+              : `请先将 ${host || "共享电脑"} 的 LendUSB 升级至 0.4.0 或以上版本后再配对接入；本机不会自动退回明文。`}
           </p>
         </div>
         <div className="pbs-pair-actions">
@@ -1037,7 +1037,7 @@ export function SecurityView({
               <div className="pbs-setting-main">
                 <strong className="pbs-row-title">登录自启</strong>
                 <span className="pbs-row-meta">
-                  登录后自动启动 PortBridge 常驻托盘服务，便于随时接收配对与审批提示。
+                  登录后自动启动 LendUSB 常驻托盘服务，便于随时接收配对与审批提示。
                 </span>
               </div>
               <label className="pbs-switch-label">
@@ -1086,7 +1086,7 @@ export function SecurityView({
 
           <div className="notice-box notice-info">
             <strong className="notice-title">退出说明</strong>
-            <span>退出会结束加密隧道；暂停不会撤销已有系统绑定，如需恢复连接请重新打开 PortBridge。</span>
+            <span>退出会结束加密隧道；暂停不会撤销已有系统绑定，如需恢复连接请重新打开 LendUSB。</span>
           </div>
         </section>
       )}

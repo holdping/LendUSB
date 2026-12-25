@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.6.0 跨平台扩展 IPC 适配器。
+ * LendUSB 0.6.0 跨平台扩展 IPC 适配器。
  * CONFIGURE_ROLES 仅限 Linux 主窗口经用户明确确认与系统授权后调用，不接受额外字段。
  */
 import { ControlPlaneError } from "../types/controlPlane";

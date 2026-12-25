@@ -1,5 +1,5 @@
 /**
- * PortBridge 正式桌面端（Live 模式）UX 辅助逻辑模块
+ * LendUSB 正式桌面端（Live 模式）UX 辅助逻辑模块
  * 负责私网 IPv4 即时校验、五级状态视觉语义映射、情境风险提示、
  * 结构化错误恢复建议、设备检索排序以及本地偏好持久化。
  * 注意：本模块仅提供展示与辅助引导，绝不放宽或拦截原生 Agent 的设备准入判定。
@@ -270,7 +270,7 @@ export function describeControlError(reason: unknown): ErrorGuidance {
         break;
       case "RESOURCE_EXHAUSTED":
       case "INTERNAL":
-        actionHint = "本地运行环境或设备输出超出限制。请保留诊断编号，刷新或重启 PortBridge 后再试。";
+        actionHint = "本地运行环境或设备输出超出限制。请保留诊断编号，刷新或重启 LendUSB 后再试。";
         break;
       default:
         break;
@@ -286,7 +286,7 @@ export function describeControlError(reason: unknown): ErrorGuidance {
 
   return {
     title: "未收到本地 Agent 的有效响应",
-    actionHint: "请点击「立即刷新」重试；如仍无响应，请重新打开 PortBridge 桌面程序。",
+    actionHint: "请点击「立即刷新」重试；如仍无响应，请重新打开 LendUSB 桌面程序。",
     code: null,
     detailId: null,
     retryable: true

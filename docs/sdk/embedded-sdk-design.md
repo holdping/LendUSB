@@ -1,22 +1,23 @@
 ﻿---
-title: USB Bridge 嵌入式 SDK 设计与接口
+title: LendUSB 嵌入式 SDK 设计与接口
 tags:
   - USB
   - embedded
   - SDK
   - C99
-project: USB-IP
+  - LendUSB
+project: LendUSB
 category: sdk
 created: 2026-12-20
 updated: 2026-12-20
 source_repo: USB-IP
 ---
 
-# USB Bridge 嵌入式 SDK 设计与接口
+# LendUSB 嵌入式 SDK 设计与接口（原 USB Bridge）
 
 ## 1. 目标
 
-嵌入式 SDK 让 MCU、RTOS 设备或轻量 Linux 设备通过一个小型、非阻塞、无堆内存的客户端状态机连接 USB Bridge Host。SDK 负责握手、认证、租约、心跳和释放，USB 控制器、网络栈和任务调度由产品固件提供。
+嵌入式 SDK 让 MCU、RTOS 设备或轻量 Linux 设备通过一个小型、非阻塞、无堆内存的客户端状态机连接 LendUSB（原 USB Bridge）Host。SDK 负责握手、认证、租约、心跳和释放，USB 控制器、网络栈和任务调度由产品固件提供。
 
 SDK 的外部接口保持较小的深度。应用只需要提供发送回调、固定发送缓冲区、固定接收缓冲区和状态回调，复杂的 envelope、request ID、fencing token 和恢复状态都由 SDK 管理。
 

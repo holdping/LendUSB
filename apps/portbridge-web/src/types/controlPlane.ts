@@ -1,5 +1,5 @@
 /**
- * USB Bridge 控制面协议 v0 前端强类型契约
+ * LendUSB 控制面协议 v0 前端强类型契约
  * 严格对齐 docs/api/control-plane-v0.md 与后端 src/usb_bridge/lease.py、protocol.py
  */
 

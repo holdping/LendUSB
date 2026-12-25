@@ -1,4 +1,4 @@
-﻿"""USB Bridge P0 控制面 envelope 和增量帧解码实现。
+﻿"""LendUSB P0 控制面 envelope 和增量帧解码实现。
 
 P0 使用固定 24 字节网络字节序头和 UTF-8 JSON 诊断 payload，方便在没有
 Protobuf 生成工具的环境中做协议模拟和故障注入。生产版本会保留同一

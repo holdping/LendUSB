@@ -1,7 +1,7 @@
 ---
 title: Ubuntu 一键安装与修复
-tags: [PortBridge, Linux, Ubuntu, USB-IP]
-project: USB-IP
+tags: [LendUSB, Linux, Ubuntu, USB-IP]
+project: LendUSB
 category: integration
 created: 2026-12-25
 updated: 2026-12-25
@@ -12,13 +12,13 @@ source_repo: USB-IP
 
 ## 首选安装方式
 
-在 Ubuntu 24.04 x64 电脑上，只需复制 `PortBridge-Setup-0.6.0-1-amd64.run`。先断开设备并退出旧版托盘。在下载目录以普通账号执行下方命令，按系统提示输入一次管理员密码。已用旧版 `dpkg -i` 安装失败的电脑也使用相同命令。
+在 Ubuntu 24.04 电脑上，只需复制 `LendUSB-Setup-0.6.0-2-amd64.run`（arm64 架构对应 `LendUSB-Setup-0.6.0-2-arm64.run`）。先断开设备并退出旧版托盘。在下载目录以普通账号执行下方命令，按系统提示输入一次管理员密码。已用旧版 `dpkg -i` 安装失败的电脑也使用相同命令。
 
 ```bash
-python3 -I ./PortBridge-Setup-0.6.0-1-amd64.run --role both
+python3 -I ./LendUSB-Setup-0.6.0-2-amd64.run --role both
 ```
 
-看到“安装完成”后从应用菜单打开 PortBridge，查看诊断页。双角色可用后仍需用户手动选择具体 USB 设备共享，并与接入电脑配对。安装不会自动接入、断开或共享任何 USB 设备。没有签名的本地文件仅从可信来源取得，可先与发布端提供的 SHA-256 比对。
+看到“安装完成”后从应用菜单打开 LendUSB，查看诊断页。双角色可用后仍需用户手动选择具体 USB 设备共享，并与接入电脑配对。安装不会自动接入、断开或共享任何 USB 设备。没有签名的本地文件仅从可信来源取得，可先与发布端提供的 SHA-256 比对。
 
 ### 其他选择
 
@@ -35,7 +35,7 @@ python3 -I ./PortBridge-Setup-0.6.0-1-amd64.run --role both
 
 ### 安装范围
 
-安装器包含完整 DEB。应用使用位于 `/usr/lib/portbridge/tools/` 的 usbip 和 usbipd，系统 PATH 不会改变。工具来自 Ubuntu 的 [linux-tools](https://packages.ubuntu.com/noble-updates/amd64/linux-tools-6.8.0-117-generic/filelist) 软件包。版本、源包摘要、对应的 USB/IP 源文件和许可随安装写入 `/usr/share/doc/portbridge/usbip/`。
+安装器包含完整 DEB。应用使用位于 `/usr/lib/portbridge/tools/` 的 usbip 和 usbipd，系统 PATH 不会改变。工具来自 Ubuntu 的 [linux-tools](https://launchpad.net/ubuntu/+source/linux) 软件包。版本、源包摘要、对应的 USB/IP 源文件、GPL 与内核系统调用例外原文随安装写入 `/usr/share/doc/portbridge/usbip/`。
 
 如果现有系统已具备桌面依赖与所选角色需要的内核模块，安装无需另外下载 USB/IP 工具。缺少 WebKit、GTK、polkit 或匹配的内核模块时，需要可用的 Ubuntu 软件源。安装器只尝试补充当前运行内核的 `linux-modules-extra-$(uname -r)`。专用内核没有匹配包时，请先安装供应商的模块，或选择仅安装应用。程序不自行更换内核。
 
@@ -56,10 +56,10 @@ flowchart TD
 
 ## 仅使用 DEB
 
-直接安装 DEB 时，请在应用诊断页手动选择角色。DEB 与单文件安装器任选其一。
+直接安装 DEB 时，请在应用诊断页手动选择角色。DEB 与单文件安装器任选其一（arm64 对应 `lendusb_0.6.0-2_arm64.deb`；内部包名兼容保留 `portbridge`）。
 
 ```bash
-sudo apt-get --no-remove --fix-broken install ./portbridge_0.6.0-1_amd64.deb
+sudo apt-get --no-remove --fix-broken install ./lendusb_0.6.0-2_amd64.deb
 ```
 
 ## 构建
@@ -68,7 +68,7 @@ sudo apt-get --no-remove --fix-broken install ./portbridge_0.6.0-1_amd64.deb
 
 ## 安装约定 v1
 
-适用于 Ubuntu 24.04 桌面。应用版本 0.6.0，Debian 修订号 1，允许直接覆盖同版本的未配置旧包。以 `c4049eb` 及 0.6.0 联调工作区为基线，仅改 Linux 包、安装校验、构建流程及对应文档。单工作区实现，不修改 Windows 包和 IPC，不自动开通设备共享权限。
+适用于 Ubuntu 24.04 桌面。应用版本 0.6.0，当前更名后 Debian 修订号为 2（内部包名仍兼容保留 `portbridge`，允许直接覆盖旧版未配置包与 `0.6.0-1`）。以 `c4049eb` 及 0.6.0 联调工作区为基线，不自动开通设备共享权限。
 
 - DEB 必须内置同一 Ubuntu 源代码版本、当前架构的 usbip 与 usbipd、对应源码和许可。驱动代理只使用安装包的固定私有路径。依赖表不要求系统安装 usbip 或 linux-tools-generic。
 - 单文件安装器以普通用户启动，支持 `--role share|connect|both|app` 和 `--check`。由用户明确选择最终角色，授权一次即可安装、检查内核、按需补装匹配的模块并配置所选角色。app 只安装程序，保留原角色。无法识别用户、工具缺失或角色未确认时不能报告配置成功。

@@ -73,7 +73,7 @@ export function HostDiscoveryPanel({
 
       {state === "ready" && hosts && hosts.length === 0 && (
         <p className="pbv2-empty" role="status">
-          未发现可响应的电脑，请确认对方已打开 PortBridge，或在上方手动输入私网 IPv4。
+          未发现可响应的电脑，请确认对方已打开 LendUSB，或在上方手动输入私网 IPv4。
         </p>
       )}
 

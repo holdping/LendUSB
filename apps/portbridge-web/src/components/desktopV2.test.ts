@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.2.0 四个独立 UI 组件的静态渲染与纯逻辑行为测试。
+ * LendUSB 0.2.0 四个独立 UI 组件的静态渲染与纯逻辑行为测试。
  * 使用 Vitest + React.createElement + renderToStaticMarkup，不依赖 JSX/tsx 或 jsdom。
  */
 import { describe, expect, it, vi } from "vitest";

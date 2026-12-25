@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.4.1 待授权单飞轮询状态机控制器。
+ * LendUSB 0.4.1 待授权单飞轮询状态机控制器。
  * ticket 仅保存在闭包私有变量中，绝不暴露给视图状态、DOM 或本地存储；
  * 每约 2 秒发起一次单飞 CHECK_APPROVAL，仅在返回 approved 且当前等待仍有效时执行一次 RESUME_CLAIM。
  * 取消时先本地递增世代号阻断晚到结果，再等待在飞读取结束后发送 CANCEL_CLAIM。

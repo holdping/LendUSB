@@ -69,7 +69,7 @@ fn device_menu(
     rows: &[(String, String)],
 ) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::new(app)?;
-    let open = MenuItem::with_id(app, "show", "打开 PortBridge", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "show", "打开 LendUSB", true, None::<&str>)?;
     menu.append(&open)?;
     if !rows.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -94,7 +94,7 @@ fn device_menu(
     menu.append(&MenuItem::with_id(
         app,
         "exit",
-        "退出 PortBridge",
+        "退出 LendUSB",
         true,
         None::<&str>,
     )?)?;
@@ -296,7 +296,7 @@ pub(super) fn install(app: &tauri::App, window: &tauri::WebviewWindow) -> tauri:
     TrayIconBuilder::with_id("portbridge")
         .icon(icon)
         .tooltip(concat!(
-            "PortBridge v",
+            "LendUSB v",
             env!("CARGO_PKG_VERSION"),
             " · 后台运行中"
         ))

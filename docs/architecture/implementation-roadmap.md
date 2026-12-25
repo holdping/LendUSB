@@ -1,18 +1,18 @@
 ﻿---
-title: USB Bridge 实施路线与仓库结构
+title: LendUSB 实施路线与仓库结构
 tags:
   - USB
   - roadmap
   - Rust
   - implementation
-project: USB-IP
+project: LendUSB
 category: architecture
 created: 2026-12-20
 updated: 2026-12-20
 source_repo: USB-IP
 ---
 
-# USB Bridge 实施路线与仓库结构
+# LendUSB 实施路线与仓库结构（原 USB Bridge）
 
 ## 1. 推荐仓库结构
 

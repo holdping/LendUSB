@@ -67,8 +67,10 @@ def collect(stage, arch, work):
     (doc/"origin").write_text("".join(f"{m['Package']} {version} {m['SHA256']}\n"
                                       for m in (tools, source)), encoding="ascii")
     src = work/"usr/src"/(SOURCE + ".tar.bz2")
+    # 内核 COPYING 和 UAPI 头文件引用 Linux-syscall-note，必须保留同版原文。
     paths = [SOURCE + "/" + part for part in ("tools/usb/usbip", "include/uapi/linux/usbip.h",
-                                               "COPYING", "LICENSES/preferred/GPL-2.0")]
+                                               "COPYING", "LICENSES/preferred/GPL-2.0",
+                                               "LICENSES/exceptions/Linux-syscall-note")]
     subprocess.run(["tar", "-xjf", src, "-C", work, *paths], check=True)
     subprocess.run(["tar", "--sort=name", "--owner=0", "--group=0", "-czf",
                     doc/"source.tar.gz", "-C", work, *paths], check=True)

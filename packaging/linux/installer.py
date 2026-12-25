@@ -152,7 +152,7 @@ def choose():
     note = ("请选择本机最终角色。安装会补齐缺少的系统依赖，可能需要联网。"
             "请先释放设备并退出旧版托盘。安装不会自动共享设备。")
     if graphical():
-        args = [ZENITY, "--list", "--radiolist", "--title=安装 PortBridge",
+        args = [ZENITY, "--list", "--radiolist", "--title=安装 LendUSB",
                 "--width=520", "--height=365", "--text=" + note,
                 "--column=选择", "--column=角色", "--column=本机用途",
                 "--hide-column=2", "--print-column=2", "--ok-label=安装"]
@@ -187,7 +187,7 @@ def notice(ok, text):
     """安装和角色配置分别反馈，取消或失败不显示成功。"""
     print(text, file=sys.stdout if ok else sys.stderr)
     if graphical() and os.geteuid() != 0:
-        subprocess.run([ZENITY, "--info" if ok else "--error", "--title=PortBridge", "--text", text])
+        subprocess.run([ZENITY, "--info" if ok else "--error", "--title=LendUSB", "--text", text])
 
 
 def start(selection):
@@ -198,9 +198,9 @@ def start(selection):
     modules(role)
     result = authorize(role)
     if result == 0:
-        notice(True, "安装完成。请从应用菜单打开 PortBridge。\n" + ROLES[role])
+        notice(True, "安装完成。请从应用菜单打开 LendUSB。\n" + ROLES[role])
     elif result == 20:
-        notice(False, "应用已安装，角色未完成。请打开 PortBridge 的诊断页继续配置。")
+        notice(False, "应用已安装，角色未完成。请打开 LendUSB 的诊断页继续配置。")
     elif result == 126:
         notice(False, "已取消系统授权。")
     else:
@@ -210,7 +210,7 @@ def start(selection):
 
 def main():
     """检查模式不提权、不安装、不加载模块，便于用户和 CI 在部署前验证。"""
-    parser = argparse.ArgumentParser(description="PortBridge 单文件安装器")
+    parser = argparse.ArgumentParser(description="LendUSB 单文件安装器")
     parser.add_argument("--role", choices=ROLES, help="最终角色。app 仅安装应用")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", action="store_true", help="仅核对安装包和内核模块")
@@ -218,7 +218,7 @@ def main():
     cli = parser.parse_args()
     meta, data = inspect_bundle(Path(sys.argv[0]))
     if cli.check:
-        print("PortBridge", meta["version"], meta["arch"], "SHA256 OK", meta["sha256"])
+        print("LendUSB", meta["version"], meta["arch"], "SHA256 OK", meta["sha256"])
         print("待补内核包", ", ".join(extra(cli.role or "both", os.uname().release)) or "无")
         return 0
     if cli.apply and cli.role:

@@ -1,4 +1,4 @@
-﻿"""USB Bridge P0 设备身份和独占租约状态机。"""
+﻿"""LendUSB P0 设备身份和独占租约状态机。"""
 
 from __future__ import annotations
 

@@ -18,7 +18,9 @@ function Set-PortBridgeIngress([string]$Name, [string]$Protocol, [int]$Port, [st
     $existing = Get-NetFirewallRule -PolicyStore PersistentStore -Name 'PortBridge.*' |
         Where-Object { $_.Name -eq $Name }
     if (-not $existing) {
-        New-NetFirewallRule -PolicyStore PersistentStore -Name $Name -Group $group -DisplayName $Name `
+        <# 展示名称独立于供升级、隔离检查和卸载使用的稳定规则键。 #>
+        $label = if ($Protocol -eq 'TCP') { 'LendUSB Agent' } else { 'LendUSB Discovery' }
+        New-NetFirewallRule -PolicyStore PersistentStore -Name $Name -Group $group -DisplayName $label `
             -Enabled True -Direction Inbound -Action Allow -Profile Domain,Private -Protocol $Protocol `
             -LocalPort $Port -RemoteAddress LocalSubnet -Program $Target | Out-Null
     }
@@ -30,11 +32,11 @@ function Set-PortBridgeIngress([string]$Name, [string]$Protocol, [int]$Port, [st
         [string]$rule.Enabled -ne 'True' -or $rule.Action -ne 'Allow' -or $rule.Direction -ne 'Inbound' -or
         $rule.Profiles -ne 3 -or $rule.PrimaryStatus -ne 'OK' -or ($network.RemoteAddress -join ',') -ne 'LocalSubnet' -or
         ($ports.LocalPort -join ',') -ne [string]$Port -or $ports.Protocol -ne $Protocol -or
-        [IO.Path]::GetFileName($app.Program) -ne 'portbridge.exe') { throw 'PortBridge ingress rule conflict' }
+        [IO.Path]::GetFileName($app.Program) -ne 'portbridge.exe') { throw 'LendUSB ingress rule conflict' }
     if ($app.Program -ne $Target) {
         Set-NetFirewallRule -PolicyStore PersistentStore -Name $Name -Program $Target
         $verified = Get-NetFirewallRule -PolicyStore ActiveStore -Name $Name | Get-NetFirewallApplicationFilter
-        if ($verified.Program -ne $Target) { throw 'Unable to update PortBridge program path' }
+        if ($verified.Program -ne $Target) { throw 'Unable to update LendUSB program path' }
     }
 }
 
@@ -48,7 +50,7 @@ function Install-PortBridgeFirewall([string]$Target) {
     $existing = Get-NetFirewallRule -PolicyStore PersistentStore -Name 'PortBridge.*' |
         Where-Object { $_.Name -eq $name }
     if (-not $existing) {
-        New-NetFirewallRule -PolicyStore PersistentStore -Name $name -DisplayName $name `
+        New-NetFirewallRule -PolicyStore PersistentStore -Name $name -DisplayName 'LendUSB Block Native USB/IP' `
             -Enabled True -Direction Inbound -Action Block -Profile Any -Protocol TCP `
             -LocalPort 3240 -RemoteAddress Any | Out-Null
     }

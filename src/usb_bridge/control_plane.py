@@ -1,4 +1,4 @@
-"""无运行时依赖的 USB Bridge 控制面 Protobuf codec。
+"""无运行时依赖的 LendUSB 控制面 Protobuf codec。
 
 本模块只实现冻结 schema 的 canonical wire encoding。它刻意不依赖
 ``google.protobuf``，让桌面模拟器和小型固件可以共享同一组 fixture。未知

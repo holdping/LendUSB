@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.4.1 等待授权单飞轮询状态机单元测试。
+ * LendUSB 0.4.1 等待授权单飞轮询状态机单元测试。
  * 覆盖 waiting->approved 仅一次 RESUME_CLAIM、取消与在飞 CHECK_APPROVAL 竞态、
  * 120 秒超时、PERMISSION_DENIED/APPROVAL_EXPIRED/网络异常终止，以及禁止重复 CLAIM。
  */

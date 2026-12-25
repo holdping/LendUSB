@@ -80,10 +80,10 @@ const assert = require("node:assert/strict");
     await page.goto("http://portbridge.test/");
     /* 使用真实生产分包打开许可页。外网已被拦截，查看全文不应依赖网络或设备。 */
     await page.locator(".live-row").first().waitFor();
-    const about = button("关于 PortBridge");
+    const about = button("关于 LendUSB");
     assert.equal(await about.count(), 1, "缺少关于入口");
     await about.click();
-    const licenses = page.getByRole("dialog", { name: /关于 PortBridge/ });
+    const licenses = page.getByRole("dialog", { name: /关于 LendUSB/ });
     await licenses.getByText(/MIT License/).first().waitFor();
     /* 模态阅读时全局数字键与刷新不能触发设备查找或切走当前页面。 */
     const initialListCalls = await count("DEVICE_LIST");
@@ -103,6 +103,15 @@ const assert = require("node:assert/strict");
     await licenses.locator("details[open] pre").first().waitFor();
     assert.match(await licenses.locator("details[open]").innerText(), /selectors\/0\.41\.0\/download/);
     assert.match(await licenses.locator("details[open] pre").first().innerText(), /Mozilla Public License/);
+    /* 同名许可不能替代具体版权行，同时验证原厂组件与内嵌加载器的交付说明。 */
+    for (const [name, expected] of [["libudev-zero", /2020-2021 illiliti/], ["WebView2Loader", /Antlr3.Runtime/]]) {
+      await search.fill(name);
+      await licenses.locator("summary").filter({hasText:name}).click();
+      const details = licenses.locator("details[open]");
+      await details.locator("pre").first().waitFor();
+      assert.match(await details.innerText(), expected);
+      assert.equal((await details.innerText()).includes("按需联网获取"), name === "libudev-zero");
+    }
     await page.keyboard.press("Escape");
     await licenses.waitFor({state:"hidden"});
     assert.equal(await about.evaluate(el=>document.activeElement===el),true);
@@ -1266,7 +1275,7 @@ const assert = require("node:assert/strict");
               if (window.v5ReportErr) {
                 throw {detailId:"v5-rep-err", code:"DRIVER_BUSY", retryable:true, message:"诊断导出繁忙，请稍后重试"};
               }
-              return {filename:"portbridge-diagnostics-20261225.json"};
+              return {filename:"LendUSB-diagnostics-20261225.json"};
             default:
               throw Error("unexpected v5 command " + command);
           }
@@ -1439,7 +1448,7 @@ const assert = require("node:assert/strict");
     /* 诊断页导出脱敏报告成功与失败提示（明确告知脱敏不含敏感数据） */
     await v5Page.locator(".nav-item").nth(4).click();
     await btnV5("导出脱敏报告").click();
-    await v5Page.getByText(/portbridge-diagnostics-20261225\.json/).waitFor();
+    await v5Page.getByText(/LendUSB-diagnostics-20261225\.json/).waitFor();
     assert.match(await v5Page.locator(".pbc-report-notice").innerText(), /不含 IP.*设备名.*证书.*USB/);
     await snapV5("diagnose");
     await v5Page.evaluate(() => { window.v5ReportErr = true; });

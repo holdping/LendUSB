@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "PortBridge",
+  "productName": "LendUSB",
   "version": "0.6.0",
   "identifier": "io.usbbridge.portbridge",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "PortBridge",
+        "title": "LendUSB",
         "width": 1220,
         "height": 760,
         "minWidth": 900,

@@ -7,7 +7,7 @@ param()
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $build = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\build\windows'))
-$setup = Join-Path $build 'PortBridge-Setup-x64.exe'
+$setup = Join-Path $build 'LendUSB-Setup-x64.exe'
 if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Missing installer: $setup" }
 <# 先比对构建产物和旁置摘要，防止意外运行已损坏或拿错的可执行文件。 #>
 $expectedDigest = ((Get-Content -LiteralPath "$setup.sha256" -Raw) -split '\s+')[0]
@@ -21,7 +21,7 @@ function Get-InstallSnapshot {
     Get-NetFirewallRule -Name 'PortBridge.*' -PolicyStore PersistentStore |
         Sort-Object Name | ForEach-Object { "$($_.Name)/$($_.Enabled)/$($_.Action)" }
     $programs = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
-    foreach ($file in 'PortBridge\portbridge.exe','usbipd-win\usbipd.exe','USBip\usbip.exe') {
+    foreach ($file in 'PortBridge\portbridge.exe','LendUSB\portbridge.exe','usbipd-win\usbipd.exe','USBip\usbip.exe') {
         $path = Join-Path $programs $file
         if (Test-Path -LiteralPath $path) { (Get-FileHash -LiteralPath $path).Hash } else { 'absent' }
     }
@@ -42,14 +42,21 @@ function Test-InstallerChoice([string]$Tasks, [string]$Expected, [string]$Direct
     $p = Start-Process -FilePath $setup -ArgumentList $argsList -WindowStyle Hidden -PassThru -Wait
     if ($p.ExitCode -ne 7) { throw "Expected preflight abort 7, got $($p.ExitCode). See $log" }
     $content = Get-Content -LiteralPath $log -Raw -Encoding UTF8
-    <# 必须校验实际内嵌的许可证、主机与辅助工具源码，而非只确认缓存存在。 #>
-    foreach ($needle in @('PB:HASH:host','PB:HASH:client','PB:HASH:webview','PB:HASH:app','PB:HASH:guard','PB:HASH:firewall',
-                          'PB:HASH:notices','PB:HASH:mit','PB:HASH:hostSource','PB:HASH:wslSource','PB:HASH:autoSource',
-                          'PB:HASH:hostLicense','PB:HASH:clientLicense',
+    <# 预检必须离线且无安装行为。逐一比对实际编译进安装器的原厂摘要。 #>
+    $spec = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'packages.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    foreach ($name in 'host','client','webview') {
+        if (-not $content.Contains("PB:EXTERNAL:$($name):" + $spec.$name.sha256)) {
+            throw "Missing external digest for $name"
+        }
+    }
+    if ($content.Contains('PB:DOWNLOAD:')) { throw 'Read-only preflight tried to download a package' }
+    foreach ($needle in @('PB:HASH:app','PB:HASH:guard','PB:HASH:firewall','PB:HASH:notices','PB:HASH:mit',
                           'PB:PATH:OK', 'PB:SHAREPATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PROGRESS:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
         if (-not $content.Contains($needle)) { throw "Missing $needle in $log" }
     }
     if (-not $content.Contains('PB:INSTANCE:OK')) { throw 'Missing running-instance check' }
+    <# 升级只识别原安装器生成的两个快捷方式，不处理用户编辑过的启动命令。 #>
+    if (-not $content.Contains('PB:LEGACYLINK:OK')) { throw 'Missing upgrade shortcut check' }
     <#
       只有真实安装目录页被访问才写入第一条记录。最终的 {app} 必须与输入一致，
       防止只接受命令行参数、向导仍然隐藏，或在后续步骤偷偷退回默认目录。
@@ -80,7 +87,7 @@ try {
     Test-InstallerChoice 'connect' '01'
     Test-InstallerChoice '!share,!connect' '00'
     <# 独立路径使用中文和空格，不创建实际目录、不触发安装。 #>
-    $custom = Join-Path $build ('自定义 目录 ' + [guid]::NewGuid().ToString('N') + '\PortBridge')
+    $custom = Join-Path $build ('自定义 目录 ' + [guid]::NewGuid().ToString('N') + '\LendUSB')
     Test-InstallerChoice 'share,connect' '11' $custom
 } finally {
     $after = Get-InstallSnapshot

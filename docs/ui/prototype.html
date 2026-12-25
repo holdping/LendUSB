@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- PortBridge: USB-IP 跨平台桌面应用高保真可交互 UI 原型 -->
+<!-- LendUSB（原 PortBridge）跨平台桌面应用高保真可交互 UI 原型 -->
 <html lang="zh-CN" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PortBridge USB-IP 桌面工作台原型</title>
+  <title>LendUSB 桌面工作台原型</title>
   <style>
     /* =====================================================================
      * Design Tokens: 精密仪器与冷调铝灰 / 石墨暗色主题
@@ -1486,7 +1486,7 @@
           </svg>
         </div>
         <div>
-          <div class="brand-title">PortBridge</div>
+          <div class="brand-title">LendUSB</div>
           <div class="brand-sub">USB/IP v1.1.1</div>
         </div>
       </div>
@@ -1941,7 +1941,7 @@
 
   <script>
     /**
-     * PortBridge 交互原型状态与渲染逻辑
+     * LendUSB（原 PortBridge）交互原型状态与渲染逻辑
      * 使用单一前端状态对象驱动五个视图之间的实时联动（设备策略、独占租约、审计日志、断线恢复）。
      */
     (function () {
@@ -3511,7 +3511,7 @@
       });
 
       document.getElementById("copyDiagBtn").addEventListener("click", () => {
-        const summary = `PortBridge 诊断摘要 | OS=${state.simulatedOs} | TLS1.3=${state.tlsStrict} | RecoveryHold=${state.recoveryHold}`;
+        const summary = `LendUSB 诊断摘要 | OS=${state.simulatedOs} | TLS1.3=${state.tlsStrict} | RecoveryHold=${state.recoveryHold}`;
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(summary).catch(() => {});
         }

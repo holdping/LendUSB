@@ -1,7 +1,7 @@
 ---
 title: USB/IP 设备身份和端口回读的排障记录
 tags: [USB, USB/IP, Tauri, troubleshooting]
-project: USB-IP
+project: LendUSB
 category: troubleshooting
 created: 2026-12-24
 updated: 2026-12-24

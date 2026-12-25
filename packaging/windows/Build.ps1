@@ -75,10 +75,16 @@ if (-not $UseExistingApp) {
     } finally { Pop-Location }
 }
 Assert-X64App $app
+<# 在下载或执行原厂工具前验证发行边界。仅允许使用锁定地址，不接受镜像覆盖。 #>
+Push-Location $root
+try {
+    python -B -c "from ci.source_audit import installer; installer()"
+    if ($LASTEXITCODE -ne 0) { throw 'Unexpected Windows distribution inputs' }
+} finally { Pop-Location }
 foreach ($entry in $packages.PSObject.Properties) { Get-PackageFile $entry.Value }
 
 <#
-  先核实上游归档，再用已锁定的快照离线导出许可全文。
+  独立核实上游来源。缓存仅供审计，任何外部程序及其源码归档均不得编入安装包。
   便携版可直接携带同目录下的两份声明，安装版使用相同字节。
 #>
 python -B (Join-Path $root 'ci\source_audit.py') windows $cache
@@ -107,28 +113,35 @@ Assert-Package $iscc ([pscustomobject]@{
 
 <#
   版本和摘要直接取自本次发布文件与锁定清单，避免多个脚本维护不同常量。
-  缺失材料不得退化成不含驱动的安装包。
+  只向编译器传递三个原厂下载项的元数据，不传入缓存目录。
 #>
 $version = (Get-Item -LiteralPath $app).VersionInfo.FileVersion.Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid version: $version" }
-$defines = @('/Qp',"/O$build","/DAppVersion=$version","/DAppFile=$app","/DCacheDir=$cache",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
+$defines = @('/Qp',"/O$build","/DAppVersion=$version","/DAppFile=$app",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
 <# 两份隔离脚本均在安装器临时目录内校验，更新脚本时必须重新生成安装包。 #>
 foreach ($name in 'Guard','InstallFirewall') {
     $defines += "/D$($name)Hash=" + (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot "$name.ps1") -Algorithm SHA256).Hash
 }
-foreach ($name in 'host','client','webview','hostSource','hostLicense','clientLicense','wslSource','autoSource') {
+foreach ($name in 'host','client','webview') {
+    $defines += "/D$($name)Url=" + $packages.$name.url
     $defines += "/D$($name)File=" + $packages.$name.name
     $defines += "/D$($name)Hash=" + $packages.$name.sha256
 }
-<# 许可证与 usbip-win2 的 LICENSE.txt 同名，使用独立文件名避免临时文件重叠。 #>
+<# 离线声明和自研许可属于安装输入，预检时单独比对。 #>
 $defines += "/DNoticesFile=$notices"
 $defines += "/DNoticesHash=" + (Get-FileHash -LiteralPath $notices -Algorithm SHA256).Hash
 $defines += "/DMitFile=" + (Join-Path $build 'LICENSE.txt')
 $defines += "/DMitHash=" + (Get-FileHash -LiteralPath (Join-Path $build 'LICENSE.txt') -Algorithm SHA256).Hash
 & $iscc @defines (Join-Path $PSScriptRoot 'PortBridge.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Inno Setup build failed' }
-$setup = Join-Path $build 'PortBridge-Setup-x64.exe'
+$setup = Join-Path $build 'LendUSB-Setup-x64.exe'
 Assert-X64App $setup
 $hash = (Get-FileHash -LiteralPath $setup).Hash
-[IO.File]::WriteAllText("$setup.sha256", "$hash  PortBridge-Setup-x64.exe" + [Environment]::NewLine, [Text.Encoding]::ASCII)
-Write-Output "$setup $hash"
+<# 保留自动化使用的固定入口，同时输出带版本的分发副本。校验记录中的文件名须与各自副本相符。 #>
+$release = Join-Path $build "LendUSB-Setup-$version-x64.exe"
+Copy-Item -LiteralPath $setup -Destination $release
+foreach ($file in $setup, $release) {
+    $line = "$hash  " + [IO.Path]::GetFileName($file) + [Environment]::NewLine
+    [IO.File]::WriteAllText("$file.sha256", $line, [Text.Encoding]::ASCII)
+    Write-Output "$file $hash"
+}

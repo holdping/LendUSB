@@ -1,5 +1,5 @@
 /**
- * PortBridge 正式桌面端（Live UX）辅助逻辑与交互渲染单元测试
+ * LendUSB 正式桌面端（Live UX）辅助逻辑与交互渲染单元测试
  * 覆盖私网 IPv4 校验、五级状态语义、情境风险提醒、错误恢复指引、设备筛选排序及关键 UI 元素渲染。
  */
 import { describe, expect, it, vi } from "vitest";

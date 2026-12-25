@@ -1,5 +1,5 @@
 /**
- * PortBridge 面向普通用户的快速开始流程。
+ * LendUSB 面向普通用户的快速开始流程。
  * 这里仅负责筛选安全候选和决定下一步动作，真正的写操作仍由 App 统一经过 IPC 执行。
  */
 import type {
@@ -91,7 +91,7 @@ export function getQuickStartAction(device: DeviceRecord, role: QuickStartRole):
       kind: "export",
       label: "开始共享",
       ready: false,
-      detail: "PortBridge 会先安全释放本机驱动，再启动 USB/IP 共享。"
+      detail: "LendUSB 会先安全释放本机驱动，再启动 USB/IP 共享。"
     };
   }
 
@@ -107,7 +107,7 @@ export function getQuickStartAction(device: DeviceRecord, role: QuickStartRole):
     kind: "mount",
     label: "接入到本机",
     ready: false,
-    detail: "PortBridge 会申请短租约并把设备接入到这台电脑。"
+    detail: "LendUSB 会申请短租约并把设备接入到这台电脑。"
   };
 }
 

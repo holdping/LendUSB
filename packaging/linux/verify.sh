@@ -5,10 +5,10 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 python3 -B -m unittest discover -s packaging/linux
 version=$(python3 -c 'import json; print(json.load(open("apps/portbridge-web/package.json"))["version"])')
-revision="$version-1"
+revision="$version-2"
 arch=$(dpkg --print-architecture)
-name=portbridge_${revision}_${arch}.deb
-setup=PortBridge-Setup-${revision}-${arch}.run
+name=lendusb_${revision}_${arch}.deb
+setup=LendUSB-Setup-${revision}-${arch}.run
 (cd build/linux && sha256sum -c "$name.sha256" "$setup.sha256")
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
@@ -18,6 +18,10 @@ systemd-analyze verify "$stage"/lib/systemd/system/*
 for s in "$stage"/DEBIAN/{postinst,prerm,postrm}; do sh -n "$s"; done
 test -x "$stage/usr/lib/portbridge/configure"
 test -f "$stage/usr/lib/portbridge/driver.py"
+# 对外下载文件使用新品牌，dpkg 仍须认作同一个应用，避免升级后保留两套代理。
+test "$(dpkg-deb -f "$app" Package)" = portbridge
+grep -Fxq 'Name=LendUSB' "$stage/usr/share/applications/portbridge.desktop"
+dpkg --compare-versions "$revision" gt 0.6.0-1
 test "$(dpkg-deb -f "$app" Version)" = "$revision"
 bash packaging/linux/check-bundle.sh "$app" "$stage"
 # 比较解包后的实际字节，拒绝同版本下遗留的旧声明。
@@ -29,6 +33,7 @@ cmp "$stage/reference.txt" "$doc/NOTICES.txt"
 cmp LICENSE "$doc/copyright"
 cmp ci/license-data/gpl2.txt "$doc/usbip/GPL-2"
 python3 -I "build/linux/$setup" --check | tee "$stage/check"
+grep -qF "LendUSB $revision $arch SHA256 OK" "$stage/check"
 grep -qF "$(sha256sum "$app" | cut -d' ' -f1)" "$stage/check"
 python3 -I - "build/linux/$setup" "$app" <<'PY'
 """防止安装器脚本修复后只验证了旧的归档。"""

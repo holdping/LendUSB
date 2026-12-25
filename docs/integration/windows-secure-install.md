@@ -1,7 +1,7 @@
 ---
 title: Windows 安全共享安装与验收
-tags: [PortBridge, Windows, USB-IP, 防火墙]
-project: USB-IP
+tags: [LendUSB, Windows, USB-IP, 防火墙]
+project: LendUSB
 category: integration
 created: 2026-12-25
 updated: 2026-12-25
@@ -10,7 +10,7 @@ source_repo: USB-IP
 
 # Windows 安全共享安装与验收
 
-**升级前先断开旧连接，停止旧版共享，再从托盘退出 PortBridge。** 在提供 USB 设备的电脑上安装 0.5.0 并勾选「共享」。只使用远端设备的电脑可单独勾选「接入」。两端都使用 0.4.1 或更新版本时，批准即可继续原申请。0.4.2 的审批倒计时只需要更新显示审批的这台电脑。0.5.0 接入端可以手动接入旧版 0.4 共享端。要使用可选的断网恢复，请两端都安装 0.5.0，按[双机验收](../verification/windows-0.5.md)逐台测试。请把两台电脑放在受信的专用或域网络。
+**升级前先断开旧连接，停止旧版共享，再从托盘退出 LendUSB（旧版为 PortBridge）。** 在提供 USB 设备的电脑上安装并勾选「共享」（如 0.5.0 及以上）。只使用远端设备的电脑可单独勾选「接入」。两端都使用 0.4.1 或更新版本时，批准即可继续原申请。0.4.2 的审批倒计时只需要更新显示审批的这台电脑。0.5.0 及以上接入端可以手动接入旧版 0.4 共享端。要使用可选的断网恢复，请两端都安装 0.5.0 或更新版本，按[双机验收](../verification/windows-0.5.md)逐台测试。请把两台电脑放在受信的专用或域网络。
 
 > [!warning] 与旧版和 WSL 的兼容性
 > 共享安装会阻止来自网络的原生 USB/IP 直连。旧版、WSL 和其他依赖 TCP 3240 的客户端可能无法再连接。原厂服务和原先登记的设备仍会保留。只安装接入端或直接运行便携版不会补上缺失的隔离策略。已有共享也不会因此自动受到保护。
@@ -19,9 +19,11 @@ source_repo: USB-IP
 
 ```mermaid
 flowchart TD
-    A["校验安装包、隔离脚本和所选组件"] --> B{"只读检查或静默模式"}
+    A["校验应用、声明、隔离脚本和原厂下载配置"] --> B{"只读检查或静默模式"}
     B -->|是| C["记录自检结果并退出，不执行脚本"]
-    B -->|否| D{"选中共享"}
+    B -->|否| P["先排查残缺安装，下载并核对所需组件"]
+    P -->|通过| D{"选中共享"}
+    P -->|失败| Q["停止，不启动原厂安装器"]
     D -->|否| E["继续安装其他所选组件"]
     D -->|是| F["先配置 TCP 3240 入站阻断并核对有效策略"]
     F -->|失败| G["停止安装并保留已有保护"]
@@ -51,7 +53,7 @@ powershell.exe -NoProfile -File packaging/windows/Test-Firewall.ps1
 powershell.exe -NoProfile -File packaging/windows/Verify.ps1
 ```
 
-在已完成共享安装的 A 机，用平时运行 PortBridge 的标准账户打开 PowerShell，核对实际策略和环回代理的原生入口。最后一项应显示 `TcpTestSucceeded = True`。安装器最多等待服务冷启动 12 秒，只建立 TCP 连接，不发送 USB/IP 请求。
+在已完成共享安装的 A 机，用平时运行 LendUSB 的标准账户打开 PowerShell，核对实际策略（防火墙规则名兼容保留 `PortBridge.*` 前缀）和环回代理的原生入口。最后一项应显示 `TcpTestSucceeded = True`。安装器最多等待服务冷启动 12 秒，只建立 TCP 连接，不发送 USB/IP 请求。
 
 ```powershell
 Get-NetFirewallRule -PolicyStore ActiveStore -Name 'PortBridge.*' -ErrorAction Stop |

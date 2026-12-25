@@ -1,7 +1,7 @@
 ---
-title: PortBridge 0.2.0 局域网发现与状态更新
-tags: [USB, PortBridge, IPC]
-project: USB-IP
+title: LendUSB 0.2.0 局域网发现与状态更新（原 PortBridge）
+tags: [USB, LendUSB, IPC]
+project: LendUSB
 category: api
 created: 2026-12-24
 updated: 2026-12-25
@@ -24,7 +24,7 @@ source_repo: USB-IP
 ```mermaid
 sequenceDiagram
     participant B as 接入端
-    participant A as 同网段 PortBridge
+    participant A as 同网段 LendUSB
     participant S as USB/IP 服务
     B->>A: 查询可发现的电脑
     A-->>B: 候选电脑

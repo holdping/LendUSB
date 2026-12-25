@@ -1,18 +1,18 @@
 ---
-title: USB Bridge Protobuf codec 参考接口
+title: LendUSB Protobuf codec 参考接口
 tags:
   - USB
   - protobuf
   - codec
   - compatibility
-project: USB-IP
+project: LendUSB
 category: api
 created: 2026-12-20
 updated: 2026-12-20
 source_repo: USB-IP
 ---
 
-# USB Bridge Protobuf codec 参考接口
+# LendUSB Protobuf codec 参考接口（原 USB Bridge）
 
 本文描述冻结 `schemas/control-plane.proto` 的三种无运行时依赖参考实现。生产项目可以替换为 `protoc`、`prost` 或 `protobuf-c` 生成代码，必须保持相同字段编号和 fixture bytes。
 

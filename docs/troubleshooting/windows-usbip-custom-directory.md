@@ -1,7 +1,7 @@
 ---
 title: Windows 自定义 USBip 安装目录误报
 tags: [Windows, USBip, PortBridge, installer]
-project: USB-IP
+project: LendUSB
 category: troubleshooting
 created: 2026-12-24
 updated: 2026-12-24

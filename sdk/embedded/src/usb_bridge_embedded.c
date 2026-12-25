@@ -1,4 +1,4 @@
-﻿/* USB Bridge 嵌入式 SDK 的固定内存状态机实现。 */
+﻿/* LendUSB 嵌入式 SDK 的固定内存状态机实现。 */
 
 #include "usb_bridge_embedded.h"
 

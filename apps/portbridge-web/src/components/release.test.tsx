@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.3.0 版本提示、恢复面板与发现面板版本集成测试。
+ * LendUSB 0.3.0 版本提示、恢复面板与发现面板版本集成测试。
  * 采用 Vitest 与 renderToStaticMarkup 验证渲染输出、无障碍属性及边界语义。
  */
 import { describe, expect, it, vi } from "vitest";

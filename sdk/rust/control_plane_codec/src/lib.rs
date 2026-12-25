@@ -1,5 +1,5 @@
 /*
- * USB Bridge 控制面 Protobuf codec 的 Rust 参考实现。
+ * LendUSB 控制面 Protobuf codec 的 Rust 参考实现。
  *
  * 该 crate 不依赖 prost 或 protobuf runtime，便于在没有网络和生成器的
  * 环境中运行 fixture 测试。编码按字段号升序输出，解码忽略合法未知字段。

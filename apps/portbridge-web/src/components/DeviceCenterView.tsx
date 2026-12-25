@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.5.0 设备收藏、实时连接质量与常用地址视图组件集。
+ * LendUSB 0.5.0 设备收藏、实时连接质量与常用地址视图组件集。
  * 遵循简洁易懂与三档字号原则，所有写操作回调交由上层 App 经 Agent 执行，不填假监控数据。
  */
 import type { ReactNode } from "react";

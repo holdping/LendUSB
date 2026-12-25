@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.4.0 Windows 安全共享前端辅助逻辑模块。
+ * LendUSB 0.4.0 Windows 安全共享前端辅助逻辑模块。
  * 集中处理版本门槛、配对码校验、安全错误码映射、脱敏展示、中文操作记录与倒计时格式化。
  * 所有判定仅作界面展示与操作引导，实际加密、隔离与授权裁决均以本地 Agent 为准。
  */
@@ -348,8 +348,12 @@ export function extractSecurityErrorKind(
   if (upper.includes("PAIR_EXPIRED")) return "PAIR_EXPIRED";
   if (upper.includes("PAIR_CODE_INVALID") || upper.includes("PAIR_INVALID")) return "PAIR_CODE_INVALID";
   if (upper.includes("SHARING_PAUSED")) return "SHARING_PAUSED";
-  /* 续接同时包含本机工具调用。Agent 的本机提权提示应交给驱动错误引导，避免误报远端拒绝。 */
-  if (code === "PERMISSION_DENIED" && haystack.includes("请以管理员身份重新打开 PortBridge")) {
+  /* 续接同时包含本机工具调用。兼容旧版 PortBridge 与新版 LendUSB 提权提示，避免误报远端拒绝。 */
+  if (
+    code === "PERMISSION_DENIED" &&
+    (haystack.includes("请以管理员身份重新打开 PortBridge") ||
+      haystack.includes("请以管理员身份重新打开 LendUSB"))
+  ) {
     return "OTHER";
   }
   if (

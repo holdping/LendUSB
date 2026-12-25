@@ -1,7 +1,7 @@
 ---
 title: Windows 0.5 断开、重连与端口竞态
 tags: [PortBridge, Windows, USB-IP, 恢复]
-project: USB-IP
+project: LendUSB
 category: troubleshooting
 created: 2026-12-25
 updated: 2026-12-25

@@ -1,4 +1,4 @@
-﻿"""USB Bridge P0 Python package。"""
+﻿"""LendUSB P0 Python package。"""
 
 from .protocol import Envelope, FrameDecoder, MessageKind, ProtocolError
 from .control_plane import (

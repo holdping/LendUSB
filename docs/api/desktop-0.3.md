@@ -1,14 +1,14 @@
 ---
-title: PortBridge 0.3.0 桌面常驻与恢复
-tags: [PortBridge, IPC, USB-IP]
-project: USB-IP
+title: LendUSB 0.3.0 桌面常驻与恢复（原 PortBridge）
+tags: [LendUSB, IPC, USB-IP]
+project: LendUSB
 category: api
 created: 2026-12-25
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# PortBridge 0.3.0 桌面常驻与恢复
+# LendUSB 0.3.0 桌面常驻与恢复（原 PortBridge）
 
 沿用 [[desktop-0.2]] 的本机主窗口白名单。Windows 登录会话内，首次请求启动常驻子进程。关闭主窗口时隐藏到托盘，托盘不可用时正常退出。从托盘退出后结束 Agent，保留系统已有的共享和接入状态。无需系统服务、开机启动或管理员常驻。
 

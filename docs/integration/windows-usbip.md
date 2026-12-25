@@ -5,7 +5,7 @@ tags:
   - USB/IP
   - Windows
   - WSL
-project: USB-IP
+project: LendUSB
 category: integration
 created: 2026-12-20
 updated: 2026-12-20

@@ -6,7 +6,7 @@ import { createMockAgentClient } from "./ipcClient";
 import { INITIAL_DEVICES, INITIAL_POLICIES } from "../data/mockFixtures";
 import { ControlPlaneError } from "../types/controlPlane";
 
-describe("PortBridge MockAgentClient security guards", () => {
+describe("LendUSB MockAgentClient security guards", () => {
   it("rejects TRANSPARENT claim on macOS with UNSUPPORTED", async () => {
     const ipc = createMockAgentClient();
     const uart = INITIAL_DEVICES.find((d) => d.id === "dev-ft232")!;

@@ -1,10 +1,10 @@
 # 参与贡献（Contributing Guide）
 
-感谢关注 **USB Bridge / PortBridge**！欢迎提交缺陷报告、真实 USB 硬件兼容性实测记录、文档改进以及代码 Pull Request。
+感谢关注 **LendUSB**（原名 PortBridge / USB Bridge）！欢迎提交缺陷报告、真实 USB 硬件兼容性实测记录、文档改进以及代码 Pull Request。
 
 ## 贡献方式
 
-- **提交缺陷报告**：使用 Issue 模板附上系统版本、架构、复现步骤以及 PortBridge 诊断页导出的**脱敏诊断报告**。
+- **提交缺陷报告**：使用 Issue 模板附上系统版本、架构、复现步骤以及 LendUSB 诊断页导出的**脱敏诊断报告**（`LendUSB-diagnostics-*.json`）。
 - **提交实机硬件验证记录**：不同 USB 芯片（串口、开发板、手柄、声卡、摄像头、复合设备）在 Windows / Ubuntu / macOS 上的兼容性差异较大，非常欢迎记录 `VID:PID`、驱动版本与读写结果。
 - **提交文档或代码变更**：遵循下方的分支、验证与接口规范提交 Pull Request。
 
@@ -81,6 +81,10 @@ cargo test --manifest-path sdk/rust/control_plane_codec/Cargo.toml --all-targets
 - 不得修改或复用已发布字段编号与枚举值。
 - 新增错误码只能向 `Error.Code` 末尾追加。
 - 涉及 schema 变更时必须重新生成 `schemas/control-plane.desc`，并在 `tests/fixtures/control_plane/` 补充共享测试样本，确保 Python、C99、Rust 与 `protoc` 生成代码全部通过交叉校验。
+
+## 贡献的权属和第三方材料
+
+请确认有权按照本项目的 [MIT 许可](LICENSE) 提交自研代码、文档和图标。引入第三方材料时，请列明来源、版本、许可和修改情况，保留原始声明。更新原生库、静态依赖或驱动时，请同步维护[第三方声明](THIRD_PARTY_LICENSES.md)并执行[发布检查](docs/verification/licenses.md)。请勿把上游安装器或构建缓存作为附件提交。
 
 ## 提交安全与隐私要求
 

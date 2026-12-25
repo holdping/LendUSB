@@ -14,9 +14,9 @@ body:
     attributes:
       label: "问题所属模块"
       options:
-        - "PortBridge 桌面端（Windows）"
-        - "PortBridge 桌面端（Linux / Ubuntu）"
-        - "PortBridge 桌面端（macOS）"
+        - "LendUSB 桌面端（Windows）"
+        - "LendUSB 桌面端（Linux / Ubuntu）"
+        - "LendUSB 桌面端（macOS）"
         - "用户态 Rust USB SDK"
         - "嵌入式 C99 SDK"
         - "Python 模拟器 / 原生命令行适配层"
@@ -29,7 +29,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: "PortBridge / 仓库版本"
+      label: "LendUSB / 仓库版本"
       placeholder: "例如：0.6.0 或 commit SHA"
     validations:
       required: true
@@ -71,5 +71,5 @@ body:
     id: logs
     attributes:
       label: "脱敏诊断报告 / 错误日志"
-      description: "建议粘贴通过「运行状态 → 导出脱敏报告」导出的 JSON 关键字段，注意勿包含私密凭据"
+      description: "建议粘贴通过「运行状态 → 导出脱敏报告」导出的 LendUSB-diagnostics-*.json 关键字段，注意勿包含私密凭据"
       render: text

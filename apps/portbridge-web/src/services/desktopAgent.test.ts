@@ -73,7 +73,7 @@ describe("桌面 Agent", () => {
 
   it("浏览器只提示启动桌面端且不加载模拟设备", () => {
     const html = renderToStaticMarkup(createElement(App));
-    expect(html).toContain("请打开 PortBridge 桌面版");
+    expect(html).toContain("请打开 LendUSB 桌面版");
     expect(html).not.toMatch(/演示数据|FT232R|win-workstation|macbook-pro-m3/);
   });
 

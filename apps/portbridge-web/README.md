@@ -1,18 +1,18 @@
 ---
-title: PortBridge 桌面应用
-tags: [USB, Tauri, desktop]
-project: USB-IP
+title: LendUSB 桌面应用
+tags: [USB, Tauri, desktop, LendUSB]
+project: LendUSB
 category: app
 created: 2026-12-20
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# PortBridge 桌面应用
+# LendUSB 桌面应用
 
-0.6.0 新增 Linux 角色设置、平台与架构提示、旧版 Linux 兼容性提示和 macOS SDK 模式。启动、配对及传输限制见[桌面接口](../../docs/api/desktop-0.6.md)。从仓库根目录执行 Linux 打包与校验，命令和构建范围见[验收记录](../../docs/verification/desktop-0.6.md)。
+LendUSB（原名 PortBridge，目录 `apps/portbridge-web` 按兼容约束保留原名）定位为「设备不用拔，换台电脑接着用。」。0.6.0 新增 Linux 角色设置、平台与架构提示、旧版 Linux 兼容性提示和 macOS SDK 模式。启动、配对及传输限制见[桌面接口](../../docs/api/desktop-0.6.md)。从仓库根目录执行 Linux 打包与校验，命令和构建范围见[验收记录](../../docs/verification/desktop-0.6.md)。
 
-PortBridge 通过本机 Agent 读取设备、逐台共享 USB 设备、查找远端设备并管理虚拟端口。0.1.2 起不再按厂商、型号或接口类型筛选。Windows 与 Linux 需要对应的 USB/IP 工具、服务和驱动。使用前请阅读[双机快速开始](../../docs/ui/quickstart-flow.md)。
+LendUSB 通过本机 Agent 读取设备、逐台共享 USB 设备、查找远端设备并管理虚拟端口。0.1.2 起不再按厂商、型号或接口类型筛选。Windows 与 Linux 需要对应的 USB/IP 工具、服务和驱动。使用前请阅读[双机快速开始](../../docs/ui/quickstart-flow.md)。
 
 ## 开发与构建
 
@@ -28,7 +28,7 @@ cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 npm run tauri:build -- --no-bundle
 ```
 
-Windows 可执行文件位于 `src-tauri/target/release/portbridge.exe`，已内嵌界面和 Agent，运行时无需另启开发服务器或 Python。Tauri 自带的打包命令只处理应用。制作包含两套 Windows x64 原厂驱动的[集成安装包](../../docs/integration/windows-installer.md)，请在本目录继续运行以下命令。
+Windows 可执行文件位于 `src-tauri/target/release/portbridge.exe`，已内嵌界面和 Agent，运行时无需另启开发服务器或 Python。Tauri 自带的打包命令只处理应用。制作按需从上游获取原厂组件的 [Windows x64 安装包](../../docs/integration/windows-installer.md)，请在本目录继续运行以下命令。
 
 ```powershell
 powershell.exe -NoProfile -File ..\..\packaging\windows\Build.ps1 -UseExistingApp
@@ -74,6 +74,6 @@ Windows 0.4.2 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts �
 
 ## Windows 0.5.0
 
-[设备中心](../../docs/api/desktop-0.5.md)由常驻 Agent 提供。已接入页按地址、接口、端口匹配实时会话。收藏由 Agent 保存，托盘选择交由前端核对，设备接入仍走配对与授权。自动恢复仅针对用户开启的合资格设备，关闭窗口后由常驻进程继续监视，完全退出则结束本次监视。诊断页导出脱敏 JSON 到系统下载目录。
+[设备中心](../../docs/api/desktop-0.5.md)由常驻 Agent 提供。已接入页按地址、接口、端口匹配实时会话。收藏由 Agent 保存，托盘选择交由前端核对，设备接入仍走配对与授权。自动恢复仅针对用户开启的合资格设备，关闭窗口后由常驻进程继续监视，完全退出则结束本次监视。诊断页导出脱敏 JSON（`LendUSB-diagnostics-*.json`）到系统下载目录。
 
 `node tests/desktop-live.cjs` 使用受控的桌面 IPC。验证方法与真实硬件边界见[双机验收](../../docs/verification/windows-0.5.md)。

@@ -1,13 +1,14 @@
 ---
-title: USB Bridge control-plane wire fixtures
+title: LendUSB control-plane wire fixtures
 tags:
   - USB
   - protobuf
   - fixture
-project: USB-IP
+  - LendUSB
+project: LendUSB
 category: verification
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-25
 source_repo: USB-IP
 ---
 

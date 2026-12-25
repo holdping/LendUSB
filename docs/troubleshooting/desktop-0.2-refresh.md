@@ -1,7 +1,7 @@
 ---
 title: PortBridge 0.2.0 快速切页、历史记录与只读并发
 tags: [USB, Tauri, IPC, regression]
-project: USB-IP
+project: LendUSB
 category: troubleshooting
 created: 2026-12-25
 updated: 2026-12-25

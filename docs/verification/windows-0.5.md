@@ -1,7 +1,7 @@
 ---
 title: PortBridge 0.5.0 双机验收与性能记录
-tags: [PortBridge, Windows, USB-IP, 硬件兼容性]
-project: USB-IP
+tags: [LendUSB, PortBridge, Windows, USB-IP, 硬件兼容性]
+project: LendUSB
 category: verification
 created: 2026-12-25
 updated: 2026-12-25

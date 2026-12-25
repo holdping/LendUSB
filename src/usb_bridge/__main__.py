@@ -1,4 +1,4 @@
-﻿"""USB Bridge P0 模拟器命令行入口。"""
+﻿"""LendUSB P0 模拟器命令行入口。"""
 
 from .lease import DeviceDescriptor
 from .simulator import P0Client, P0Host

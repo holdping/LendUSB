@@ -1,22 +1,22 @@
 ---
-title: USB Bridge 跨平台 USB 共享应用架构设计
+title: LendUSB 跨平台 USB 共享应用架构设计
 tags:
   - USB
   - USB/IP
   - architecture
   - cross-platform
-project: USB-IP
+project: LendUSB
 category: architecture
 created: 2026-12-20
 updated: 2026-12-20
 source_repo: USB-IP
 ---
 
-# USB Bridge 跨平台 USB 共享应用架构设计
+# LendUSB 跨平台 USB 共享应用架构设计（原 USB Bridge / PortBridge）
 
 ## 文档状态
 
-本方案的功能名称为 **USB Bridge**，桌面控制台工作代号为 **PortBridge**。
+本方案当前统一命名为 **LendUSB**（原功能名 **USB Bridge**，原桌面控制台工作代号 **PortBridge**；仓库目录与既有协议/工具兼容标识按兼容约束保留）。
 
 | 项目 | 内容 |
 |---|---|
@@ -31,7 +31,7 @@ source_repo: USB-IP
 
 ## 1. 产品目标
 
-USB Bridge 让用户把一台电脑上的 USB 设备授权给另一台电脑使用。用户可以看到设备描述、查看当前占用者、授予或撤销访问权，并在网络中断时安全结束会话。
+LendUSB 让用户把一台电脑上的 USB 设备授权给另一台电脑使用。用户可以看到设备描述、查看当前占用者、授予或撤销访问权，并在网络中断时安全结束会话。
 
 首版需要解决以下问题。
 
@@ -126,7 +126,7 @@ flowchart LR
 
 ### 4.2 SDK 模式
 
-SDK 模式不向操作系统注册虚拟 USB 设备。业务应用使用 USB Bridge SDK 访问设备描述符、端点和传输操作。
+SDK 模式不向操作系统注册虚拟 USB 设备。业务应用使用 LendUSB SDK（原 USB Bridge SDK）访问设备描述符、端点和传输操作。
 
 | 平台 | 首版状态 | 适配方式 |
 |---|---|---|

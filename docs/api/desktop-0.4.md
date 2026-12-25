@@ -1,7 +1,7 @@
 ---
-title: PortBridge 0.4.3 Windows 配对与安全共享
-tags: [PortBridge, Windows, USB-IP, TLS]
-project: USB-IP
+title: LendUSB 0.4.3 Windows 配对与安全共享（原 PortBridge）
+tags: [LendUSB, Windows, USB-IP, TLS]
+project: LendUSB
 category: api
 created: 2026-12-25
 updated: 2026-12-25

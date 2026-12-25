@@ -49,6 +49,10 @@ function ComponentNotice({ entry, texts }: { entry: Entry; texts: string[] }) {
           {entry.ecosystem === "Ubuntu" && (
             <p>随包源码和具体版本保存在 /usr/share/doc/portbridge/usbip/。</p>
           )}
+          {/* 原厂安装项与程序实际链接的原生加载器有不同的交付方式。 */}
+          {entry.ecosystem === "Windows" && entry.name !== "WebView2Loader" && (
+            <p>此组件由原厂提供，Windows 安装器按需联网获取。已安装的版本可能不同。</p>
+          )}
           <Source address={entry.source} />
           {entry.texts.map(index => <pre key={index}>{texts[index]}</pre>)}
         </>
@@ -94,7 +98,8 @@ function Notices({ data }: { data: Catalog }) {
         </>
       ) : (
         <div className="pb-notices" tabIndex={0} aria-label="MIT 许可全文">
-          <p>PortBridge 自研代码采用 MIT 许可证。第三方组件沿用各自许可，清单涵盖各平台版本。</p>
+          <p>LendUSB 自研代码采用 MIT 许可证。第三方清单涵盖各平台的随包组件和独立下载项。</p>
+          <p>Windows 版按需获取原厂驱动、VC++ 运行库和 WebView2。微软组件可能发送诊断数据，详见 https://aka.ms/privacy。</p>
           <pre>{data.project}</pre>
         </div>
       )}
@@ -126,7 +131,7 @@ export function About() {
 
   return (
     <>
-      <button type="button" className="btn btn-secondary pb-about-open" aria-label="关于 PortBridge"
+      <button type="button" className="btn btn-secondary pb-about-open" aria-label="关于 LendUSB"
         aria-haspopup="dialog" onClick={show}>关于</button>
       {active && <dialog className="pb-about" ref={dialog} aria-labelledby="pb-about-title"
         onKeyDown={event => {
@@ -140,7 +145,7 @@ export function About() {
         onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
         <div className="pb-about-content">
           <div className="pb-about-title">
-            <h2 id="pb-about-title">关于 PortBridge {data && "v" + data.version}</h2>
+            <h2 id="pb-about-title">关于 LendUSB {data && "v" + data.version}</h2>
             <button className="btn-icon" type="button" aria-label="关闭关于窗口"
               onClick={() => dialog.current?.close()}><CloseIcon /></button>
           </div>

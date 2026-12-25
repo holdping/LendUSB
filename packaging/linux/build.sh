@@ -7,7 +7,8 @@ cd "$(dirname "$0")/../.."
 src=apps/portbridge-web/src-tauri
 bin=${1:-${CARGO_TARGET_DIR:-$src/target}/release/portbridge}
 version=$(python3 -c 'import json; print(json.load(open("apps/portbridge-web/package.json"))["version"])')
-revision="$version-1"
+# 保留 dpkg 包名以覆盖旧版。仅递增打包修订号，桌面与协议版本不变。
+revision="$version-2"
 arch=$(dpkg --print-architecture)
 case "$arch" in
   amd64) machine='Advanced Micro Devices X86-64' ;;
@@ -40,14 +41,14 @@ Version: $revision
 Architecture: $arch
 Section: utils
 Priority: optional
-Maintainer: PortBridge Project <portbridge@localhost>
+Maintainer: LendUSB Project <lendusb@localhost>
 Depends: libc6 (>= 2.39), libudev1, libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libayatana-appindicator3-1, libssl3t64 | libssl3, python3 (>= 3.10), pkexec, kmod, systemd
-Description: PortBridge encrypted USB desktop
+Description: LendUSB encrypted USB desktop
  Share and connect USB devices on paired computers.
 EOF
 mkdir -p build/linux
-file=build/linux/portbridge_${revision}_${arch}.deb
-setup=build/linux/PortBridge-Setup-${revision}-${arch}.run
+file=build/linux/lendusb_${revision}_${arch}.deb
+setup=build/linux/LendUSB-Setup-${revision}-${arch}.run
 dpkg-deb --root-owner-group --build "$stage" "$file"
 dpkg-deb --info "$file"
 # 归档仅包含安装程序、完整 DEB 和内嵌校验信息。

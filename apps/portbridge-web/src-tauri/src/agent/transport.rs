@@ -102,7 +102,7 @@ fn permission() -> crate::IpcErrorPayload {
     fail(
         "PERMISSION_DENIED",
         if cfg!(windows) {
-            "权限不足。请以管理员身份重新打开 PortBridge 后再操作。"
+            "权限不足。请以管理员身份重新打开 LendUSB 后再操作。"
         } else {
             "权限不足，请检查 USB/IP 工具与内核模块的访问权限。"
         },

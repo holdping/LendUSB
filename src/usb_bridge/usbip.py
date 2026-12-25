@@ -1,4 +1,4 @@
-﻿"""USB Bridge P0 的最小 USB/IP URB 语义模拟器。"""
+﻿"""LendUSB P0 的最小 USB/IP URB 语义模拟器。"""
 
 from __future__ import annotations
 

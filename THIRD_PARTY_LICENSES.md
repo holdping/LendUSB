@@ -1,26 +1,32 @@
 # 第三方组件与许可证声明（Third-Party Licenses）
 
-**USB Bridge / PortBridge** 仓库自身源码采用 [**MIT License**](LICENSE) 开源（涵盖桌面前端、Rust 常驻 Agent、用户态 Rust USB SDK、控制面 Protobuf Schema / Codec、Python 模拟器与适配器、嵌入式 C99 SDK 以及打包脚本）。
+**LendUSB**（原名 **PortBridge / USB Bridge**）仓库自身源码采用 [**MIT License**](LICENSE) 开源（涵盖桌面前端、Rust 常驻 Agent、用户态 Rust USB SDK、控制面 Protobuf Schema / Codec、Python 模拟器与适配器、嵌入式 C99 SDK 以及打包脚本）。
 
 桌面应用的「关于」窗口可离线阅读 MIT 全文，在「第三方组件」中按名称、版本或许可搜索并复制源码地址。清单包含所有支持的桌面目标，某个组件列在其中不代表本机已安装它。项目许可仅覆盖自研部分。独立的 USB/IP 程序通过命令行或标准 USB/IP 连接与本应用交互，保留各自的版权和许可。
 
-Windows 安装目录包含 `PortBridge-MIT.txt` 与 `NOTICES.txt`。Ubuntu 将项目许可和第三方全文分别安装到 `/usr/share/doc/portbridge/copyright` 与 `/usr/share/doc/portbridge/NOTICES.txt`。纯文本声明末尾有组件索引和按编号引用的完整条款。分发便携版时也请附带声明。生成和验证流程见[发布检查](docs/verification/licenses.md)。
+Windows 安装目录包含 `LendUSB-MIT.txt` 与 `NOTICES.txt`。Ubuntu 将项目许可和第三方全文分别安装到 `/usr/share/doc/portbridge/copyright` 与 `/usr/share/doc/portbridge/NOTICES.txt`。纯文本声明末尾有组件索引和按编号引用的完整条款。分发便携版时也请附带声明。生成和验证流程见[发布检查](docs/verification/licenses.md)。
 
-## 1. 随安装包分发的上游系统与驱动组件
+## 1. 系统组件与分发方式
 
-| 组件 | 平台 | 许可证 | 交互与分发边界 | 随包许可与源码位置 |
-| :--- | :--- | :--- | :--- | :--- |
-| [usbipd-win](https://github.com/dorssel/usbipd-win) (`5.3.0`) | Windows x64（共享端） | **GPL-3.0-only** | 原厂签名 MSI 独立安装，通过子进程调用 `usbipd.exe` | 安装目录 `ThirdParty\usbipd-win\GPL-3.0-only.txt` 与 `usbipd-win-5.3.0-source.zip` |
-| [usbip-win2](https://github.com/vadimgrn/usbip-win2) (`0.9.8.1`) | Windows x64（接入端） | **BSD-2-Clause** | 原厂签名安装器独立安装，通过子进程调用 `usbip.exe` | 安装目录 `ThirdParty\usbip-win2\LICENSE.txt` |
-| Ubuntu Linux USB/IP 工具（`usbip` / `usbipd`） | Ubuntu 24.04（`amd64` / `arm64`） | **GPL-2.0-only** | 从对应 Ubuntu `linux-tools` 源包提取原生 ELF，通过隔离服务子进程调用 | `/usr/share/doc/portbridge/usbip/`（含 `GPL-2`、`copyright`、`origin` 与对应 `source.tar.gz`） |
-| [Microsoft Edge WebView2 Runtime Bootstrapper](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) | Windows x64（可选） | Microsoft 专有许可 | 仅在系统缺失机器级 WebView2 时引导系统安装 | 遵循微软官方分发条款 |
+Windows 安装器仅打入应用、隔离脚本和两份许可声明。用户选择功能后，安装器复用已有组件，从上游 HTTPS 地址获取缺少的安装程序，校验锁定的 SHA-256 再运行。下列外部安装程序及其源码 ZIP 均不在 Windows 发行包中。安装项的具体版本以本机为准。
 
-### Windows 主机安装包中的上游组件
+| 组件 | 本版使用方式 | 适用许可与获取途径 |
+| --- | --- | --- |
+| [usbipd-win 5.3.0](https://github.com/dorssel/usbipd-win/releases/tag/v5.3.0) | Windows 共享端从原厂获取 MSI，通过子进程调用 | GPL-3.0-only，见 [主工程](https://github.com/dorssel/usbipd-win/tree/v5.3.0) 及下方独立构建输入 |
+| [usbip-win2 0.9.8.1](https://github.com/vadimgrn/usbip-win2/releases/tag/v.0.9.8.1) | Windows 接入端从上游获取安装器，通过子进程调用 | BSD-2-Clause 适用于该项目，内含的微软运行库有单独条款 |
+| Microsoft Visual C++ v14 Redistributable x64 | 上述接入端安装器内含 `VC_redist.x64.exe` 14.51.36247，安装接入端时可能安装它 | [Microsoft 再分发说明](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files?view=msvc-170)，LendUSB 不授予其再分发权 |
+| [WebView2 Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) | 系统缺失时从微软获取引导程序，运行时由微软提供 | [Microsoft 条款入口](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)，与下列 SDK 加载器分开处理 |
+| [WebView2Loader 1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47) | Windows x64 程序链接的原生加载器 | BSD-3-Clause，微软 SDK 的 LICENSE 与 NOTICE 均收入离线清单 |
+| Ubuntu `usbip`、`usbipd` | Ubuntu 24.04 amd64/arm64 安装包自带原生工具，独立子进程运行 | GPL-2.0-only。DEB 与内嵌同一 DEB 的安装器均含 `/usr/share/doc/portbridge/usbip/` 下的 `GPL-2`、`copyright`、`origin` 和 `source.tar.gz` |
 
-`ThirdParty\usbipd-win` 下还包含两份辅助工程归档。以下链接提供与本版匹配的源码和构建输入。重新发布时请维持这些源码的可得性，在二进制下载处提供相应的源码入口。
+WebView2 可能向微软发送诊断数据。如运行环境启用 Microsoft Defender SmartScreen，该功能也会向微软发送相关信息。参阅 [WebView2 数据与隐私](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/data-privacy) 和 [Microsoft 隐私声明](https://aka.ms/privacy)。
+
+### Windows 上游组件追溯
+
+以下材料用于核对原厂版本。若另行托管、镜像或制作离线合包，必须独立复核对应源码、再分发授权和声明义务。不要将构建缓存随产品发布。
 
 - [VirtualBox 7.2.2 源码](https://download.virtualbox.org/virtualbox/7.2.2/VirtualBox-7.2.2.tar.bz2)对应 Oracle 的 VBoxUSB 与 VBoxUSBMon 驱动。上游版本声明位于 usbipd-win 源码中的 `Drivers/README.md`。发布方提供的 SHA-256 为 `b0e63bfb855327aecf1122cda33390c33734e5ffed72f123f5edf786a8ce1393`。此完整上游归档须另行下载。
-- [usbipd-win-wsl v1.3.0](https://github.com/dorssel/usbipd-win-wsl/tree/v1.3.0) 对应 `usbipd-win-wsl-v1.3.0-source.zip`，内含构建工作流。GitHub 归档会省略子模块内容，重建时需同时取得 [WSL2-Linux-Kernel 固定提交](https://github.com/microsoft/WSL2-Linux-Kernel/tree/427645e3db3a8896714f22a3d3fe0c3f7b317ad4/tools/usb/usbip) 和 [libudev-zero 固定提交](https://github.com/illiliti/libudev-zero/tree/ee32ac5f6494047b9ece26e7a5920650cdf46655)。上游还使用 [musl libc](https://musl.libc.org/)，详见其 README 与构建工作流。
+- [usbipd-win-wsl v1.3.0](https://github.com/dorssel/usbipd-win-wsl/tree/v1.3.0) 对应 `usbipd-win-wsl-v1.3.0-source.zip`，内含构建工作流。GitHub 归档会省略子模块内容，重建时需同时取得 [WSL2-Linux-Kernel 固定提交](https://github.com/microsoft/WSL2-Linux-Kernel/tree/427645e3db3a8896714f22a3d3fe0c3f7b317ad4/tools/usb/usbip) 和 [libudev-zero 固定提交](https://github.com/illiliti/libudev-zero/tree/ee32ac5f6494047b9ece26e7a5920650cdf46655)。其中静态链接的 libudev-zero 适用 [ISC 许可](https://github.com/illiliti/libudev-zero/blob/ee32ac5f6494047b9ece26e7a5920650cdf46655/LICENSE)，版权及全文收入清单。上游还使用 [musl libc](https://musl.libc.org/)，详见其 README 与构建工作流。
 - [usbip-auto-attach v1.2](https://github.com/andrewleech/usbip-auto-attach/tree/v1.2) 对应 `usbip-auto-attach-v1.2-source.zip`，含源文件、Makefile 和 Dockerfile。
 - Windows 安装程序由 [Inno Setup](https://jrsoftware.org/isinfo.php) 生成。分发时保留安装引擎自带的作者和站点声明。
 
@@ -28,7 +34,7 @@ Windows 安装目录包含 `PortBridge-MIT.txt` 与 `NOTICES.txt`。Ubuntu 将�
 
 | 模块 | 主要依赖 | 许可证类型 |
 | :--- | :--- | :--- |
-| 桌面后端（Rust / Tauri 2） | `tauri`、`tokio`、`tokio-rustls`、`ring`、`spake2`、`rcgen`、`serde`、`windows-sys`、`libc` 等 | `MIT`、`Apache-2.0`、`BSD-3-Clause`、`ISC`、`Unicode-3.0`、`Zlib`；少量 Tauri 传递依赖（`cssparser`、`selectors`、`dtoa-short`、`option-ext`）为文件级弱传染 `MPL-2.0`（未修改其源码） |
+| 桌面后端（Rust / Tauri 2） | `tauri`、`tokio`、`tokio-rustls`、`ring`、`spake2`、`rcgen`、`serde`、`windows-sys`、`libc` 等 | `MIT`、`Apache-2.0`、`BSD-3-Clause`、`ISC`、`Unicode-3.0`、`Zlib`；少量 Tauri 传递依赖（`cssparser`、`selectors`、`dtoa-short`、`option-ext`）适用文件级 `MPL-2.0`（未修改其源码） |
 | 桌面前端（React / Vite） | `react`、`react-dom`、`@tauri-apps/api`、`typescript`、`vite`、`vitest` | `MIT`、`Apache-2.0` |
 | Python 模块（`src/usb_bridge/`） | 仅 Python 标准库 | PSF License（运行环境提供） |
 | 嵌入式 C99 SDK（`sdk/embedded/`） | 仅 C99 标准头文件（`stddef.h`、`stdint.h`、`string.h`） | 无第三方依赖 |
@@ -45,6 +51,12 @@ Windows 安装目录包含 `PortBridge-MIT.txt` 与 `NOTICES.txt`。Ubuntu 将�
 | option-ext | [0.2.0](https://crates.io/api/v1/crates/option-ext/0.2.0/download) |
 | selectors | [0.41.0](https://crates.io/api/v1/crates/selectors/0.41.0/download) |
 
+补充声明包括 `regex-syntax` 的 Unicode 数据条款，以及 `ring` 中 fiat 和 once_cell 的许可。它们均附在对应组件的条款列表中。
+
 ## 4. 二次分发提示
 
-发布前应核实实际二进制、补丁、构建规则与对应源码，并保留组件原始声明。Ubuntu 工具按 GPLv2 分发，源码中的单个文件仍沿用各自的 SPDX 标记。完整对应源码的要求见 [GPLv2 第 3 节](https://spdx.org/licenses/GPL-2.0-only.html) 和 [GPLv3 第 6 节](https://spdx.org/licenses/GPL-3.0-only.html)。自动检查只验证列明的文件、版本和摘要，无法保证外部下载点日后持续可用。
+自研部分允许商业使用和再分发，请保留 patrik 的版权行和 MIT 许可。完整安装包请原样保留声明及对应源码。单独分发便携版时，应将 MIT 和 NOTICES 与程序放在一起。
+
+请勿将旧版内嵌驱动的安装器当作新版分发。如已向外部交付旧包，应按实际版本清点并为原接收者补齐声明和对应源码，另核实当时的微软授权。对于网络分发，采用 GPLv3 第 6(d) 节时，应在二进制旁提供清晰、免费且持续可用的对应源码入口。仅列出缺少子模块的工程 ZIP 不能证明源码交付完整。
+
+Ubuntu 工具按 GPLv2 分发，源码中的单个文件仍沿用各自的 SPDX 标记。完整对应源码的要求见 [GPLv2 第 3 节](https://spdx.org/licenses/GPL-2.0-only.html) 和 [GPLv3 第 6 节](https://spdx.org/licenses/GPL-3.0-only.html)。自动检查只验证列明的文件、版本和摘要，无法保证外部下载点日后持续可用。

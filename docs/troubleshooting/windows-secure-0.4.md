@@ -1,7 +1,7 @@
 ---
 title: PortBridge 0.4.3 双机安全共享联调
 tags: [PortBridge, Windows, USB-IP, 验收]
-project: USB-IP
+project: LendUSB
 category: troubleshooting
 created: 2026-12-25
 updated: 2026-12-25

@@ -4,7 +4,7 @@ tags:
   - USB/IP
   - Windows
   - API
-project: USB-IP
+project: LendUSB
 category: api
 created: 2026-12-20
 updated: 2026-12-20

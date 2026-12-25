@@ -1,5 +1,5 @@
 /**
- * PortBridge 正式桌面入口。
+ * LendUSB 正式桌面入口。
  * 本机 Agent 是设备和虚拟端口的唯一数据源，浏览器环境下不模拟任何硬件能力。
  * 全局维护单请求同步锁，所有写操作须经结构化风险确认弹窗，失败后清空旧快照并给出可执行恢复指引。
  */
@@ -176,7 +176,7 @@ function clientHint(status: TauriAgentIpcStatus): string {
 /** 按当前平台解释缺失的共享工具，不引导提权启动桌面。 */
 function hostHint(status: TauriAgentIpcStatus): string {
   if (status.platform === "WINDOWS") {
-    return "请安装 usbipd-win 并确认其系统服务正在运行，需要时以管理员身份打开 PortBridge。";
+    return "请安装 usbipd-win 并确认其系统服务正在运行，需要时以管理员身份打开 LendUSB。";
   }
   if (status.platform === "LINUX") {
     return status.roleSetup
@@ -1232,8 +1232,8 @@ export function App({
         <div className="brand-mark">
           <BrandIcon />
         </div>
-        <h1>请打开 PortBridge 桌面版</h1>
-        <p>浏览器无法使用本地 USB 驱动。请在电脑上启动 PortBridge，再选择共享或接入。</p>
+        <h1>请打开 LendUSB 桌面版</h1>
+        <p>浏览器无法使用本地 USB 驱动。请在电脑上启动 LendUSB，再选择共享或接入。</p>
         <About />
       </main>
     );
@@ -1579,7 +1579,7 @@ export function App({
             <BrandIcon />
           </div>
           <div>
-            <div className="brand-title">PortBridge<AppVersion version={appVersion} compact /></div>
+            <div className="brand-title">LendUSB<AppVersion version={appVersion} compact /></div>
             <div className="brand-sub">局域网 USB 共享</div>
           </div>
         </div>
@@ -2155,7 +2155,7 @@ export function App({
 
                 <div className="policy-list">
                   <div className="policy-row">
-                    <strong>PortBridge v{appVersion}</strong>
+                    <strong>LendUSB v{appVersion}</strong>
                     <span>
                       {status.trayActive
                         ? securityEnabled
@@ -2234,7 +2234,7 @@ export function App({
                 <div className="notice-box notice-warn">
                   {securityEnabled
                     ? `默认强制加密与按设备授权。关闭窗口不会停止托盘服务，退出会结束加密隧道；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`
-                    : `仅在可信局域网使用。关闭 PortBridge 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`}
+                    : `仅在可信局域网使用。关闭 LendUSB 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`}
                 </div>
               </section>
             </div>

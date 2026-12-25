@@ -2,7 +2,7 @@
 # 仅用户显式配置角色时进入系统授权。
 [Desktop Entry]
 Type=Application
-Name=PortBridge
+Name=LendUSB
 Exec=/usr/bin/portbridge
 Icon=portbridge
 Terminal=false

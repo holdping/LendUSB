@@ -1,4 +1,4 @@
-"""检查独立 USB/IP 组件的源码交付物，不执行归档内的构建脚本或安装程序。"""
+"""审计 Windows 原厂参考归档和 Ubuntu 随包源码，不执行归档中的程序。"""
 import hashlib
 import json
 from pathlib import Path
@@ -35,9 +35,50 @@ def verify_windows(files):
             raise ValueError(f"需重新匹配 WSL 上游源码 {name}")
 
 
+def check_installer(script, specs):
+    """限制 Inno 文件白名单及预处理器参数。上游 EXE、MSI 和源码 ZIP 一律不可随包。"""
+    allowed = {"Guard.ps1", "InstallFirewall.ps1", "{#AppFile}", "{#MitFile}", "{#NoticesFile}"}
+    sources = []
+    section = ""
+    for line in script.splitlines():
+        line = line.strip()
+        if line.startswith("["):
+            section = line.lower()
+        elif section == "[files]" and line and not line.startswith(";"):
+            match = re.match(r'^Source:\s*"([^"]+)";', line)
+            if not match:
+                raise ValueError(f"无法核对安装输入 {line}")
+            sources.append(match[1])
+    if sorted(sources) != sorted(allowed):
+        raise ValueError(f"Windows 安装内容未经审核 {sources}")
+
+    # 在下载或将锁定配置传入 Inno 编译器前限制来源，避免引入任意镜像或路径。
+    origins = {
+        "host": "https://github.com/dorssel/usbipd-win/releases/download/v5.3.0/",
+        "client": "https://github.com/vadimgrn/usbip-win2/releases/download/v.0.9.8.1/",
+        "webview": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/"
+                   "63f5c9e2-3ccf-47c3-88cc-36a62477a1c5/",
+    }
+    for key, origin in origins.items():
+        spec = specs[key]
+        if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.(exe|msi)", spec["name"])
+                or spec["url"] != origin + spec["name"]
+                or not re.fullmatch(r"[a-f0-9]{64}", spec["sha256"])
+                or not spec["signer"].strip()):
+            raise ValueError(f"原厂下载项不符合锁定来源 {key}")
+
+
+def installer():
+    """与打包脚本共用同一份锁定清单和 Inno 文件，校验成功后返回清单。"""
+    folder = ROOT / "packaging/windows"
+    specs = json.loads((folder / "packages.json").read_bytes())
+    check_installer((folder / "PortBridge.iss").read_text(encoding="utf-8-sig"), specs)
+    return specs
+
+
 def windows(cache):
-    """只读取已锁定摘要和版本的源码包。主程序与两个辅助项目分别校验。"""
-    specs = json.loads((ROOT / "packaging/windows/packages.json").read_bytes())
+    """参考归档只为追溯上游版本和版权，不构成对应源码交付。"""
+    specs = installer()
     for key, prefix in [("hostSource", "usbipd-win-5.3.0/"), ("wslSource", "usbipd-win-wsl-1.3.0/"),
                         ("autoSource", "usbip-auto-attach-1.2/")]:
         spec = specs[key]
@@ -50,7 +91,10 @@ def windows(cache):
         if key == "hostSource":
             verify_windows(files)
         elif key == "wslSource":
-            require(files, ["COPYING.md", ".gitmodules", ".github/workflows/build-usbip.yml"])
+            workflow = ".github/workflows/build-usbip.yml"
+            require(files, ["README.md", "COPYING.md", ".gitmodules", workflow])
+            if b"libudev-zero" not in files[workflow] or b"install-static" not in files[workflow]:
+                raise ValueError("需重新核对 WSL 静态依赖及 ISC 声明")
         else:
             require(files, ["LICENSE", "Dockerfile", "Makefile", "src/main.c", "src/parser.c"])
 
@@ -60,7 +104,9 @@ def verify_linux(files):
     base = "tools/usb/usbip/"
     require(files, [base + p for p in ("Makefile.am", "configure.ac", "autogen.sh", "COPYING",
                                        "src/usbip.c", "src/usbipd.c", "libsrc/usbip_common.c")])
-    require(files, ["include/uapi/linux/usbip.h", "COPYING", "LICENSES/preferred/GPL-2.0"])
+    # UAPI 文件采用带系统调用例外的 GPL，不能仅交付基础许可证。
+    require(files, ["include/uapi/linux/usbip.h", "COPYING", "LICENSES/preferred/GPL-2.0",
+                    "LICENSES/exceptions/Linux-syscall-note"])
     for directory in ("src/", "libsrc/"):
         rules = files.get(base + directory + "Makefile.am", b"").decode()
         names = re.findall(r"\b[\w-]+\.[ch]\b", rules)
@@ -85,4 +131,5 @@ def linux(folder):
 
 if __name__ == "__main__":
     {"windows": windows, "linux": linux}[sys.argv[1]](Path(sys.argv[2]))
-    print("PASS", sys.argv[1], "USB/IP source audit")
+    print("PASS", sys.argv[1], "upstream references and installer inputs" if sys.argv[1] == "windows"
+          else "USB/IP source audit")

@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.6.0 跨平台发现行与 Linux 角色配置面板静态渲染测试。
+ * LendUSB 0.6.0 跨平台发现行与 Linux 角色配置面板静态渲染测试。
  * 使用 Vitest + React.createElement + renderToStaticMarkup，不依赖 JSX/tsx 或 jsdom。
  */
 import { describe, expect, it, vi } from "vitest";

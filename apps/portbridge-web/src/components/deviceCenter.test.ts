@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.5.0 设备中心与诊断报告组件静态渲染测试。
+ * LendUSB 0.5.0 设备中心与诊断报告组件静态渲染测试。
  * 不依赖 JSX/tsx 或 jsdom，验证监控指标展示、USB P95 未测语义、
  * 断网自动恢复禁用条件、高风险提醒及诊断报告导出入口。
  */
@@ -250,11 +250,11 @@ describe("DiagnosticsPanel 0.5 导出报告扩展", () => {
         onRun: vi.fn(),
         onExportReport: vi.fn(),
         exporting: false,
-        reportNotice: "已导出脱敏报告至下载目录：portbridge-diag.json",
+        reportNotice: "已导出脱敏报告至下载目录：LendUSB-diagnostics-sample.json",
         reportError: ""
       })
     );
     expect(html).toContain("导出脱敏报告");
-    expect(html).toContain("portbridge-diag.json");
+    expect(html).toContain("LendUSB-diagnostics-sample.json");
   });
 });

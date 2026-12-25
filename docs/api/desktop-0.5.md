@@ -1,7 +1,7 @@
 ---
-title: PortBridge 0.5.0 设备收藏、传输监控与恢复
-tags: [Windows, PortBridge, USB]
-project: USB-IP
+title: LendUSB 0.5.0 设备收藏、传输监控与恢复（原 PortBridge）
+tags: [Windows, LendUSB, USB]
+project: LendUSB
 category: api
 created: 2026-12-25
 updated: 2026-12-25
@@ -26,7 +26,7 @@ source_repo: USB-IP
 | DEVICE_CENTER | `{}` | `{ favorites: SavedDevice[], sessions: TransferSession[] }`，无驱动枚举和网络扫描 |
 | FAVORITE_SET | `{key:string,enabled:boolean,autoRecover:boolean}` | 返回新快照。键为 64 位小写十六进制。只允许收藏已核实的连接，最多 32 个。默认关闭自动恢复。移除时两个开关均为 false |
 | FAVORITE_RESOLVE | `{key:string}` | `{host:string,device:UsbDevice}`。验证已配对电脑及原设备，仅交给用户本次发起的接入流程 |
-| EXPORT_DIAGNOSTICS | `{}` | `{filename:string}`，主窗口保存到下载目录，无自定义文件路径 |
+| EXPORT_DIAGNOSTICS | `{}` | `{filename:string}`，主窗口保存到下载目录（当前默认 `LendUSB-diagnostics-*.json`），无自定义文件路径 |
 
 托盘事件 `portbridge-device` 只携带 `{key:string,action:"connect"|"disconnect"}`，由窗口校验最新状态、复用接入或断开确认。窗口关闭到托盘后继续运行。完全退出后保留收藏，启动不会接入。
 
@@ -92,7 +92,7 @@ sequenceDiagram
 
 ## 诊断和错误处理
 
-`EXPORT_DIAGNOSTICS` 在内部管道返回聚合 JSON，包含 `appVersion/platform:string`、`sessionCount:number`、`guarded/listening/paused:boolean`、`checks:{check:string,state:string}[]` 和 `streams`。后者只保留每条会话的 `elapsedMs/upBytes/downBytes/interruptions/rttUs`。Tauri 主窗口将其写为系统下载目录中的 `PortBridge-diagnostics-<16位随机十六进制>.json`，返回文件名。文件只新建，不覆盖，不输出地址、端口、设备名称、唯一标识、证书、授权、底层日志或 USB 载荷。
+`EXPORT_DIAGNOSTICS` 在内部管道返回聚合 JSON，包含 `appVersion/platform:string`、`sessionCount:number`、`guarded/listening/paused:boolean`、`checks:{check:string,state:string}[]` 和 `streams`。后者只保留每条会话的 `elapsedMs/upBytes/downBytes/interruptions/rttUs`。Tauri 主窗口将其写为系统下载目录中的 `LendUSB-diagnostics-<16位随机十六进制>.json`，返回文件名。旧版使用 `PortBridge-diagnostics-` 前缀，调用方应使用实际返回的文件名。文件只新建，不覆盖，不输出地址、端口、设备名称、唯一标识、证书、授权、底层日志或 USB 载荷。
 
 | 错误码 | 处理 |
 |---|---|

@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.4.0 Windows 安全共享纯逻辑单元测试。
+ * LendUSB 0.4.0 Windows 安全共享纯逻辑单元测试。
  * 覆盖版本门槛、配对码校验、错误码可操作引导、中文事件映射与倒计时格式化。
  */
 import { describe, expect, it } from "vitest";
@@ -167,12 +167,14 @@ describe("securityUx 中文映射与可操作错误引导", () => {
     expect(localDenied.actionHint).toContain("管理员");
 
     /* 远端已批准也可能在本机启动接入驱动时报错，此时不应要求对方再次同意。 */
-    const localAttachDenied = describeSecurityError(
-      new ControlPlaneError("PERMISSION_DENIED", false, "d-resume", "权限不足。请以管理员身份重新打开 PortBridge 后再操作。"),
-      { remote: true }
-    );
-    expect(localAttachDenied.kind).toBe("OTHER");
-    expect(localAttachDenied.actionHint).toContain("管理员");
+    for (const brand of ["PortBridge", "LendUSB"]) {
+      const localAttachDenied = describeSecurityError(
+        new ControlPlaneError("PERMISSION_DENIED", false, "d-resume", `权限不足。请以管理员身份重新打开 ${brand} 后再操作。`),
+        { remote: true }
+      );
+      expect(localAttachDenied.kind).toBe("OTHER");
+      expect(localAttachDenied.actionHint).toContain("管理员");
+    }
 
     const certConflict = describeSecurityError(
       new ControlPlaneError("PERMISSION_DENIED", false, "d-7", "该地址已关联其他证书。请先核对并移除旧电脑。"),

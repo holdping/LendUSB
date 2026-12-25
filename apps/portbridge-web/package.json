@@ -1,10 +1,10 @@
 {
-  "name": "portbridge-web",
+  "name": "lendusb-web",
   "private": true,
   "version": "0.6.0",
   "license": "MIT",
   "type": "module",
-  "description": "PortBridge 桌面控制台前端工程脚手架（对齐 USB Bridge 控制面协议 v0）",
+  "description": "LendUSB 跨平台加密 USB 共享桌面前端",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",

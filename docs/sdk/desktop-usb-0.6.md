@@ -1,14 +1,14 @@
 ---
-title: PortBridge 0.6 用户态 Rust USB SDK
-tags: [PortBridge, Linux, USB-IP, macOS, Rust]
-project: USB-IP
+title: LendUSB 0.6 用户态 Rust USB SDK
+tags: [LendUSB, Linux, USB-IP, macOS, Rust]
+project: LendUSB
 category: sdk
 created: 2026-12-25
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# PortBridge 0.6 用户态 Rust USB SDK
+# LendUSB 0.6 用户态 Rust USB SDK（原 PortBridge）
 
 这是开发者预览接口，随桌面库 `portbridge_lib::sdk` 提供。目标是让应用在没有虚拟 USB 驱动时直接访问已授权设备。macOS 只规划这种访问方式，原生构建与硬件验证结果见[验收记录](../verification/desktop-0.6.md)。无系统 COM 口、透明挂载、等时传输或自动重放。
 

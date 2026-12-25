@@ -1,17 +1,18 @@
 ﻿---
-title: USB Bridge 控制面 schema v1
+title: LendUSB 控制面 schema v1
 tags:
   - USB
   - protobuf
   - protocol
-project: USB-IP
+  - LendUSB
+project: LendUSB
 category: api
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# USB Bridge 控制面 schema v1
+# LendUSB 控制面 schema v1（原 USB Bridge）
 
 `schemas/control-plane.proto` 是桌面 Agent、嵌入式 codec 和未来 Relay 共享的 Protobuf v3 冻结文件。固定 24 字节 envelope 负责版本、消息类型、request ID 和 payload 长度，Protobuf 负责消息字段。
 

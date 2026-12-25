@@ -1,17 +1,18 @@
 ---
-title: USB Bridge Rust control-plane codec
+title: LendUSB Rust control-plane codec
 tags:
   - USB
   - Rust
   - protobuf
-project: USB-IP
+  - LendUSB
+project: LendUSB
 category: sdk
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# USB Bridge Rust control-plane codec
+# LendUSB Rust control-plane codec（原 USB Bridge）
 
 这个 crate 使用 Rust 标准库实现冻结 `schemas/control-plane.proto` 的完整消息 codec，不依赖 `prost` 或 protobuf runtime。编码器输出字段号升序的 canonical bytes，解码器忽略合法未知字段并拒绝截断、非法 varint、未知枚举和字段约束错误。
 

@@ -3,7 +3,7 @@
 package usbbridge.control.v1;
 
 /*
- * USB Bridge 控制面 v1 的冻结 schema。固定 24 字节 envelope 之外，payload
+ * LendUSB 控制面 v1 的冻结 schema。固定 24 字节 envelope 之外，payload
  * 使用这些消息编码。字段编号和枚举值属于 wire contract，发布后只能追加字段。
  */
 

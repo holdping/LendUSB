@@ -1,20 +1,22 @@
 ﻿---
-title: USB-IP 项目文档总索引
+title: LendUSB 项目文档总索引
 tags:
   - USB
   - USB/IP
-  - PortBridge
+  - LendUSB
   - documentation
-project: USB-IP
+project: LendUSB
 category: index
 created: 2026-12-20
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# USB Bridge / PortBridge 文档总索引
+# LendUSB 文档总索引
 
-本仓库的底层协议与引擎命名为 **USB Bridge**，跨平台桌面控制台工作代号为 **PortBridge**。本页收录仓库内全部设计、接口、集成、SDK、排障与验收文档，按读者路径分类导航。
+**LendUSB**（原名 PortBridge / USB Bridge）让你在另一台电脑上使用已插好的 USB 设备。本页按使用场景整理设计、接口、集成、SDK、排障和验收文档。
+
+为兼容已有安装和开发工具，项目保留了部分旧名称。桌面源码位于 `apps/portbridge-web`，Linux 软件包和命令仍叫 `portbridge`，Python 模块仍叫 `usb_bridge`。
 
 > [!TIP]
 > **快速跳转**：[仓库首页（中文）](../README.md) · [Repository README (English)](../README_EN.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [开源许可（MIT）](../LICENSE) · [第三方组件许可](../THIRD_PARTY_LICENSES.md)
@@ -28,7 +30,7 @@ flowchart LR
     C --> D["4. 验证与排障<br/>desktop-0.6 验收 / troubleshooting"]
 ```
 
-1. **桌面用户**：先读[双机快速开始](ui/quickstart-flow.md)，再按平台查看 [Windows 集成安装包](integration/windows-installer.md) 或 [Ubuntu 0.6 联调指南](integration/linux-desktop-0.6.md)。
+1. **桌面用户**：先读[双机快速开始](ui/quickstart-flow.md)，再按平台查看 [Windows 按需安装包](integration/windows-installer.md) 或 [Ubuntu 0.6 联调指南](integration/linux-desktop-0.6.md)。
 2. **协议与架构开发者**：先读[跨平台架构设计](architecture/usb-bridge-design.md)与[控制面协议 v1](api/control-plane-v0.md)，再对照 [control-plane.proto](../schemas/control-plane.proto) 与 [Protobuf Codec 参考接口](api/control-plane-codec.md)。
 3. **应用 / 嵌入式集成方**：按目标形态选择[用户态 Rust USB SDK](sdk/desktop-usb-0.6.md) 或[嵌入式 C99 SDK 设计](sdk/embedded-sdk-design.md)。
 4. **测试与维护者**：先看 [0.6.0 桌面验收记录](verification/desktop-0.6.md) 与 [MVP 验证矩阵](verification/mvp-test-matrix.md)，遇到环境或驱动异常优先检索[排障知识库](#7-排障知识库)。
@@ -47,9 +49,9 @@ flowchart LR
 
 | 文档 | 适用范围 |
 | --- | --- |
-| [Windows x64 驱动集成安装包](integration/windows-installer.md) | Windows 10/11 安装位置、共享/接入组件选择、驱动校验与卸载 |
+| [Windows x64 按需安装包](integration/windows-installer.md) | Windows 10/11 安装位置、共享/接入组件选择、驱动校验与卸载 |
 | [Windows 安全共享安装与验收](integration/windows-secure-install.md) | TCP 3240 端口隔离、TCP 43241 加密监听与防火墙规则说明 |
-| [PortBridge 0.6 Ubuntu 桌面联调](integration/linux-desktop-0.6.md) | Ubuntu 24.04 `.deb` 安装、polkit 角色配置、网络命名空间隔离与只读排查 |
+| [LendUSB 0.6 Ubuntu 桌面联调](integration/linux-desktop-0.6.md) | Ubuntu 24.04 `.deb` 安装、polkit 角色配置、网络命名空间隔离与只读排查 |
 | [Ubuntu 一键安装与修复](integration/linux-setup.md) | 单文件安装器参数（`--role` / `--check`）、内嵌 usbip 工具与升级约定 |
 | [桌面程序构建与本地调试](../apps/portbridge-web/README.md) | 前端 / Tauri / Rust 构建、Playwright 交互回归与代码入口地图 |
 
@@ -63,7 +65,7 @@ flowchart LR
 
 ## 3. 协议与桌面 API 契约
 
-### 桌面应用演进契约（PortBridge 0.1 ～ 0.6）
+### 桌面应用演进契约（LendUSB 0.1 ～ 0.6，原 PortBridge）
 
 | 版本 | 文档 | 核心变更 |
 | --- | --- | --- |
@@ -87,7 +89,7 @@ flowchart LR
 
 | 文档 / 模块 | 目标场景 |
 | --- | --- |
-| [PortBridge 0.6 用户态 Rust USB SDK](sdk/desktop-usb-0.6.md) | 免虚拟驱动远程访问已授权 USB 设备（`portbridge_lib::sdk`，含 macOS 方案） |
+| [LendUSB 0.6 用户态 Rust USB SDK](sdk/desktop-usb-0.6.md) | 免虚拟驱动远程访问已授权 USB 设备（`portbridge_lib::sdk`，含 macOS 方案） |
 | [嵌入式 C99 SDK 设计与接口](sdk/embedded-sdk-design.md) | 无动态内存、无线程依赖、调用方持有缓冲区的嵌入式客户端状态机 |
 | [嵌入式 C99 SDK 模块说明](../sdk/embedded/README.md) | C99 源码清单、CMake / GCC 编译与测试命令 |
 | [Rust 控制面 Codec Crate](../sdk/rust/control_plane_codec/README.md) | 零第三方依赖 Rust 标准库 Protobuf Codec 与 round-trip 测试 |
@@ -107,9 +109,9 @@ flowchart LR
 
 | 文档 | 内容摘要 |
 | --- | --- |
-| [PortBridge 0.6.0 桌面验收记录](verification/desktop-0.6.md) | Windows/Ubuntu 模拟互通、包校验摘要、复现命令与实机放行清单 |
-| [PortBridge 许可证清单与源码交付检查](verification/licenses.md) | 离线许可清单生成/检查/导出、MPL-2.0 与上游补齐依据、外部源码归档审计与边界 |
-| [PortBridge 0.5.0 双机验收与性能记录](verification/windows-0.5.md) | 两台 Windows 实机测试结果、收藏/恢复边界与性能实测记录 |
+| [LendUSB 0.6.0 桌面验收记录](verification/desktop-0.6.md) | Windows/Ubuntu 模拟互通、包校验摘要、复现命令与实机放行清单 |
+| [LendUSB 许可证清单与源码交付检查](verification/licenses.md) | 离线许可清单生成/检查/导出、MPL-2.0 与上游补齐依据、外部源码归档审计与边界 |
+| [PortBridge 0.5.0 双机验收与性能记录（历史）](verification/windows-0.5.md) | 两台 Windows 实机测试结果、收藏/恢复边界与性能实测记录 |
 | [MVP 验证矩阵](verification/mvp-test-matrix.md) | 真实硬件、网络异常、租约冲突与驱动恢复的总体测试矩阵 |
 
 ## 7. 排障知识库
@@ -129,6 +131,7 @@ flowchart LR
 
 | 文档 | 覆盖问题 |
 | --- | --- |
+| [安装包嵌套依赖的声明缺口](troubleshooting/distribution-notices.md) | 原厂归档、静态库、ISC 声明与历史交付排查 |
 | [已安装 USBip 但提示缺少程序或驱动](troubleshooting/windows-usbip-custom-directory.md) | Windows 自定义目录安装 `usbip-win2` 的检测与修复 |
 | [Tauri Windows 打包时 WiX 下载无响应](troubleshooting/tauri-wix-download-stall.md) | WiX 工具链离线缓存与打包卡死排查 |
 | [Windows 下 Tauri v2 访问 localhost:5173 拒绝连接](troubleshooting/windows-tauri-vite-localhost-refused.md) | 开发模式端口绑定与回环地址排查 |

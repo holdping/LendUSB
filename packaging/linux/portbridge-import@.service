@@ -1,7 +1,7 @@
 # 每个连接使用独立受限进程。二进制通道另建私有网络，
 # 控制通道只允许访问本机，原生驱动仍需访问 sysfs。
 [Unit]
-Description=PortBridge USB import session
+Description=LendUSB USB import session
 
 [Service]
 ExecStart=/usr/bin/python3 -I /usr/lib/portbridge/driver.py import

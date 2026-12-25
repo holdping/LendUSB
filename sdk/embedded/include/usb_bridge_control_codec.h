@@ -2,7 +2,7 @@
 #define USB_BRIDGE_CONTROL_CODEC_H
 
 /*
- * USB Bridge 控制面 Protobuf v3 的固定内存 C99 codec。
+ * LendUSB 控制面 Protobuf v3 的固定内存 C99 codec。
  *
  * 该接口只使用调用方提供的 buffer，不依赖 protobuf runtime 或堆分配。
  * 字段编号、枚举数值和 canonical encoding 与 schemas/control-plane.proto

@@ -1,10 +1,10 @@
-# PortBridge Tauri v2 桌面壳 Cargo 配置
+# LendUSB Tauri v2 桌面壳 Cargo 配置
 # 仅引入最小必要依赖，为 macOS / Windows 预留原生半透明材质与严格 IPC 边界
 
 [package]
 name = "portbridge"
 version = "0.6.0"
-description = "PortBridge USB Bridge 跨平台桌面控制台壳"
+description = "LendUSB 跨平台加密 USB 共享桌面应用"
 license = "MIT"
 edition = "2021"
 rust-version = "1.77"

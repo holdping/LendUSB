@@ -1,21 +1,21 @@
 ﻿---
-title: USB Bridge MVP 验证矩阵
+title: LendUSB MVP 验证矩阵
 tags:
   - USB
   - testing
   - verification
-project: USB-IP
+project: LendUSB
 category: verification
 created: 2026-12-20
 updated: 2026-12-20
 source_repo: USB-IP
 ---
 
-# USB Bridge MVP 验证矩阵
+# LendUSB MVP 验证矩阵（原 USB Bridge）
 
 ## 1. 目标
 
-验证 USB Bridge 的协议、权限、传输、故障恢复和平台适配是否满足 MVP 设计。所有涉及 USB 设备的用例都要在真实硬件上执行，模拟器只用于协议和边界测试。
+验证 LendUSB（原 USB Bridge）的协议、权限、传输、故障恢复和平台适配是否满足 MVP 设计。所有涉及 USB 设备的用例都要在真实硬件上执行，模拟器只用于协议和边界测试。
 
 ## 2. 测试环境
 

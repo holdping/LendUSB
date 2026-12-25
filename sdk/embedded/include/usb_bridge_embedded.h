@@ -1,7 +1,7 @@
 ﻿#ifndef USB_BRIDGE_EMBEDDED_H
 #define USB_BRIDGE_EMBEDDED_H
 
-/* USB Bridge 嵌入式 SDK 的公共 C99 接口。 */
+/* LendUSB 嵌入式 SDK 的公共 C99 接口。 */
 
 #include <stddef.h>
 #include <stdint.h>

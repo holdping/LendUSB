@@ -1,4 +1,4 @@
-﻿# USB Bridge embedded SDK
+﻿# LendUSB embedded SDK（原 USB Bridge）
 
 这是一个 C99、无堆内存、非阻塞的嵌入式客户端状态机参考实现。
 

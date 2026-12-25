@@ -1,7 +1,7 @@
 ---
 title: Linux 端口枚举与常驻窗口故障复现
-tags: [PortBridge, Linux, USB-IP, systemd, vhci]
-project: USB-IP
+tags: [LendUSB, PortBridge, Linux, USB-IP, systemd, vhci]
+project: LendUSB
 category: troubleshooting
 created: 2026-12-25
 updated: 2026-12-25

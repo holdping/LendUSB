@@ -6,7 +6,7 @@ tags:
   - Windows
   - WSL
   - troubleshooting
-project: USB-IP
+project: LendUSB
 category: troubleshooting
 created: 2026-12-20
 updated: 2026-12-20

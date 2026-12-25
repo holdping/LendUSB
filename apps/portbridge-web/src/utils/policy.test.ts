@@ -100,7 +100,7 @@ function makeDevice(overrides: Partial<DeviceRecord> = {}): DeviceRecord {
   };
 }
 
-describe("PortBridge policy & interface audit helpers", () => {
+describe("LendUSB policy & interface audit helpers", () => {
   it("computes allow_mask for binary allow/isolate decisions and handles bit 31", () => {
     const mask = computeInterfaceAllowMask(sampleInterfaces);
     expect(mask).toBe(0b011);

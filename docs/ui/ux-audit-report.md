@@ -1,19 +1,20 @@
 ---
-title: PortBridge 桌面端 UX 现状走查与可用性审计报告
+title: LendUSB（原 PortBridge）桌面端 UX 现状走查与可用性审计报告
 tags:
   - USB
   - USB/IP
+  - LendUSB
   - PortBridge
   - UX
   - usability-audit
-project: USB-IP
+project: LendUSB
 category: ui
 created: 2026-12-24
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# PortBridge 桌面端 UX 现状走查与可用性审计报告
+# LendUSB（原 PortBridge）桌面端 UX 现状走查与可用性审计报告
 
 > 审计范围：`apps/portbridge-web` 正式桌面入口（v0.1.3，覆盖 [App.tsx](../../apps/portbridge-web/src/App.tsx)、[QuickStartView.tsx](../../apps/portbridge-web/src/components/QuickStartView.tsx)、[Icons.tsx](../../apps/portbridge-web/src/components/Icons.tsx)、[tokens.css](../../apps/portbridge-web/src/styles/tokens.css)、[app.css](../../apps/portbridge-web/src/styles/app.css)）以及配套文档 [ui-design-spec.md](./ui-design-spec.md)、[quickstart-flow.md](./quickstart-flow.md)、[desktop-agent.md](../api/desktop-agent.md)。<br/>
 > 审计基线：所有优化均严格遵守「原生 USB/IP 真实状态优先、不按设备类型强制禁用、写操作必须人工确认且失败不自动重放」的安全与协议红线。

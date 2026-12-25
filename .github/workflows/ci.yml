@@ -1,4 +1,4 @@
-name: USB Bridge CI
+name: LendUSB CI
 
 on:
   push:
@@ -29,7 +29,7 @@ jobs:
       - name: Check notices and source archives
         run: |
           python3 ci/licenses.py check
-          python3 -B -m unittest ci.test_licenses
+          python3 -B -m unittest ci.test_licenses ci.test_distribution
           python3 ci/licenses.py export build/NOTICES.txt
           mkdir -p build/windows/cache
           for key in hostSource wslSource autoSource; do
@@ -42,7 +42,7 @@ jobs:
           python3 ci/source_audit.py windows build/windows/cache
       - uses: actions/upload-artifact@v4
         with:
-          name: portbridge-licenses
+          name: lendusb-licenses
           path: |
             LICENSE
             THIRD_PARTY_LICENSES.md
@@ -53,7 +53,7 @@ jobs:
   # 桌面原生测试独立于协议矩阵。使用模拟设备和隔离身份，
   # 不对托管执行器安装驱动、开启系统角色或真实接入设备。
   desktop:
-    name: PortBridge desktop (${{ matrix.os }})
+    name: LendUSB desktop (${{ matrix.os }})
     needs: licenses
     runs-on: ${{ matrix.os }}
     strategy:
@@ -98,14 +98,14 @@ jobs:
         run: |
           bash packaging/linux/build.sh
           bash packaging/linux/verify.sh
-          apt-get -s --no-install-recommends install ./build/linux/portbridge_*.deb
+          apt-get -s --no-install-recommends install ./build/linux/lendusb_*.deb
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
-          name: portbridge-${{ matrix.os }}
+          name: lendusb-${{ matrix.os }}
           path: |
-            build/linux/*.deb*
-            build/linux/*.run*
+            build/linux/lendusb_*.deb*
+            build/linux/LendUSB-Setup-*.run*
           if-no-files-found: error
 
   codec-compatibility:

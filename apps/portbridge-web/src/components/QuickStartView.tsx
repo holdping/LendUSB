@@ -1,5 +1,5 @@
 /**
- * PortBridge 双机共享与远程接入主视图
+ * LendUSB 双机共享与远程接入主视图
  * 从本机 Agent 实时快照渲染设备列表与操作摘要，提供检索筛选、五级状态语义、
  * 私网地址即时校验、最近主机快捷填入、情境风险提醒与局域网地址一键复制。
  * 预留 0.2.0 局域网发现（discoverySlot）、最近设备（recentSlot）与本地别名展示扩展点，
@@ -274,7 +274,7 @@ export function QuickStartView({
 
               {source && (
                 <div className="field-hint" role="status">
-                  对方 PortBridge{" "}
+                  对方 LendUSB{" "}
                   <PeerVersion
                     local={status.appVersion ?? APP_VERSION}
                     remote={peerVersion}

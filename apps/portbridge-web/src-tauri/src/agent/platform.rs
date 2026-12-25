@@ -104,24 +104,68 @@ pub(super) fn startup(change: Option<bool>) -> Result<bool> {
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home.join(".config"))
         .join("autostart");
-    let path = dir.join("portbridge.desktop");
-    let data =
+    startup_file(&dir.join("portbridge.desktop"), change)
+}
+
+/** 在固定文件上读写登录启动设置，便于用临时目录验证升级，不接触用户的真实设置。 */
+#[cfg(unix)]
+fn startup_file(path: &std::path::Path, change: Option<bool>) -> Result<bool> {
+    let denied = || fail("PERMISSION_DENIED", "请检查当前用户的登录启动设置。");
+    const CURRENT: &str =
+        "[Desktop Entry]\nType=Application\nName=LendUSB\nExec=/usr/bin/portbridge --tray\n";
+    const LEGACY: &str =
         "[Desktop Entry]\nType=Application\nName=PortBridge\nExec=/usr/bin/portbridge --tray\n";
+    /* 仅认可两版应用写入的完整内容。保留原文件名，不因更名生成第二个托盘进程。 */
+    let managed = || {
+        matches!(
+            std::fs::read_to_string(path).as_deref(),
+            Ok(CURRENT | LEGACY)
+        )
+    };
     if let Some(enabled) = change {
         if enabled {
             use std::io::Write;
-            std::fs::create_dir_all(&dir).map_err(|_| denied())?;
-            if std::fs::read_to_string(&path).ok().as_deref() != Some(data) {
+            if !managed() {
+                std::fs::create_dir_all(path.parent().ok_or_else(denied)?).map_err(|_| denied())?;
                 let mut file = std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
-                    .open(&path)
+                    .open(path)
                     .map_err(|_| denied())?;
-                file.write_all(data.as_bytes()).map_err(|_| denied())?;
+                file.write_all(CURRENT.as_bytes()).map_err(|_| denied())?;
             }
-        } else if std::fs::read_to_string(&path).ok().as_deref() == Some(data) {
-            std::fs::remove_file(&path).map_err(|_| denied())?;
+        } else if managed() {
+            std::fs::remove_file(path).map_err(|_| denied())?;
         }
     }
-    Ok(std::fs::read_to_string(path).ok().as_deref() == Some(data))
+    Ok(managed())
+}
+
+/** 旧条目无需重写即可识别和关闭。新建条目采用当前品牌，用户自定义的命令始终保留。 */
+#[cfg(unix)]
+#[test]
+fn startup_survives_rebranding() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("lendusb-startup-{:x}", getrandom::u64().unwrap()));
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("portbridge.desktop");
+    let legacy =
+        "[Desktop Entry]\nType=Application\nName=PortBridge\nExec=/usr/bin/portbridge --tray\n";
+    fs::write(&path, legacy).unwrap();
+    assert!(startup_file(&path, None).unwrap());
+    assert!(startup_file(&path, Some(true)).unwrap());
+    assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+    assert!(!startup_file(&path, Some(false)).unwrap());
+    assert!(!path.exists());
+    assert!(startup_file(&path, Some(true)).unwrap());
+    let current = fs::read_to_string(&path).unwrap();
+    assert_eq!(current, legacy.replace("Name=PortBridge", "Name=LendUSB"));
+    assert!(!startup_file(&path, Some(false)).unwrap());
+    let custom = current.replace("--tray", "--custom");
+    fs::write(&path, &custom).unwrap();
+    assert!(!startup_file(&path, Some(false)).unwrap());
+    assert!(startup_file(&path, Some(true)).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), custom);
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(dir).unwrap();
 }

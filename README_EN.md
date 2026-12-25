@@ -1,8 +1,9 @@
 <div align="center">
-  <img src="apps/portbridge-web/src-tauri/icons/128x128.png" alt="PortBridge Logo" width="88" height="88" />
-  <h1>USB Bridge / PortBridge</h1>
+  <img src="apps/portbridge-web/src-tauri/icons/128x128.png" alt="LendUSB Logo" width="88" height="88" />
+  <h1>LendUSB</h1>
   <p>
-    <strong>Cross-platform encrypted USB sharing desktop app, control-plane protocol stack, and userspace / embedded SDKs for LAN &amp; trusted private networks</strong>
+    <strong>Keep it plugged in. Use it on another computer.</strong><br />
+    Encrypted USB sharing across computers on a LAN or trusted private network.
   </p>
   <p>
     <img src="https://img.shields.io/badge/version-0.6.0--preview-2563eb?style=flat-square" alt="Version 0.6.0 Preview" />
@@ -29,14 +30,16 @@
 
 ---
 
-**USB Bridge** is a cross-platform USB sharing architecture and protocol suite; **PortBridge** is its desktop console application.
+**LendUSB** (formerly **PortBridge / USB Bridge**) is a cross-platform encrypted USB sharing desktop application, control-plane protocol suite, and multi-language SDK for LAN and trusted private networks.
 
-Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer authentication, per-device authorization, or host port isolation. This project builds on top of native USB/IP drivers with a **resident security agent, explicit pairing & per-device approval workflow, mutual TLS 1.3 tunneling, a userspace Rust USB SDK, and a frozen cross-language Protobuf control plane**—making it safer and more practical to share serial debuggers, dev boards, gamepads, printers, and other USB peripherals across LAN machines.
+Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer authentication, per-device authorization, or host port isolation. LendUSB builds on top of native USB/IP drivers with a **resident security agent, explicit pairing & per-device approval workflow, mutual TLS 1.3 tunneling, a userspace Rust USB SDK, and a frozen cross-language Protobuf control plane**—making it safer and more practical to lend serial debuggers, dev boards, gamepads, printers, and other USB peripherals across LAN machines.
 
 > [!NOTE]
-> **Release status (`PortBridge 0.6.0` cross-platform preview)**: Bidirectional encrypted interoperability with simulated devices has been verified using native Windows and Ubuntu (WSL) binaries. Physical USB cross-machine acceptance, installed Linux systemd service validation, and native Apple Silicon macOS hardware verification remain in progress. See [0.6.0 Verification Record](docs/verification/desktop-0.6.md) for details.
+> **Release status (`LendUSB 0.6.0` cross-platform preview)**: Bidirectional encrypted interoperability with simulated devices has been verified using native Windows and Ubuntu (WSL) binaries. Physical USB cross-machine acceptance, installed Linux systemd service validation, and native Apple Silicon macOS hardware verification remain in progress. See [0.6.0 Verification Record](docs/verification/desktop-0.6.md) for details.
 
 ## Screenshots
+
+These screenshots show LendUSB 0.6.0 with simulated devices and connection data.
 
 <table>
   <tr>
@@ -67,10 +70,10 @@ Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer
   - First-time pairing via 6-digit SPAKE2 code, followed by self-signed mutual TLS 1.3 tunneling over TCP `43241`. Native plaintext TCP `3240` is never exposed to the LAN.
   - Paired peers may enumerate available devices, while actual attachment requires explicit per-device host approval ("Once" or "Always") with countdown continuation.
   - Linux hosts run each import inside an isolated network namespace with a private `usbipd`; Windows hosts apply external TCP `3240` firewall isolation during installation.
-- **Desktop Experience Built for Daily Use (PortBridge)**
+- **Desktop Experience Built for Daily Use (LendUSB)**
   - Automatic LAN discovery (UDP `43240`) and direct private IPv4 entry with peer platform, CPU architecture, and version compatibility hints.
   - Persistent favorites across restarts, system tray quick actions, live throughput/cumulative traffic/RTT telemetry, and one-click reconnect after voluntary disconnect.
-  - Opt-in network drop auto-recovery (disabled by default; requires both peers upgraded, "Always allow" active, and explicit per-device opt-in) plus one-click redacted diagnostic JSON export.
+  - Opt-in network drop auto-recovery (disabled by default; requires both peers upgraded, "Always allow" active, and explicit per-device opt-in) plus one-click redacted diagnostic JSON export (`LendUSB-diagnostics-*.json`).
 - **Dual Access Modes: Transparent Virtual Bus + Userspace SDK**
   - **Transparent Mode (Windows / Linux)**: Integrates with `usbipd-win`, `usbip-win2`, and Linux kernel `usbip-host` / `vhci-hcd` so the client OS loads standard device drivers seamlessly.
   - **Userspace SDK Mode (Rust, including macOS target)**: `portbridge_lib::sdk` enables direct Control, Bulk, and Interrupt transfers against authorized remote devices without installing virtual USB kernel drivers.
@@ -81,7 +84,7 @@ Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer
 
 | Platform | Host (Share) | Client (Connect) | Distribution | Verification Status | Notes |
 | :--- | :---: | :---: | :--- | :--- | :--- |
-| **Windows x64** (`10.0.18362+`) | Transparent (`usbipd-win`) | Transparent (`usbip-win2`) | Bundled driver installer / portable app | 0.5.0 dual-machine hardware verified; 0.6.0 simulated interop passing | Bundles vendor drivers & TCP 3240 isolation; supports Unicode/space paths |
+| **Windows x64** (`10.0.18362+`) | Transparent (`usbipd-win`) | Transparent (`usbip-win2`) | On-demand installer / portable app | 0.5.0 dual-machine hardware verified; 0.6.0 simulated interop passing | Downloads missing drivers from upstream, checks hashes and isolates TCP 3240 |
 | **Ubuntu 24.04** (`amd64` / `arm64`) | Transparent (`usbip-host`) | Transparent (`vhci-hcd`) | `.deb` package / self-contained installer | 0.6.0 build, package checks, isolated service & simulated interop passing; physical USB pending | On-demand `polkit` role setup and per-import netns isolation |
 | **macOS** (`Apple Silicon`) | Not yet supported | Userspace Rust SDK (preview) | Build from source | Included in `macos-15` CI matrix; real hardware pending | Desktop UI supports discovery, pairing & enumeration; no transparent virtual mount |
 | **Embedded / Protocol Stack** | — | C99 state machine / multi-language codecs | CMake / Cargo / Python | Verified in `ubuntu` / `windows` / `macos` CI | Zero heap allocation, caller-owned buffers, shared Protobuf wire fixtures |
@@ -91,7 +94,7 @@ Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer
 ```mermaid
 flowchart LR
     subgraph Host["Host Machine (Sharing)"]
-        HUI["PortBridge Desktop UI"]
+        HUI["LendUSB Desktop UI"]
         HAgent["Resident Security Agent<br/>Pairing / Approval / Lease"]
         HIso["Isolated Import Layer<br/>Win Firewall Isolation / Linux netns"]
         HDrv["Native Host Driver<br/>usbipd-win / usbip-host"]
@@ -108,7 +111,7 @@ flowchart LR
     end
 
     subgraph Client["Client Machine (Connecting)"]
-        CUI["PortBridge Desktop UI"]
+        CUI["LendUSB Desktop UI"]
         CAgent["Resident Security Agent<br/>Favorites / Telemetry / Recovery"]
         CDrv["Transparent Mode<br/>usbip-win2 / vhci-hcd"]
         CSdk["Userspace Rust SDK<br/>portbridge_lib::sdk"]
@@ -135,25 +138,24 @@ flowchart LR
 
 #### Windows x64
 
-Run the bundled Windows x64 installer (Administrator privileges required) on both machines and select the role(s) needed (Share / Connect / Both):
+Run the Windows x64 installer `LendUSB-Setup-x64.exe` (versioned copy `LendUSB-Setup-0.6.0-x64.exe`, Administrator privileges required) on both machines and select the role(s) needed (Share / Connect / Both):
 
 - **Host** installs `usbipd-win` and blocks external TCP `3240` traffic.
 - **Client** installs `usbip-win2` virtual USB drivers and required runtimes.
-- See [Windows Bundled Installer](docs/integration/windows-installer.md) and [Windows Secure Install](docs/integration/windows-secure-install.md) *(Chinese)*.
+- Preinstall the required drivers and WebView2 for offline use. See [Windows Installer](docs/integration/windows-installer.md) and [Windows Secure Install](docs/integration/windows-secure-install.md) *(Chinese)*.
 
 > [!IMPORTANT]
-> Before upgrading an existing Windows installation, disconnect active sessions, stop sharing, and exit PortBridge from the system tray.
+> Before upgrading an existing Windows installation (including earlier PortBridge builds), disconnect active sessions, stop sharing, and exit LendUSB (or PortBridge on older releases) from the system tray.
 
-#### Ubuntu 24.04 (`amd64`)
+#### Ubuntu 24.04 (`amd64` / `arm64`)
 
-Install the `.deb` archive (package installation does not activate host/client roles automatically; enable roles from Diagnostics or the single-file installer):
+Download the single-file installer, release active devices, and quit any older tray instance. Run as a regular user (substitute `LendUSB-Setup-0.6.0-2-arm64.run` on ARM64) to install and configure roles with a single system authorization:
 
 ```bash
-sha256sum -c portbridge_0.6.0_amd64.deb.sha256
-sudo apt install ./portbridge_0.6.0_amd64.deb
+python3 -I ./LendUSB-Setup-0.6.0-2-amd64.run --role both
 ```
 
-See [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md) and [Ubuntu One-Click Setup](docs/integration/linux-setup.md) *(Chinese)*.
+If you install the standalone `.deb` (`lendusb_0.6.0-2_amd64.deb` / `lendusb_0.6.0-2_arm64.deb`) directly, enable host/client roles from Diagnostics afterwards. See [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md) and [Ubuntu One-Click Setup](docs/integration/linux-setup.md) *(Chinese)*.
 
 ### 2. Pair & Share in 4 Steps
 
@@ -215,7 +217,7 @@ cargo run --example usb_descriptor -- 192.168.88.21 <DEVICE_ID>
 - **Desktop App**: Node.js 24+, Rust 1.77+ (with `clippy` and `rustfmt`). Windows also needs Visual Studio C++ Build Tools and WebView2; Ubuntu needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`, `build-essential`, `pkg-config`.
 - **Protocol & Embedded**: Python 3.11+, CMake, and a C99 compiler (GCC / Clang / MSVC).
 
-### Desktop App (PortBridge)
+### Desktop App (LendUSB)
 
 ```bash
 cd apps/portbridge-web
@@ -262,7 +264,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs two matrices:
 
 | Directory | Purpose |
 | :--- | :--- |
-| [`apps/portbridge-web/`](apps/portbridge-web) | PortBridge desktop app (React 19 + TypeScript UI and Tauri 2 / Rust resident Agent, TLS tunnel & userspace SDK) |
+| [`apps/portbridge-web/`](apps/portbridge-web) | LendUSB desktop app (React 19 + TypeScript UI and Tauri 2 / Rust resident Agent, TLS tunnel & userspace SDK; directory name retained for compatibility) |
 | [`packaging/`](packaging) | Windows (Inno Setup driver installer, firewall isolation) and Linux (`.deb`, systemd sockets, polkit role configurator) |
 | [`schemas/`](schemas) | Frozen Protobuf v3 control-plane schema (`control-plane.proto`) and descriptor baseline |
 | [`sdk/embedded/`](sdk/embedded) | No-alloc C99 embedded client state machine and Protobuf wire codec |
@@ -285,4 +287,4 @@ Browse the full documentation index at [**docs/README.md**](docs/README.md) *(pr
 
 - **Security & Trust Boundaries**: Intended for LAN and trusted private networks only. Do not share boot disks, actively writing storage media, your sole keyboard/mouse, or the network adapter carrying your remote session. See [SECURITY.md](SECURITY.md).
 - **Contributing**: Issues, real-hardware test reports, and Pull Requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
-- PortBridge's own code uses the [MIT License](LICENSE). Open **About → Open-source license** for offline terms. Under **Third-party components**, search by name or license and copy source URLs. When redistributing, retain the [third-party notices](THIRD_PARTY_LICENSES.md) and follow the [release checks](docs/verification/licenses.md).
+- The [MIT License](LICENSE) allows commercial use of LendUSB's own work. Retain the copyright and license notices. Windows downloads missing third-party installers directly from their publishers. Ubuntu ships USB/IP tools with their corresponding source. Open **About → Open-source license** for offline terms. Under **Third-party components**, search by name or license and copy source URLs. When redistributing, retain the [third-party notices](THIRD_PARTY_LICENSES.md) and follow the [release checks](docs/verification/licenses.md).

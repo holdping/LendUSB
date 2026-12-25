@@ -1,7 +1,7 @@
 ---
 title: Windows 托盘常驻与断线提示回归
 tags: [PortBridge, Windows, USB-IP, regression]
-project: USB-IP
+project: LendUSB
 category: troubleshooting
 created: 2026-12-25
 updated: 2026-12-25

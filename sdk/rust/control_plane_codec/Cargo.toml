@@ -2,7 +2,7 @@
 name = "usb-bridge-control-codec"
 version = "0.1.0"
 edition = "2021"
-description = "Dependency-free Protobuf wire codec for USB Bridge control-plane fixtures"
+description = "Dependency-free Protobuf wire codec for LendUSB control-plane fixtures"
 license = "MIT"
 
 [lib]

@@ -1,23 +1,57 @@
 ---
-title: PortBridge 0.6.0 桌面验收记录
-tags: [PortBridge, Linux, USB-IP, Windows, macOS, CI]
-project: USB-IP
+title: LendUSB 0.6.0 桌面验收记录
+tags: [LendUSB, Linux, USB-IP, Windows, macOS, CI]
+project: LendUSB
 category: verification
 created: 2026-12-25
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# PortBridge 0.6.0 桌面验收记录
+# LendUSB 0.6.0 桌面验收记录
 
-## 当前 MIT 重打包结果（最新构建）
+> [!NOTE]
+> **品牌更名与产物命名边界**：本项目已统一对外命名为 **LendUSB**（原名 PortBridge / USB Bridge），应用版本保持 `0.6.0`。当前对外安装与分发文件名为 Windows `LendUSB-Setup-x64.exe`（版本副本 `LendUSB-Setup-0.6.0-x64.exe`、`LendUSB-MIT.txt`）及 Linux `LendUSB-Setup-0.6.0-2-amd64.run` / `lendusb_0.6.0-2_amd64.deb`（arm64 同规则），内部兼容标识（如 `portbridge.exe`、DEB 内部包名 `portbridge`、systemd 单元及 `/usr/lib/portbridge/`）保持不变。下方保留更名前各阶段历史构建事实与旧 SHA-256 备查，均属历史产物，不作为更名后新产物的校验值。
 
-本轮集成 MIT 许可声明、离线第三方清单与源码归档审计（详见[许可证清单与源码交付检查](licenses.md)）后重新打包并复测。以下摘要对应当前本地最新产物，取代下方历史修订版与首版联调中的同名旧哈希。
+## 分发整改验证
+
+以下哈希仅对应 2026-12-25 本地复测的构建。重新编译或签名后，请重新生成摘要。旧版同名安装器可能仍内含驱动，不能只凭文件名选包。
+
+| 本地文件 | SHA-256 |
+| --- | --- |
+| `LendUSB-Setup-0.6.0-x64.exe` | `2e1ba720d6e15b7a062d7543903ca1ad54bbc65f468c12d37915e1ff6682dc17` |
+| `LendUSB-0.6.0-portable-x64.zip` | `15ebadd1102d12b004f837cf4b5b0d2aa6dd8b9e1a6fd6caccd81d85f12cd418` |
+| `LendUSB-0.6.0-MPL-sources.zip` | `9863e0c00c054a686748c016659e69ea69f1230fbd678573b9729f182e8b8629` |
+| `LendUSB-Setup-0.6.0-2-amd64.run` | `26b09aaa2183a8f0cd6c0a8d696ab470d3446de9c277fa89435a289cd8771917` |
+| `lendusb_0.6.0-2_amd64.deb` | `d031843ea850e88a9f4a3960852d01334282ef4905e40c2e2f36dec3542bac0d` |
+| 两平台共用的 `NOTICES.txt` | `9679e4a54c4cbd44cbab6a35e261d2ab106d8330fffc76e0bee22386ab3b41e9` |
+
+- **本地交付目录** 位于 `build/distribution/LendUSB-0.6.0/`。本轮单独整理的便携 ZIP 包含应用和两份声明。MPL 源码 ZIP 包含四个按 Cargo.lock 校验的原始 crate 及许可全文。目录内的 `SHA256SUMS` 还覆盖项目许可和共用声明。常规打包脚本只生成各平台的安装文件。
+- **Windows x64** 已验证原厂文件签名、四种选择和自定义目录的离线预检。另在独立 Inno 探针中使用相同下载函数，实测三项原厂下载及哈希校验成功，未启动上游安装器。外层 EXE 未签名。
+- **Ubuntu 24.04 amd64** 在 WSL 中通过 15 项测试、打包自检和升级模拟。随包源码含 `Linux-syscall-note`。从 DEB 取出的源码可编译出 `usbip`、`usbipd`，版本均为 `usbip-utils 2.0`。未验证逐字节重现。
+- **声明与界面** 许可清单含 280 个组件和 185 份去重文本。12 项许可检查、131 项前端单测和 7 组受控 IPC 场景通过。真实驱动安装、硬件接入、ARM64 构建及远程 CI 不在这次复测内。复查方法见[分发检查](licenses.md)。
+
+## 更名与升级验证
+
+应用版本保持 0.6.0。Windows 沿用安装器 AppId 和原安装位置，首次安装默认使用 `LendUSB` 目录。Linux 的桌面菜单显示 LendUSB，命令和包名仍为 `portbridge`。设备身份目录、配对协议、SDK 接口和防火墙规则标识保持不变。
+
+| 检查 | 更名验证结果 |
+|---|---|
+| 桌面与文档 | 前端 131 项测试和 7 组受控 IPC 场景通过。中英文首页使用相同的四张模拟界面截图。 |
+| Windows x64 | 发布程序的产品名和文件描述均为 LendUSB。安装前只读检查覆盖四种角色组合、中文和空格路径、旧快捷方式归属判断。 |
+| Ubuntu 24.04 amd64（WSL） | APT 隔离模拟确认 `portbridge` 从 `0.6.0-1` 升至 `0.6.0-2`。启动项回归验证原条目可识别和关闭，新条目显示 LendUSB，自定义命令保持不变。 |
+| 接口兼容 | 诊断文件使用 `LendUSB-diagnostics-` 前缀，客户端可识别新旧权限提示。Protobuf 描述符与冻结基线一致。 |
+
+更名检查可在仓库根目录执行 `python -m unittest discover -s tests -p test_branding.py`。原生回归使用 `cargo test --locked --all-targets --manifest-path apps/portbridge-web/src-tauri/Cargo.toml`。上述检查仅覆盖更名时的构建，未执行真实覆盖安装或双机硬件复测。分发包内容变更后须重新执行打包和安装器自检。
+
+## 历史记录：MIT 重打包结果（更名前旧名构建）
+
+本轮集成 MIT 许可声明、离线第三方清单与源码归档审计（详见[许可证清单与源码交付检查](licenses.md)）后重新打包并复测。以下摘要对应更名前（原名 PortBridge）的 MIT 重打包构建，取代下方更早修订版与首版联调中的同名旧哈希。
 
 - **本轮已通过**：前端 131 项单测、7 组受控无头回归、Linux 15 项驱动与安装器单测、Windows 只读安装自检、Ubuntu 打包与升级模拟校验，以及 Windows / Ubuntu 两端 `NOTICES.txt` 一致性核对。
 - **未覆盖边界**：未运行远程 GitHub Actions，未在独立目标机实装程序或接入物理 USB 设备；Windows 外层安装器仍未签名。
 
-| 当前产物（MIT 重打包） | SHA-256 |
+| 历史产物（更名前 MIT 重打包，旧值） | SHA-256 |
 | --- | --- |
 | `build/windows/PortBridge-Setup-x64.exe` | `7d3aac99c94b093f76886c4f1b1819b366f927f1c8cf83b7ffe8014d6957f369` |
 | `build/linux/PortBridge-Setup-0.6.0-1-amd64.run` | `fa08419f2a87d8a74b43fc86a101d23e63ac1d60ff8dbccc8eba858b22f307cb` |
@@ -79,7 +113,7 @@ powershell.exe -NoProfile -File packaging/windows/Verify.ps1
 ```bash
 bash packaging/linux/build.sh
 bash packaging/linux/verify.sh
-apt-get -s --no-remove --fix-broken --no-install-recommends install ./build/linux/portbridge_0.6.0-1_amd64.deb
+apt-get -s --no-remove --fix-broken --no-install-recommends install ./build/linux/lendusb_0.6.0-2_amd64.deb
 ```
 
 跨系统测试先在两端编译 `cargo test --lib desktop_interop --no-run`。使用可互通的镜像环回网络，在其中一端设置环境变量 `PORTBRIDGE_TEST_ROLE=host`，运行 `cargo test --lib desktop_interop -- --nocapture`。另一端在 30 秒内设置 `PORTBRIDGE_TEST_ROLE=client:端口号`，端口值来自首个进程的 `PB_TEST_READY`，执行相同命令。两端都应返回 0。互换角色再测，结束后删除该环境变量。测试身份与虚拟设备只存在于测试二进制中。
@@ -92,7 +126,7 @@ apt-get -s --no-remove --fix-broken --no-install-recommends install ./build/linu
 | 仅应用 `PortBridge-0.6.0-x64.exe` | `f374182e896d986714d212caec4b91171dc201b70d79b23013e705c7fac3f250` |
 | Ubuntu 包 `portbridge_0.6.0_amd64.deb` | `271274bf601afdb89a73cb1b993ce87aba9d968f83ca06ef343bf5a67f964c35` |
 
-以上为 MIT 重打包前的首版联调记录（Windows 安装包未签名），当前构建摘要请以上方「当前 MIT 重打包结果」为准。
+以上为更名前与 MIT 重打包前的首版联调记录（Windows 安装包未签名），当前更名后的 LendUSB 产物名请见顶部说明。
 
 ## 实机放行条件
 

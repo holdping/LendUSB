@@ -1,4 +1,4 @@
-"""PortBridge 限权驱动代理。只由 systemd 为单个 Unix 连接启动，不接受路径、主机或自由命令。"""
+"""LendUSB 限权驱动代理。只由 systemd 为单个 Unix 连接启动，不接受路径、主机或自由命令。"""
 import fcntl
 import os
 import re

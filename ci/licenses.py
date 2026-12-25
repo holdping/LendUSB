@@ -57,10 +57,17 @@ def license_files(folder):
 def rust_texts(pkg, packages):
     """部分 crate 不含工作区根许可。仅允许经核对的版本使用上游原文副本。"""
     folder = Path(pkg["manifest_path"]).parent
-    texts = license_files(folder)
-    if texts:
-        return texts
     name, version = pkg["name"], pkg["version"]
+    texts = license_files(folder)
+    # 根目录许可不覆盖所有内嵌代码。直接从锁定的 crate 读取附加条款，
+    # 目录结构改变时停止生成，不能静默回退到包级 SPDX。
+    nested = {
+        "regex-syntax": ["src/unicode_tables/LICENSE-UNICODE"],
+        "ring": ["third_party/fiat/LICENSE", "src/polyfill/once_cell/LICENSE-APACHE",
+                 "src/polyfill/once_cell/LICENSE-MIT"],
+    }
+    if texts:
+        return list(dict.fromkeys(texts + [read(folder / p) for p in nested.get(name, [])]))
     fallback = {
         ("alloc-stdlib", "0.3.0"): "alloc", ("dlopen2", "0.8.2"): "dlopen",
         ("webview2-com", "0.39.1"): "webview", ("webview2-com-sys", "0.39.1"): "webview",
@@ -118,12 +125,21 @@ def rust():
         p = packages[name, version]
         yield ("Rust", name, version, p["license"],
                f"https://crates.io/api/v1/crates/{name}/{version}/download", rust_texts(p, packages))
+    # Rust 绑定采用 MIT。MSVC 实际链接的微软原生库另有许可和 NOTICE。
+    # 固定 x64 库与微软 NuGet 1.0.3800.47 中同名文件的 SHA-256。
+    binding = packages["webview2-com-sys", "0.39.1"]
+    loader = Path(binding["manifest_path"]).parent / "x64/WebView2LoaderStatic.lib"
+    if hashlib.sha256(loader.read_bytes()).hexdigest() != "89c6b872783b8f6c3cedbff618adb42082d455c615453ae10cfc753f1e8f25d8":
+        raise ValueError("WebView2Loader 与已审核的微软 SDK 不符")
+    yield ("Windows", "WebView2Loader", "1.0.3800.47", "BSD-3-Clause",
+           "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47",
+           [read(DATA / "webview2-loader.txt"), read(DATA / "webview2-notice.txt")])
 
 
 def npm():
     """检查整个 npm 锁，发布部分再对照已安装包的名称、版本、声明及许可文本。"""
     for path, entry in json.loads(read(WEB / "package-lock.json"))["packages"].items():
-        check_license(path or "PortBridge", entry.get("license"))
+        check_license(path or "LendUSB", entry.get("license"))
         if not path or entry.get("dev"):
             continue
         folder = (WEB / path).resolve()
@@ -138,7 +154,7 @@ def npm():
 
 
 def tools():
-    """附带工具和桌面链接依赖分别列出。Ubuntu 的精确构建号以各 DEB 的 origin 为准。"""
+    """列出 Windows 上游独立下载项及 Ubuntu 随包工具。DEB 精确构建号见 origin。"""
     packages = json.loads(read(WINDOWS))
     for key, filename in [("hostLicense", "gpl3.txt"), ("clientLicense", "usbip-win2.txt")]:
         if hashlib.sha256((DATA / filename).read_bytes()).hexdigest() != packages[key]["sha256"]:
@@ -155,12 +171,29 @@ def tools():
         ("usbip-auto-attach", "1.2", "https://github.com/andrewleech/usbip-auto-attach/tree/v1.2"),
     ]:
         yield "Windows", name, version, "GPL-3.0-only", url, gpl
+    # 上游 WSL usbip 静态链接 libudev-zero。保留其独立版权及 ISC 全文。
+    # 即使应用只通过原厂安装器获取它，用户也可在离线声明中查到出处。
+    commit = "ee32ac5f6494047b9ece26e7a5920650cdf46655"
+    yield ("Windows", "libudev-zero", commit[:12], "ISC",
+           f"https://github.com/illiliti/libudev-zero/tree/{commit}", [read(DATA / "libudev-zero.txt")])
     for name in ("usbip", "usbipd"):
         yield "Ubuntu", name, "2.0 (Linux 6.8)", "GPL-2.0-only", "https://launchpad.net/ubuntu/+source/linux", [read(DATA / "gpl2.txt")]
 
 
+def verify_materials():
+    """对照固定提交及微软 NuGet 原文，防止误删后重新生成清单掩盖缺失。"""
+    for filename, digest in {
+        "libudev-zero.txt": "9169cc15bda9e4597784ea29530d6754af6fb00adce5907bf0a794c575591d3f",
+        "webview2-loader.txt": "0af8f1b807512aae39c2ac1aa4d0cae65cabecb6fd554b8439a5162a0d6eca55",
+        "webview2-notice.txt": "106423785c5b7eba0a8e61d1837f2132e9c828e20ad530f565d981c1df60dd90",
+    }.items():
+        if hashlib.sha256((DATA / filename).read_bytes()).hexdigest() != digest:
+            raise ValueError(f"上游许可原文已变更 {filename}")
+
+
 def generate():
     """版本与 SPDX 来自锁定依赖。共用原文只存一份，按文本编号寻址。"""
+    verify_materials()
     pkg = json.loads(read(WEB / "package.json"))
     if (pkg["license"] != "MIT" or tomllib.loads(read(RUST / "Cargo.toml"))["package"]["license"] != "MIT"
             or tomllib.loads(read(ROOT / "sdk/rust/control_plane_codec/Cargo.toml"))["package"]["license"] != "MIT"):
@@ -177,10 +210,11 @@ def generate():
 
 def export(dest):
     """离线生成可独立阅读的索引和完整条款，供两个安装器及便携版共用。"""
+    verify_materials()
     data = json.loads(read(CATALOG))
     if data["inputs"] != inputs() or data["project"] != read(ROOT / "LICENSE"):
         raise ValueError("依赖或许可证已变，请重新生成许可清单")
-    lines = [data["project"], read(ROOT / "THIRD_PARTY_LICENSES.md"), "PortBridge " + data["version"]]
+    lines = [data["project"], read(ROOT / "THIRD_PARTY_LICENSES.md"), "LendUSB " + data["version"]]
     for c in data["components"]:
         refs = ", ".join(f"#{i+1}" for i in c["texts"])
         lines.append(f"{c['ecosystem']} / {c['name']} {c['version']} | {c['license']} | {refs}\n{c['source']}")

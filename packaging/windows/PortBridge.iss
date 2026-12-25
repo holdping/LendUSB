@@ -1,16 +1,17 @@
-﻿; PortBridge 的两个系统组件可在同一界面选择。
+﻿; LendUSB 的两个系统组件可在同一界面选择。
 ; 原厂安装器保持原始签名。卸载桌面应用不删除共享服务、驱动或用户的共享登记。
 [Setup]
+; 沿用安装身份和互斥量，让旧版自定义目录、角色选择和卸载记录继续有效。
 AppId={{4C503438-9D12-42F3-9BCE-BCFF377AA91D}
-AppName=PortBridge
+AppName=LendUSB
 AppVersion={#AppVersion}
-AppPublisher=PortBridge
+AppPublisher=LendUSB
 VersionInfoVersion={#AppVersion}
-DefaultDirName={autopf}\PortBridge
-DefaultGroupName=PortBridge
+DefaultDirName={autopf}\LendUSB
+DefaultGroupName=LendUSB
 SetupIconFile=..\..\apps\portbridge-web\src-tauri\icons\icon.ico
 UninstallDisplayIcon={app}\portbridge.exe
-OutputBaseFilename=PortBridge-Setup-x64
+OutputBaseFilename=LendUSB-Setup-x64
 WizardStyle=modern dynamic
 SetupArchitecture=x64
 ArchitecturesAllowed=x64os
@@ -41,48 +42,46 @@ Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Messages]
 WizardSelectDir=选择安装位置
-SelectDirDesc=将 PortBridge 安装到哪个文件夹？
-SelectDirLabel3=此位置仅用于 PortBridge。USB 驱动和 WebView2 保留各自的安装位置。
+SelectDirDesc=将 LendUSB 安装到哪个文件夹？
+SelectDirLabel3=缺少 WebView2 时会从微软下载并安装。组件可能向微软发送诊断数据，详见 https://aka.ms/privacy。
 SelectDirBrowseLabel=输入本机文件夹路径，或点击“浏览”选择位置。升级时建议沿用原目录。
 WizardSelectTasks=这台电脑要做什么？
-SelectTasksDesc=可同时使用两种功能。已安装的组件会保留。
-SelectTasksLabel2=安装时 USB 可能短暂断开，缺少 WebView2 时需联网。%n勾选共享会阻止 TCP 3240 直连，旧版和 WSL 可能无法接入。
+SelectTasksDesc=缺少的组件将从原厂下载，接入端含微软 VC++ 运行库。
+SelectTasksLabel2=安装需联网获取缺少的组件，USB 可能短暂断开。%n勾选共享会阻止 TCP 3240 直连，旧版和 WSL 可能无法接入。
 ButtonInstall=立即安装(&I)
-FinishedHeadingLabel=PortBridge 已安装
-FinishedLabel=请从桌面打开 PortBridge。共享时请使用专用或域网络。%n卸载应用会保留驱动、共享登记和 TCP 3240 阻断规则。
+FinishedHeadingLabel=LendUSB 已安装
+FinishedLabel=请从桌面打开 LendUSB。共享时请使用专用或域网络。%n卸载应用会保留驱动、共享登记和 TCP 3240 阻断规则。
 
 [Tasks]
 Name: "share"; Description: "共享插在这台电脑上的设备  ·  usbipd-win"; GroupDescription: "选择功能"
 Name: "connect"; Description: "接入另一台电脑的设备  ·  usbip-win2"; GroupDescription: "选择功能"
 
 [Files]
-; 依赖只在临时目录执行，不在应用目录保留可再次提权的安装入口。
-Source: "{#CacheDir}\{#hostFile}"; Flags: dontcopy nocompression
-Source: "{#CacheDir}\{#clientFile}"; Flags: dontcopy nocompression
-Source: "{#CacheDir}\{#webviewFile}"; Flags: dontcopy nocompression
+; 只嵌入自研程序、隔离脚本与声明。原厂源码 ZIP 也可能含驱动和辅助程序。
 Source: "Guard.ps1"; Flags: dontcopy
 Source: "InstallFirewall.ps1"; Flags: dontcopy
 Source: "{#AppFile}"; DestDir: "{app}"; Flags: ignoreversion
 ; 所有角色均可离线查阅项目许可、完整依赖声明和源码获取方式。
-Source: "{#MitFile}"; DestDir: "{app}"; DestName: "PortBridge-MIT.txt"; Flags: ignoreversion
+Source: "{#MitFile}"; DestDir: "{app}"; DestName: "LendUSB-MIT.txt"; Flags: ignoreversion
 Source: "{#NoticesFile}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#CacheDir}\{#wslSourceFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion nocompression
-Source: "{#CacheDir}\{#autoSourceFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion nocompression
-Source: "{#CacheDir}\{#hostLicenseFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion
-Source: "{#CacheDir}\{#hostSourceFile}"; DestDir: "{app}\ThirdParty\usbipd-win"; Flags: ignoreversion nocompression
-Source: "{#CacheDir}\{#clientLicenseFile}"; DestDir: "{app}\ThirdParty\usbip-win2"; Flags: ignoreversion
+
+[InstallDelete]
+; 限定旧版创建的两个公共入口，跳过用户自行修改或同名的快捷方式。
+Type: files; Name: "{commonprograms}\PortBridge.lnk"; Check: IsLegacyShortcut('{commonprograms}\PortBridge.lnk')
+Type: files; Name: "{commondesktop}\PortBridge.lnk"; Check: IsLegacyShortcut('{commondesktop}\PortBridge.lnk')
 
 [Icons]
-Name: "{commonprograms}\PortBridge"; Filename: "{app}\portbridge.exe"
-Name: "{commondesktop}\PortBridge"; Filename: "{app}\portbridge.exe"
+Name: "{commonprograms}\LendUSB"; Filename: "{app}\portbridge.exe"
+Name: "{commondesktop}\LendUSB"; Filename: "{app}\portbridge.exe"
 
 [UninstallRun]
-; 仅清理本安装器给 PortBridge 创建的两条入站许可。
+; 仅清理本安装器给 LendUSB 创建的两条入站许可。
 ; usbipd-win 仍由系统保留，不能随应用卸载删除 TCP 3240 阻断或恢复旧的明文路径。
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -Command ""$env:PSModulePath = $PSHOME + '\Modules'; Get-NetFirewallRule -PolicyStore PersistentStore -Name 'PortBridge.*' | Where-Object {{ $_.Group -eq 'PortBridge.SecureLAN.4' -and $_.Name -in 'PortBridge.Agent.4','PortBridge.Discovery.4' } | Remove-NetFirewallRule"""; Flags: runhidden waituntilterminated; RunOnceId: "PortBridgeSecureLAN4"; Tasks: share
 
 [Code]
 const
+  PreviousAppKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{4C503438-9D12-42F3-9BCE-BCFF377AA91D}_is1';
   ClientUninstallKey = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{199505b0-b93d-4521-a8c7-897818e0205a}_is1';
   EdgeKey = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
   ServicesKey = 'SYSTEM\CurrentControlSet\Services\';
@@ -119,7 +118,7 @@ begin
   Handle := OpenEvent($00100000, 0, Name);
   if Handle <> 0 then begin
     ReleaseEvent(Handle);
-    Result := 'PortBridge 正在运行。请右键系统托盘中的图标，选择“退出 PortBridge”，然后重试。';
+    Result := '请先从系统托盘退出 LendUSB（旧版为 PortBridge），然后重试。';
   end;
 end;
 
@@ -130,10 +129,37 @@ begin
   Result := WizardSilent or (ExpandConstant('{param:CHECKONLY|0}') = '1');
 end;
 
+{ 从上次登记的安装路径判断归属。更换安装目录时，旧目标与本次安装位置可能不同。 }
+function LegacyTarget(Dir, Target, Args: String): Boolean;
+begin
+  Result := (Dir <> '') and (Args = '') and
+    (CompareText(AddBackslash(Dir) + 'portbridge.exe', Target) = 0);
+end;
+
+{ 只读取固定公共位置的链接，不执行目标。系统禁止脚本宿主时保留旧链接。 }
+function IsLegacyShortcut(LinkName: String): Boolean;
+var
+  Dir: String;
+  Shell, Shortcut: Variant;
+begin
+  Result := False;
+  if Checking then Exit;
+  if not RegQueryStringValue(HKLM64, PreviousAppKey, 'InstallLocation', Dir) then Exit;
+  LinkName := ExpandConstant(LinkName);
+  if not FileExists(LinkName) then Exit;
+  try
+    Shell := CreateOleObject('WScript.Shell');
+    Shortcut := Shell.CreateShortcut(LinkName);
+    Result := LegacyTarget(Dir, Shortcut.TargetPath, Shortcut.Arguments);
+  except
+    Log('无法核对旧快捷方式，保留原文件。');
+  end;
+end;
+
 { 单独展示文件验证和依赖安装，随后交给 Inno 内置的应用复制进度条。 }
 procedure InitializeWizard;
 begin
-  Preparation := CreateOutputProgressPage('准备安装 PortBridge', '正在检查安装文件和系统组件。');
+  Preparation := CreateOutputProgressPage('准备安装 LendUSB', '正在检查安装文件和系统组件。');
 end;
 
 { 文件校验占一步，每个缺失且已选的依赖占一步，已安装的角色不重复计入。 }
@@ -147,7 +173,7 @@ procedure IndicateStep(Title: String);
 begin
   if Checking then Exit;
   Preparation.SetText(Title, '第 ' + IntToStr(CompletedSteps + 1) + ' / ' +
-    IntToStr(TotalSteps) + ' 步。完成后将安装 PortBridge。');
+    IntToStr(TotalSteps) + ' 步。完成后将安装 LendUSB。');
   Preparation.SetProgress(CompletedSteps, TotalSteps);
 end;
 
@@ -309,6 +335,34 @@ begin
   Log('PB:HASH:' + Kind);
 end;
 
+{ 下载地址、文件名和 SHA-256 均由打包机从已验证签名的锁定版本写入。
+  不接受命令行覆盖，不读取安装包旁的同名文件。预检只验证参数，不联网。 }
+procedure PrepareUpstream(Kind, Name, Url, Expected: String; Needed: Boolean);
+var
+  Target: String;
+begin
+  if (Pos('https://', Url) <> 1) or (ExtractFileName(Name) <> Name) or
+     (Length(Expected) <> 64) then
+    RaiseException('原厂组件配置无效，请重新获取 LendUSB。');
+  if Checking then begin
+    Log('PB:EXTERNAL:' + Kind + ':' + Expected);
+    Exit;
+  end;
+  if not Needed then Exit;
+  IndicateStep('正在从原厂下载并校验 ' + Name + '…');
+  Log('PB:DOWNLOAD:' + Kind);
+  Target := ExpandConstant('{tmp}\') + Name;
+  try
+    DownloadTemporaryFile(Url, Name, Expected, nil);
+    if CompareText(GetSHA256OfFile(Target), Expected) <> 0 then
+      RaiseException('SHA-256 校验失败。');
+  except
+    RaiseException('无法获取或校验 ' + Name + '。请检查网络，或预先安装原厂组件后重试。' + #13#10 +
+      GetExceptionMessage);
+  end;
+  Log('PB:HASH:' + Kind);
+end;
+
 { 返回码 3010 表示成功且需稍后重启。外层安装器从不代替使用者重启。 }
 function Accepted(Code: Integer): Boolean;
 begin
@@ -408,9 +462,16 @@ var
   ProbeName: String;
 begin
   CheckClientDiscovery;
-  if (SharePathProblem(True, 'D:\100%\PortBridge') = '') or
-     (SharePathProblem(False, 'D:\100%\PortBridge') <> '') or
-     (SharePathProblem(True, 'D:\中文 目录\PortBridge') <> '') then
+  { 不读写系统链接，覆盖目录末尾分隔符、自定义参数及同名外部目标。 }
+  if not LegacyTarget('D:\旧 目录\', 'D:\旧 目录\portbridge.exe', '') or
+     LegacyTarget('D:\旧 目录', 'D:\其他\portbridge.exe', '') or
+     LegacyTarget('D:\旧 目录', 'D:\旧 目录\portbridge.exe', '--tray') or
+     LegacyTarget('', 'portbridge.exe', '') then
+    RaiseException('旧版快捷方式归属校验失败。');
+  Log('PB:LEGACYLINK:OK');
+  if (SharePathProblem(True, 'D:\100%\LendUSB') = '') or
+     (SharePathProblem(False, 'D:\100%\LendUSB') <> '') or
+     (SharePathProblem(True, 'D:\中文 目录\LendUSB') <> '') then
     RaiseException('共享目录校验失败。');
   Log('PB:SHAREPATH:OK');
   ProbeName := DesktopEvent + '.setup-selftest';
@@ -463,25 +524,22 @@ begin
     ' webview=' + PlanText(True, Ord(RuntimeMissing)));
   TempPath := ExpandConstant('{tmp}\');
   try
-    if Checking or (HostPlan = InstallNew) then
-      VerifyFile('host', '{#hostFile}', '{#hostHash}');
-    if Checking or (ClientPlan = InstallNew) then
-      VerifyFile('client', '{#clientFile}', '{#clientHash}');
-    if Checking or RuntimeMissing then
-      VerifyFile('webview', '{#webviewFile}', '{#webviewHash}');
     VerifyFile('app', 'portbridge.exe', '{#AppHash}');
     { 自检与安装使用同一校验路径，组件选择不影响随包声明。 }
     VerifyFile('notices', 'NOTICES.txt', '{#NoticesHash}');
-    VerifyFile('mit', 'PortBridge-MIT.txt', '{#MitHash}');
-    VerifyFile('hostSource', '{#hostSourceFile}', '{#hostSourceHash}');
-    VerifyFile('wslSource', '{#wslSourceFile}', '{#wslSourceHash}');
-    VerifyFile('autoSource', '{#autoSourceFile}', '{#autoSourceHash}');
-    VerifyFile('hostLicense', '{#hostLicenseFile}', '{#hostLicenseHash}');
-    VerifyFile('clientLicense', '{#clientLicenseFile}', '{#clientLicenseHash}');
+    VerifyFile('mit', 'LendUSB-MIT.txt', '{#MitHash}');
     if Checking or WizardIsTaskSelected('share') then begin
       VerifyFile('guard', 'Guard.ps1', '{#GuardHash}');
       VerifyFile('firewall', 'InstallFirewall.ps1', '{#InstallFirewallHash}');
     end;
+    { 残缺安装先报错。所有下载必须在首次执行系统工具或写入防火墙之前完成。 }
+    if not Checking then begin
+      Result := PlanError(HostPlan, ClientPlan);
+      if Result <> '' then Exit;
+    end;
+    PrepareUpstream('host', '{#hostFile}', '{#hostUrl}', '{#hostHash}', HostPlan = InstallNew);
+    PrepareUpstream('client', '{#clientFile}', '{#clientUrl}', '{#clientHash}', ClientPlan = InstallNew);
+    PrepareUpstream('webview', '{#webviewFile}', '{#webviewUrl}', '{#webviewHash}', RuntimeMissing);
     if Checking then begin
       CheckDecisions;
       Log('PB:DIR:RESOLVED:' + ExpandConstant('{app}'));
@@ -495,8 +553,6 @@ begin
     if Result = '' then Result := '文件校验失败。';
     Exit;
   end;
-  Result := PlanError(HostPlan, ClientPlan);
-  if Result <> '' then Exit;
 
   if RuntimeMissing then begin
     Result := RunPackage('WebView2', TempPath + '{#webviewFile}', '/silent /install');
@@ -558,8 +614,8 @@ end;
 procedure CurPageChanged(PageID: Integer);
 begin
   if PageID = wpInstalling then
-    WizardForm.PageDescriptionLabel.Caption := '正在安装 PortBridge 应用和快捷方式。';
+    WizardForm.PageDescriptionLabel.Caption := '正在安装 LendUSB 应用和快捷方式。';
   if (PageID = wpFinished) and RebootSuggested then
-    WizardForm.FinishedLabel.Caption := '安装完成。请保存工作并手动重启 Windows，再从桌面打开 PortBridge。' + #13#10#13#10 +
+    WizardForm.FinishedLabel.Caption := '安装完成。请保存工作并手动重启 Windows，再从桌面打开 LendUSB。' + #13#10#13#10 +
       '程序不会自动共享 USB 设备。卸载应用时将保留系统驱动。';
 end;

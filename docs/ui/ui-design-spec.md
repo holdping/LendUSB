@@ -1,28 +1,28 @@
 ---
-title: USB-IP 跨平台桌面应用 UI 设计规范
+title: LendUSB 跨平台桌面应用 UI 设计规范
 tags:
   - USB
   - USB/IP
   - UI
   - macOS
   - design-system
-project: USB-IP
+project: LendUSB
 category: ui
 created: 2026-12-20
 updated: 2026-12-24
 source_repo: USB-IP
 ---
 
-# USB-IP 跨平台桌面应用 UI 设计规范
+# LendUSB 跨平台桌面应用 UI 设计规范
 
-> 产品代号：**PortBridge**（对应架构基线 **USB Bridge**，桌面正式版 v0.1.3+ 面向原生 USB/IP `v1.1.1` 双机直连，控制面 v1 演进规划对齐 `control-plane-v0.md`）<br/>
+> 产品名称：**LendUSB**（原桌面代号 **PortBridge**、原架构基线 **USB Bridge**，桌面正式版 v0.1.3+ 面向原生 USB/IP `v1.1.1` 双机直连，控制面 v1 演进规划对齐 `control-plane-v0.md`）<br/>
 > 目标平台：**Windows**、**Linux**、**macOS**（桌面端工作台，兼顾窄屏视图）<br/>
 > 视觉方向：**macOS 原生半透明极简风**（磨砂半透明侧栏 + Inset Grouped 卡片 + 原生模态确认/Sheet）<br/>
-> 现状审计与改进依据：参见 [PortBridge 桌面端 UX 现状走查与可用性审计报告](./ux-audit-report.md)
+> 现状审计与改进依据：参见 [LendUSB（原 PortBridge）桌面端 UX 现状走查与可用性审计报告](./ux-audit-report.md)
 
 ## 1. 设计目标与视觉方向
 
-USB-IP 桌面控制端属于高确定性的系统与硬件工程工具，核心用户为开发者、测试工程师与跨机共享外设的桌面用户。界面的首要任务是让用户**快速区分当前本机角色（共享端 / 接入端）、精准识别设备与接口归属、明确感知风险与状态语义，并在操作异常时第一时间获得可执行的恢复路径**。
+LendUSB 桌面控制端属于高确定性的系统与硬件工程工具，核心用户为开发者、测试工程师与跨机共享外设的桌面用户。界面的首要任务是让用户**快速区分当前本机角色（共享端 / 接入端）、精准识别设备与接口归属、明确感知风险与状态语义，并在操作异常时第一时间获得可执行的恢复路径**。
 
 ### 1.1 美学基调：macOS 原生半透明极简风
 - **跳过营销式首屏**：打开即进入真实系统状态工作台，不设 Hero Banner、口号、演示数据回退或装饰性统计条。
@@ -58,7 +58,7 @@ USB-IP 桌面控制端属于高确定性的系统与硬件工程工具，核心�
 
 | 层级 | 字号 | 字重 | 行高 | 用途 |
 |---|---|---|---|---|
-| 品牌字标（豁免） | `17px` | `600` | `1.2` | 侧栏产品名 `PortBridge` |
+| 品牌字标（豁免） | `17px` | `600` | `1.2` | 侧栏产品名 `LendUSB`（原 `PortBridge`） |
 | `--text-heading` | `16px` | `600` | `1.35` | 视图标题、详情设备名、Sheet 标题 |
 | `--text-body` | `14px` | `400` / `500` | `1.48` | 导航项、设备名称、按钮、正文 |
 | `--text-sm` | `13px` | `400` / `500` | `1.45` | 表头、辅助说明、端点元数据、日志列（**全局下限 `13px`**） |
@@ -73,7 +73,7 @@ USB-IP 桌面控制端属于高确定性的系统与硬件工程工具，核心�
 
 ```mermaid
 flowchart LR
-    App["PortBridge 桌面端 (v0.1.3+)"] --> Share["共享本机设备 (默认首屏)"]
+    App["LendUSB 桌面端 (v0.1.3+)"] --> Share["共享本机设备 (默认首屏)"]
     App --> Connect["接入远程设备"]
     App --> Ports["已接入设备"]
     App --> Status["运行状态"]
@@ -138,7 +138,7 @@ flowchart TD
   - `F5` 或 `Ctrl / Cmd + R`：执行受单请求锁保护的安全刷新
 - **主题偏好**：默认优先读取 `localStorage` 中用户保存的外观，首次启动跟随系统 `prefers-color-scheme`，切换按钮提供明确 `aria-label`。
 
-### 2.5 PortBridge 0.2.0 扩展组件挂载与防竞态 UX 契约
+### 2.5 LendUSB 0.2.0（原 PortBridge）扩展组件挂载与防竞态 UX 契约
 
 面向 `0.2.0` 的只读扩展（[desktop-0.2.md](../api/desktop-0.2.md)）新增 4 项协作能力，采用**最小侵入插槽契约**与 UI 设计师独立组件对接：
 
@@ -171,7 +171,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    App["PortBridge 控制面 v1 规划"] --> Devices["设备工作台"]
+    App["LendUSB 控制面 v1 规划"] --> Devices["设备工作台"]
     App --> Nodes["节点与拓扑"]
     App --> Diag["传输诊断"]
     App --> Security["策略与审计"]
@@ -218,7 +218,7 @@ stateDiagram-v2
 ```mermaid
 sequenceDiagram
     actor User as 工程师
-    participant UI as PortBridge UI
+    participant UI as LendUSB UI
     participant IPC as 本地 IPC (Agent)
     participant Host as Host Agent
 

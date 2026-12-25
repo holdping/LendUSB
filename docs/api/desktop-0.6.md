@@ -1,14 +1,14 @@
 ---
-title: PortBridge 0.6.0 跨平台桌面接口
-tags: [PortBridge, Linux, USB-IP, macOS]
-project: USB-IP
+title: LendUSB 0.6.0 跨平台桌面接口
+tags: [LendUSB, Linux, USB-IP, macOS]
+project: LendUSB
 category: api
 created: 2026-12-25
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# PortBridge 0.6.0 跨平台桌面接口
+# LendUSB 0.6.0 跨平台桌面接口（原 PortBridge）
 
 ## 接口基线 v1
 

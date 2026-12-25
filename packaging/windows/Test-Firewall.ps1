@@ -112,6 +112,8 @@ Write-Output 'PASS Windows isolation rule, profiles and service fixtures'
     <# 名称比较和地址、端口筛选都由实际安装函数完成，模拟器只记录参数。 #>
     function New-NetFirewallRule($Name,$Group,$DisplayName,$PolicyStore,$Enabled,$Direction,$Action,
                                  $Profile,$Protocol,$LocalPort,$RemoteAddress,$Program) {
+        <# 新规则对用户展示 LendUSB，内部名称仍须命中升级前的隔离规则。 #>
+        if ($DisplayName -notlike 'LendUSB*') { throw 'Expected LendUSB firewall display name' }
         if ($PolicyStore -ne 'PersistentStore' -or $Enabled -ne 'True' -or $Direction -ne 'Inbound') {
             throw 'Expected enabled, persistent inbound rules'
         }

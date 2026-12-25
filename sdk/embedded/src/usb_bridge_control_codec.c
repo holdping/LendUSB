@@ -1,5 +1,5 @@
 /*
- * USB Bridge 控制面 Protobuf v3 的固定内存实现。
+ * LendUSB 控制面 Protobuf v3 的固定内存实现。
  *
  * 这里实现的是 schema 的最小 canonical subset，包含共享 fixture 和嵌入式
  * 状态机需要的消息。所有 reader 都先做边界检查，unknown field 只按 wire

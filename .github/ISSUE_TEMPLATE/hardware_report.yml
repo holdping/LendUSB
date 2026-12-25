@@ -23,7 +23,7 @@ body:
       label: "测试拓扑与系统版本"
       placeholder: |
         - 方向：Windows 11 x64 (Host) -> Ubuntu 24.04 x64 (Client)
-        - PortBridge 版本：0.6.0
+        - LendUSB 版本：0.6.0
         - 网络：千兆局域网（同网段直连）
         - 驱动版本：usbipd-win 5.3.0 / kernel 6.8.0 vhci-hcd
     validations:

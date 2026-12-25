@@ -1,5 +1,5 @@
 /**
- * PortBridge Tauri v2 原生壳核心库
+ * LendUSB Tauri v2 原生壳核心库
  * 职责：
  * 1. 在 macOS / Windows 启用原生半透明材质（Linux 自动降级为实体低饱和侧栏）；
  * 2. 暴露白名单校验后的最小 IPC 命令网关，绝不向 WebView 暴露任意文件系统或驱动写权限；
@@ -187,7 +187,7 @@ async fn agent_control_call(
 fn write_report(dir: &std::path::Path, report: &serde_json::Value) -> std::io::Result<String> {
     use std::io::Write;
     let nonce = getrandom::u64().map_err(|_| std::io::ErrorKind::Other)?;
-    let name = format!("PortBridge-diagnostics-{nonce:016x}.json");
+    let name = format!("LendUSB-diagnostics-{nonce:016x}.json");
     let path = dir.join(&name);
     let data = serde_json::to_vec_pretty(report)?;
     let mut file = std::fs::OpenOptions::new()
@@ -212,7 +212,7 @@ fn diagnostics_export_creates_unique_json() {
     let next = write_report(&dir, &data).unwrap();
     assert_ne!(first, next);
     for name in [first, next] {
-        assert!(name.starts_with("PortBridge-") && name.ends_with(".json"));
+        assert!(name.starts_with("LendUSB-diagnostics-") && name.ends_with(".json"));
         let file = dir.join(&name);
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(&std::fs::read(&file).unwrap()).unwrap(),
@@ -289,6 +289,6 @@ pub fn run() {
         ]);
 
     if let Err(err) = builder.run(tauri::generate_context!()) {
-        eprintln!("PortBridge Tauri runtime error: {err}");
+        eprintln!("LendUSB Tauri runtime error: {err}");
     }
 }

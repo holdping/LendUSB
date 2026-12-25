@@ -1,18 +1,18 @@
 ﻿---
-title: USB Bridge 控制面协议 v1
+title: LendUSB 控制面协议 v1
 tags:
   - USB
   - protocol
   - API
   - security
-project: USB-IP
+project: LendUSB
 category: api
 created: 2026-12-20
 updated: 2026-12-24
 source_repo: USB-IP
 ---
 
-# USB Bridge 控制面协议 v1
+# LendUSB 控制面协议 v1（原 USB Bridge）
 
 ## 1. 状态与范围
 
@@ -180,7 +180,7 @@ Client 请求释放租约。Host 先停止接受新请求，再取消未完成�
 
 ## 6. 本地 IPC
 
-PortBridge 当前使用[桌面本地 Agent](desktop-agent.md) 的父子进程匿名管道与原生 USB/IP 工具。其 JSON 操作不携带本协议的跨主机租约，不能将本地接入成功解释为控制面认证完成。
+LendUSB（原名 PortBridge）当前使用[桌面本地 Agent](desktop-agent.md) 的父子进程匿名管道与原生 USB/IP 工具。其 JSON 操作不携带本协议的跨主机租约，不能将本地接入成功解释为控制面认证完成。
 
 以下是常驻 Agent 的目标接口设计。控制台和 SDK 不直接连接 Host 的控制面端口。Agent 提供本地 IPC。
 

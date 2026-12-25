@@ -1,5 +1,5 @@
 /**
- * PortBridge 0.4.0 Windows 安全共享 UI 组件无头渲染测试。
+ * LendUSB 0.4.0 Windows 安全共享 UI 组件无头渲染测试。
  * 采用 Vitest + React.createElement + renderToStaticMarkup 验证各视图语义、边界状态与文案。
  */
 import { describe, expect, it, vi } from "vitest";

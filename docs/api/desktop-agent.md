@@ -1,14 +1,14 @@
 ---
-title: PortBridge 本地 USB/IP Agent
-tags: [USB, desktop, IPC]
-project: USB-IP
+title: LendUSB 本地 USB/IP Agent
+tags: [USB, desktop, IPC, LendUSB]
+project: LendUSB
 category: api
 created: 2026-12-24
 updated: 2026-12-25
 source_repo: USB-IP
 ---
 
-# PortBridge 本地 USB/IP Agent
+# LendUSB 本地 USB/IP Agent（原 PortBridge）
 
 ## v1 验收约定
 
@@ -24,7 +24,7 @@ source_repo: USB-IP
 ```mermaid
 sequenceDiagram
     actor U as 使用者
-    participant UI as PortBridge 主窗口
+    participant UI as LendUSB 主窗口
     participant G as Tauri 网关
     participant A as 本地 Agent 子进程
     participant OS as 系统工具或 USB/IP 服务

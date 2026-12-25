@@ -5,7 +5,7 @@ tags:
   - USB/IP
   - Windows
   - UDE
-project: USB-IP
+project: LendUSB
 category: integration
 created: 2026-12-20
 updated: 2026-12-24
@@ -14,7 +14,7 @@ source_repo: USB-IP
 
 # Windows Host 到 Windows Client 原生 USB/IP 联调指南
 
-两台 Windows x64 电脑可使用同一份[驱动集成安装包](windows-installer.md)，然后按[双机快速开始](../ui/quickstart-flow.md)操作。PortBridge 直接发送只读 DEVLIST 查询，B 即使没有安装接入工具也能先查找设备。实际导入仍需 usbip-win2 及虚拟驱动。下文保留独立的命令行及 Python 适配器联调方法。
+两台 Windows x64 电脑可使用同一份[按需安装包](windows-installer.md)，然后按[双机快速开始](../ui/quickstart-flow.md)操作。LendUSB（原 PortBridge）直接发送只读 DEVLIST 查询，B 即使没有安装接入工具也能先查找设备。实际导入仍需 usbip-win2 及虚拟驱动。下文保留独立的命令行及 Python 适配器联调方法。
 
 ## 支持边界
 
