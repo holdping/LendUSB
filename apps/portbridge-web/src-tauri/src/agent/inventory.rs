@@ -125,7 +125,6 @@ fn device(busid: &str, vid_pid: &str, identity: &[u8], name: &str, state: &'stat
 }
 
 /** 仅从已校验且认证成功的设备摘要构建远端条目，设备标识同时绑定来源证书。 */
-#[cfg(windows)]
 pub(super) fn secured(id: String, busid: String, vid_pid: String, name: String) -> Device {
     let mut d = device(&busid, &vid_pid, &[], &name, "remote");
     d.id = id;
@@ -279,7 +278,9 @@ fn linux_local() -> Result<Vec<Device>> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             Err(_) => return Err(invalid()),
         };
-        if path.to_string_lossy().contains("/vhci_hcd.") {
+        if path.to_string_lossy().contains("/vhci_hcd.")
+            || std::fs::read_to_string(path.join("bDeviceClass")).is_ok_and(|c| c.trim() == "09")
+        {
             continue;
         }
         let read = |key: &str| {
@@ -401,9 +402,11 @@ pub(super) fn ports(sys: &impl Backend) -> Result<Vec<Port>> {
                 .ok()
                 .filter(|ip| ip.is_private() && tcp == 3240);
             /* 真实环回代理的来源只能通过常驻进程持有的端口映射恢复。 */
-            #[cfg(windows)]
-            let host = if sys.secured() && name == "127.0.0.1" {
-                super::secure::owner(tcp, bus)
+
+            let host = if sys.secured() {
+                (name == "127.0.0.1")
+                    .then(|| super::secure::owner(tcp, bus))
+                    .flatten()
             } else {
                 host
             };

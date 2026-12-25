@@ -9,6 +9,7 @@ import type { ReconnectEntry } from "../services/reconnect";
 import type { TauriAgentIpcStatus } from "../services/tauriClient";
 import { ControlPlaneError } from "../types/controlPlane";
 import { describeControlError, type ErrorGuidance } from "./liveUx";
+import { isDeviceCenterEnabledV6 } from "./platformUx";
 import { describeSecurityError, parseSemver } from "./securityUx";
 
 /** 收藏地址聚合条目（仅用于接入页快捷查找，绝不触发自动接入）。 */
@@ -29,13 +30,15 @@ export function isAtLeastV05(raw?: string | null): boolean {
   return major > 0 || minor >= 5;
 }
 
-/** 仅在 Windows 常驻会话且 appVersion >= 0.5.0 时启用设备收藏、监控与动态托盘联动。 */
+/** 复用跨平台能力矩阵：Windows 0.5+ 常驻与 Linux 0.6+ 安全常驻启用，macOS sdkOnly 禁用。 */
 export function isDeviceCenterEnabled(
-  status?: Pick<TauriAgentIpcStatus, "platform" | "appVersion" | "resident"> | null,
+  status?: Pick<
+    TauriAgentIpcStatus,
+    "platform" | "appVersion" | "resident" | "secureAgent" | "sdkOnly"
+  > | null,
   fallbackVersion?: string
 ): boolean {
-  if (!status || status.platform !== "WINDOWS" || !status.resident) return false;
-  return isAtLeastV05(status.appVersion ?? fallbackVersion);
+  return isDeviceCenterEnabledV6(status, fallbackVersion);
 }
 
 /** 将字节数按 1024 进制格式化为人类可读体积，非法值安全归零。 */

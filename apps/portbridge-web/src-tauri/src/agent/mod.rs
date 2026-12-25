@@ -4,14 +4,17 @@
  */
 pub(crate) mod diagnostics;
 pub(crate) mod discovery;
-#[cfg(windows)]
 mod guard;
-#[cfg(windows)]
 mod identity;
+#[cfg(unix)]
+pub(crate) use identity::{desktop_dir, desktop_lock};
 mod inventory;
+#[cfg(target_os = "linux")]
+mod linux;
+mod platform;
 mod recovery;
-#[cfg(windows)]
 mod secure;
+pub use secure::sdk;
 mod security;
 #[cfg(test)]
 mod tests;
@@ -24,7 +27,6 @@ use inventory::{local, ports, Device, Port};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::Ipv4Addr;
-#[cfg(windows)]
 pub(crate) use transport::shutdown;
 use transport::Native;
 pub(crate) use transport::ENDPOINT;
@@ -47,6 +49,10 @@ enum Request {
     #[serde(skip)]
     Security(security::Action),
     Status {},
+    ConfigureRoles {
+        share: bool,
+        connect: bool,
+    },
     PeerVersion {
         host: Ipv4Addr,
     },
@@ -84,7 +90,7 @@ enum Request {
 
 /** 封装只读发现和固定工具调用，便于在无驱动机器上复现热插拔。 */
 trait Backend {
-    /** 仅正式 Windows 后端必须通过安全常驻进程，测试替身不改动用户环境。 */
+    /** 正式桌面后端必须通过安全常驻进程，测试替身不改动用户环境。 */
     fn secured(&self) -> bool {
         false
     }
@@ -130,6 +136,7 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
     if !matches!(
         command,
         "STATUS"
+            | "CONFIGURE_ROLES"
             | "PEER_VERSION"
             | "RECOVERY_LIST"
             | "DISMISS_RECOVERY"
@@ -153,6 +160,10 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
     let request: Request = serde_json::from_value(json!({"command":command,"payload":payload}))
         .map_err(|_| invalid())?;
     match &request {
+        Request::ConfigureRoles {
+            share: false,
+            connect: false,
+        } => return Err(invalid()),
         Request::Diagnose { host: Some(host) }
         | Request::PeerVersion { host }
         | Request::DismissRecovery { host, .. }
@@ -213,7 +224,6 @@ where
 
 /** 共享和停止共享使用物理设备 ID，离线登记只允许通过保存的 GUID 撤销。 */
 fn share(sys: &impl Backend, id: String, enable: bool) -> Result<Value> {
-    #[cfg(windows)]
     if enable && sys.secured() {
         secure::preflight()?
     }
@@ -289,7 +299,6 @@ fn connect(sys: &impl Backend, host: Ipv4Addr, id: String) -> Result<Value> {
     if sys.addresses().contains(&host) {
         return Err(fail("INVALID_ARGUMENT", "请填写另一台电脑的 IP 地址。"));
     }
-    #[cfg(windows)]
     if sys.secured() {
         return secure::connect(host, id, None);
     }
@@ -366,10 +375,8 @@ fn dispatch(sys: &impl Backend, command: &str, payload: Value) -> Result<Value> 
         }
     }
     match request {
-        #[cfg(windows)]
         Request::Security(action) => secure::execute(action),
-        #[cfg(not(windows))]
-        Request::Security(_) => Err(fail("UNSUPPORTED", "安全共享目前仅支持 Windows。")),
+        Request::ConfigureRoles { share, connect } => platform::configure(share, connect),
         Request::DiscoverHosts {} => output(discovery::discover(None)?),
         Request::PeerVersion { host } => output(discovery::peer_version(host)?),
         Request::RecoveryList {} => Ok(recovery::list(sys)),
@@ -381,6 +388,7 @@ fn dispatch(sys: &impl Backend, command: &str, payload: Value) -> Result<Value> 
         }
         Request::Diagnose { host } => output(diagnostics::checks(sys, host)),
         Request::Status {} => Ok(json!({
+            "arch":std::env::consts::ARCH,"osVersion":platform::version(),"secureAgent":true,"sdkOnly":cfg!(target_os="macos"),"roleSetup":platform::can_configure(),
             "connected":true,"protocolVersion":1,"endpoint":transport::ENDPOINT,
             "appVersion":env!("CARGO_PKG_VERSION"),"resident":sys.tracker().is_some(),
             "platform":crate::contract_platform_name(),"addresses":sys.addresses(),

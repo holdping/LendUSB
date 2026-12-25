@@ -103,6 +103,10 @@ export interface PairAssistantPanelProps {
   hasDeviceList?: boolean;
   /** 等待面板所在页面语境，默认接入页，本页重接时传 ports。 */
   context?: "connect" | "ports";
+  /** 可选对端平台，用于区分旧版 Linux (< 0.6.0) 与旧版 Windows (< 0.4.0) 升级提示。 */
+  peerPlatform?: "WINDOWS" | "LINUX" | "MACOS";
+  /** macOS SDK 验证模式下精简 ready_info 提示。 */
+  sdkOnly?: boolean;
   remainingSec?: number;
   onCancelWait?: () => void;
   onRequestPair: (host: string) => void;
@@ -125,6 +129,8 @@ export function PairAssistantPanel({
   waitStatus = "waiting",
   hasDeviceList = false,
   context = "connect",
+  peerPlatform,
+  sdkOnly = false,
   remainingSec = 120,
   onCancelWait,
   onRequestPair,
@@ -141,18 +147,25 @@ export function PairAssistantPanel({
   if (mode === "ready_info") {
     return (
       <p className="pbs-inline-note" role="status">
-        Windows 0.4 默认启用强制加密与按设备授权。首次接入未授权设备时需在共享电脑同意。
+        {sdkOnly
+          ? "已启用加密验证；macOS 仅用于配对与枚举核对。"
+          : "已启用强制加密与按设备授权。首次接入未授权设备时需在共享电脑同意。"}
       </p>
     );
   }
 
   if (mode === "legacy_peer") {
+    const isOldLinux = peerPlatform === "LINUX";
     return (
       <section className="pbs-pair-panel pbs-pair-panel-warn" role="alert" aria-label="对端版本过低">
         <div className="pbs-pair-head">
-          <h4 className="pbs-pair-title">对方版本不支持 0.4 安全共享</h4>
+          <h4 className="pbs-pair-title">
+            {isOldLinux ? "对方 Linux 版本不支持加密安全共享" : "对方版本不支持 0.4 安全共享"}
+          </h4>
           <p className="pbs-pair-desc">
-            请先将 {host || "共享电脑"} 的 PortBridge 升级至 0.4.0 或以上版本后再配对接入；本机不会自动退回明文。
+            {isOldLinux
+              ? `请先将 ${host || "共享电脑"} 的 PortBridge 升级至 0.6.0 或以上版本后再配对接入；旧版 Linux 不支持加密互通，本机不会自动退回明文。`
+              : `请先将 ${host || "共享电脑"} 的 PortBridge 升级至 0.4.0 或以上版本后再配对接入；本机不会自动退回明文。`}
           </p>
         </div>
         <div className="pbs-pair-actions">

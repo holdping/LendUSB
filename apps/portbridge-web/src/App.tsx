@@ -28,9 +28,12 @@ import {
   FavoritesSection,
   PortTelemetryStrip
 } from "./components/DeviceCenterView";
+import { LinuxRoleSetupPanel } from "./components/LinuxRoleSetupPanel";
 import { APP_VERSION, desktopV3, type RecoveryItem } from "./services/desktopV3";
+import type { LanHost } from "./services/desktopV2";
 import type { DeviceAccess } from "./services/desktopV4";
 import { desktopV5, type SavedDevice, type TrayDeviceAction } from "./services/desktopV5";
+import { desktopV6 } from "./services/desktopV6";
 import { useRecovery } from "./services/useRecovery";
 import { useSecurity } from "./services/useSecurity";
 import { useApprovalWait } from "./services/useApprovalWait";
@@ -67,10 +70,16 @@ import {
   getActivePairingHosts,
   getActivePendingItems,
   getPendingActionCount,
-  isLegacyPeerForSecurity,
   isSecurityEnabled,
   type SecurityErrorInfo
 } from "./utils/securityUx";
+import {
+  describeConfigureRoleError,
+  getVisiblePagesForPlatform,
+  isLegacyPeerForPlatform,
+  isRoleSetupAvailable,
+  isSdkOnlyMode
+} from "./utils/platformUx";
 import {
   FAVORITE_KEY_PATTERN,
   collectFavoriteHosts,
@@ -98,8 +107,6 @@ const shortPages = {
   status: "状态"
 } as const;
 type Page = keyof typeof pages;
-const BASE_PAGE_ORDER: Page[] = ["share", "connect", "ports", "status"];
-const SECURITY_PAGE_ORDER: Page[] = ["share", "connect", "ports", "security", "status"];
 
 /** 结构化操作确认元数据，确保用户在确认前能清晰核对设备与风险等级。 */
 interface ConfirmationMetaItem {
@@ -152,26 +159,30 @@ function reconnectGuidance(error: SecurityErrorInfo, reconnect: ReconnectEntry):
   return { ...error, reconnect };
 }
 
-/** 按当前平台解释缺失的接入工具，不把工具存在当成驱动已加载。 */
+/** 按当前平台解释缺失的接入工具，不把工具存在当成驱动已加载，不引导 root 启动。 */
 function clientHint(status: TauriAgentIpcStatus): string {
   if (status.platform === "WINDOWS") {
     return "请在这台电脑安装 usbip-win2 和虚拟 USB 驱动，重启后刷新。仅安装 usbipd-win 可以共享，无法接入。";
   }
   if (status.platform === "LINUX") {
-    return "请安装 usbip 工具并加载 vhci-hcd 模块，然后刷新。";
+    return status.roleSetup
+      ? "请前往「运行状态」通过系统授权配置「接入远程设备」角色（普通用户直接运行桌面即可），完成后刷新。"
+      : "请通过系统安装包配置 usbip 工具与 vhci-hcd 模块，然后刷新。";
   }
-  return "当前系统暂不支持原生 USB 接入。";
+  return "macOS 当前为 SDK 验证模式，不支持透明挂载。";
 }
 
-/** 按当前平台解释缺失的共享工具。 */
+/** 按当前平台解释缺失的共享工具，不引导提权启动桌面。 */
 function hostHint(status: TauriAgentIpcStatus): string {
   if (status.platform === "WINDOWS") {
     return "请安装 usbipd-win 并确认其系统服务正在运行，需要时以管理员身份打开 PortBridge。";
   }
   if (status.platform === "LINUX") {
-    return "请安装 usbip 工具，加载 usbip-host 内核模块并启动 usbipd 服务。";
+    return status.roleSetup
+      ? "请前往「运行状态」通过系统授权配置「共享本机设备」角色（普通用户直接运行桌面即可），完成后刷新。"
+      : "请通过系统安装包配置 usbip 工具、usbip-host 模块与服务，然后刷新。";
   }
-  return "当前系统暂不支持本机 USB 共享。";
+  return "macOS 当前为 SDK 验证模式，不支持本机 USB 共享。";
 }
 
 /**
@@ -283,6 +294,7 @@ export function App({
   /* 已提交的查找地址可用于手动刷新。只有成功取得当前列表才允许作为设备来源。 */
   const [queryHost, setQueryHost] = useState("");
   const [peerVersion, setPeerVersion] = useState<string | null>(null);
+  const [peerPlatform, setPeerPlatform] = useState<LanHost["platform"] | undefined>(undefined);
   const source = page === "connect" && devices !== null && address.trim() === queryHost ? queryHost : "";
   const [recentHosts, setRecentHosts] = useState<string[]>(() => loadRecentHosts());
   const [memory, setMemory] = useState(() => readMemory());
@@ -290,6 +302,10 @@ export function App({
   const [reconnectEntries, setReconnectEntries] = useState<ReconnectEntry[]>([]);
   const [expandedSessionKeys, setExpandedSessionKeys] = useState<string[]>([]);
   const [waitingFavKey, setWaitingFavKey] = useState("");
+  const [roleBusy, setRoleBusy] = useState(false);
+  const [roleError, setRoleError] = useState("");
+  const [roleNotice, setRoleNotice] = useState("");
+  const [diagRefreshToken, setDiagRefreshToken] = useState(0);
   const [sync, setSync] = useState({message: "", stale: false});
   const [selected, setSelected] = useState("");
   const [pending, setPending] = useState<Confirmation | null>(null);
@@ -310,12 +326,17 @@ export function App({
   const appVersion = status?.appVersion ?? APP_VERSION;
   const securityEnabled = isSecurityEnabled(status, APP_VERSION);
   const deviceCenterEnabled = isDeviceCenterEnabled(status, APP_VERSION);
-  const visiblePages = securityEnabled ? SECURITY_PAGE_ORDER : BASE_PAGE_ORDER;
+  const sdkOnlyMode = isSdkOnlyMode(status);
+  const roleSetupEnabled = isRoleSetupAvailable(status);
+  const visiblePages = getVisiblePagesForPlatform(status, APP_VERSION) as Page[];
   const approvalWait = useApprovalWait();
   const waitingApproval = Boolean(approvalWait.waitState);
   const memoryRef = useRef(memory);
   memoryRef.current = memory;
-  const recovery = useRecovery(Boolean(status?.connected && status.resident), Boolean(busy || pending || waitingApproval));
+  const recovery = useRecovery(
+    Boolean(status?.connected && status.resident && !sdkOnlyMode),
+    Boolean(busy || pending || waitingApproval)
+  );
   const security = useSecurity(securityEnabled, Boolean(status?.connected));
   const deviceCenter = useDeviceCenter({
     enabled: deviceCenterEnabled,
@@ -336,12 +357,13 @@ export function App({
   const pendingSecurityCount = getPendingActionCount(security.status, security.nowMs, security.openCodes);
   const shareGuardedBlocked = Boolean(securityEnabled && security.status && !security.status.guarded);
 
-  /** 安全管理被停用时自动离开 security 页，防止停留空页。 */
+  /** 安全管理被停用或进入 macOS SDK 模式时自动离开不可见页面，防止停留空页。 */
   useEffect(() => {
-    if (!securityEnabled && page === "security") {
-      setPage("share");
+    if (!status) return;
+    if (!visiblePages.includes(page)) {
+      setPage(visiblePages[0] ?? "connect");
     }
-  }, [securityEnabled, page]);
+  }, [status, visiblePages, page]);
 
   /** 最近设备的修改只写本机存储。即使保存失败，也不重复执行设备操作。 */
   function saveMemory(next: DeviceMemory[]) {
@@ -505,7 +527,7 @@ export function App({
   }, [desktop]);
 
   /** 地址改变必须清空旧列表。只有手动查找或刷新已查找的主机才发起远程请求。 */
-  const load = useCallback((next: Page, host = "") => {
+  const load = useCallback((next: Page, host = "", hostPlatform?: LanHost["platform"]) => {
     if (locked.current || waitingApproval) return;
     setPage(next);
     setSelected("");
@@ -513,9 +535,16 @@ export function App({
     setPorts(null);
     setQueryHost(next === "connect" ? host : "");
     setPeerVersion(null);
-    if (next !== "connect") {
+    if (next === "connect") {
+      setPeerPlatform(hostPlatform);
+    } else {
+      setPeerPlatform(undefined);
       setSecurityError(null);
       setSecurityActionHost("");
+    }
+    if (next !== "status") {
+      setRoleNotice("");
+      setRoleError("");
     }
     void perform("正在读取设备与系统状态…", async () => {
       let info: TauriAgentIpcStatus | null;
@@ -532,19 +561,24 @@ export function App({
       }
       document.documentElement.classList.toggle("is-tauri-macos", info.platform === "MACOS");
       setStatus(info);
-      if (next === "share" && (info.hostTool || info.platform === "LINUX")) {
+      const effectiveNext: Page =
+        isSdkOnlyMode(info) && (next === "share" || next === "ports") ? "connect" : next;
+      if (effectiveNext !== next) {
+        setPage(effectiveNext);
+      }
+      if (effectiveNext === "share" && (info.hostTool || info.platform === "LINUX")) {
         updateLocalDevices(await desktopAgent.local());
-      } else if (next === "ports" && info.clientTool) {
+      } else if (effectiveNext === "ports" && info.clientTool) {
         updatePorts(await desktopAgent.ports());
         if (isDeviceCenterEnabled(info, APP_VERSION)) {
           await deviceCenter.refresh();
         }
-      } else if (next === "security") {
+      } else if (effectiveNext === "security") {
         if (info.hostTool || info.platform === "LINUX") {
           updateLocalDevices(await desktopAgent.local().catch(() => []));
         }
         await security.refresh();
-      } else if (next === "connect" && host) {
+      } else if (effectiveNext === "connect" && host) {
         /* 版本探测独立失败时继续显示 USB/IP 列表或安全配对提示。 */
         const [remoteRes, versionRes] = await Promise.allSettled([
           desktopAgent.remote(host),
@@ -596,7 +630,7 @@ export function App({
       if (event.key === "F5") {
         event.preventDefault();
         if (!locked.current) {
-          load(page, queryHost);
+          load(page, queryHost, page === "connect" ? peerPlatform : undefined);
         }
         return;
       }
@@ -613,7 +647,7 @@ export function App({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [desktop, pending, waitingApproval, page, queryHost, visiblePages, load]);
+  }, [desktop, pending, waitingApproval, page, queryHost, peerPlatform, visiblePages, load]);
 
   /** 根据当前页面解析设备对应的本地展示别名（仅用于辨认，不替代真实设备身份）。 */
   function resolveDeviceAlias(device: UsbDevice): string {
@@ -735,7 +769,7 @@ export function App({
         preserveListOnApproval: true,
         hostHint: targetHost,
         warning: securityEnabled
-          ? "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。Windows 0.4 默认通过加密隧道传输。"
+          ? "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。当前默认通过加密隧道传输。"
           : "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。原生 USB/IP 传输未加密。",
         execute: () => executeClaim(targetHost, device, displayLabel)
       });
@@ -747,7 +781,7 @@ export function App({
         meta: baseMeta,
         riskHints: getDeviceRiskHints(device, "share"),
         warning: securityEnabled
-          ? "共享按整台设备进行，远端接入后本机将暂时无法使用该设备。Windows 0.4 默认强制加密并按电脑与设备单独授权；暂停共享不会撤销已有系统绑定。"
+          ? "共享按整台设备进行，远端接入后本机将暂时无法使用该设备。当前默认强制加密并按电脑与设备单独授权；暂停共享不会撤销已有系统绑定。"
           : "共享按整台设备进行，远端接入后本机将暂时无法使用该设备。能访问本机 TCP 3240 的局域网电脑都可能接入，直到你主动停止共享。",
         execute: async () => {
           updateLocalDevices(await desktopAgent.share(device.id));
@@ -961,8 +995,8 @@ export function App({
       preservePortsOnFailure: true,
       hostHint: targetHost,
       warning: options?.fromTray
-        ? "你正在从系统托盘接入远程设备。请核对上方来源主机、设备名称与接口编号；确认前不会发起接入。Windows 0.5 默认通过加密隧道传输。"
-        : "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。Windows 0.5 默认通过加密隧道传输。",
+        ? "你正在从系统托盘接入远程设备。请核对上方来源主机、设备名称与接口编号；确认前不会发起接入。当前默认通过加密隧道传输。"
+        : "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。当前默认通过加密隧道传输。",
       execute: () => executeClaim(targetHost, device, displayLabel, undefined, fav.key)
     });
   }
@@ -1053,7 +1087,59 @@ export function App({
     }
   };
 
-  /** 仅在 Windows 0.5+ 主窗口订阅 portbridge-device 托盘事件，不支持事件插件的 mock 环境安全降级。 */
+  /** Linux 角色安装/修复入口：先经确认框明示最终角色与系统授权，成功仅在面板内反馈并重查 STATUS 与 DIAGNOSE。 */
+  function requestConfigureRoles(selection: { share: boolean; connect: boolean }) {
+    if (!roleSetupEnabled || locked.current || pending || waitingApproval || roleBusy) return;
+    if (!selection.share && !selection.connect) {
+      setRoleError("请至少选择「共享本机设备」或「接入远程设备」中的一项。");
+      return;
+    }
+    const finalLabels: string[] = [];
+    if (selection.share) finalLabels.push("共享本机设备（主机角色）");
+    if (selection.connect) finalLabels.push("接入远程设备（客户端角色）");
+    const removedLabels: string[] = [];
+    if (status?.hostTool && !selection.share) removedLabels.push("共享本机设备");
+    if (status?.clientTool && !selection.connect) removedLabels.push("接入远程设备");
+    setPending({
+      label: "授权并配置角色",
+      tone: "primary",
+      meta: [
+        { label: "配置后最终角色", value: finalLabels.join("、") },
+        ...(removedLabels.length > 0
+          ? [{ label: "将移除角色", value: removedLabels.join("、") }]
+          : []),
+        { label: "执行方式", value: "系统授权（polkit）" }
+      ],
+      riskHints: [],
+      warning:
+        removedLabels.length > 0
+          ? "所选即为配置后的最终角色，确认后将移除未勾选的已就绪角色并通过系统授权执行；普通用户直接运行桌面即可。取消或失败不会伪造已启用状态。"
+          : "所选即为配置后的最终角色，将通过系统授权以安装或修复对应 Linux USB/IP 组件；普通用户直接运行桌面即可。取消或失败不会伪造已启用状态。",
+      execute: async () => {
+        setRoleBusy(true);
+        setRoleError("");
+        setRoleNotice("");
+        try {
+          await desktopV6.configureRoles(selection);
+          const refreshed = await getTauriAgentStatus();
+          if (refreshed?.connected) {
+            setStatus(refreshed);
+          }
+          setDiagRefreshToken((n) => n + 1);
+          setRoleNotice("已完成角色配置并重新探测本机状态与诊断。");
+          return "";
+        } catch (reason) {
+          const guidance = describeConfigureRoleError(reason);
+          setRoleError(`${guidance.title}。${guidance.actionHint}`);
+          return "";
+        } finally {
+          setRoleBusy(false);
+        }
+      }
+    });
+  }
+
+  /** 仅在 Windows 0.5+ / Linux 0.6+ 常驻主窗口订阅 portbridge-device 托盘事件，不支持事件插件的 mock 环境安全降级。 */
   useEffect(() => {
     if (!deviceCenterEnabled || !isTauriEnvironment()) return;
     const internals = (
@@ -1123,7 +1209,7 @@ export function App({
       reconnect: entry,
       hostHint: entry.host,
       warning:
-        "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。Windows 0.4 默认通过加密隧道传输。",
+        "请仅接入来源可信的设备。接入后本机会加载对应驱动并接收整台设备输入，远端电脑将暂时无法使用它。当前默认通过加密隧道传输。",
       execute: () => executeClaim(entry.host, entry.device, displayLabel, entry)
     });
   }
@@ -1153,7 +1239,9 @@ export function App({
 
   const noClient = status && !status.clientTool ? clientHint(status) : "";
   const noHost = status && !status.hostTool ? hostHint(status) : "";
-  const envNeedsAttention = Boolean(status && (!status.hostTool || !status.clientTool));
+  const envNeedsAttention = Boolean(
+    status && !sdkOnlyMode && (!status.hostTool || !status.clientTool)
+  );
   const disabled = Boolean(busy || pending || waitingApproval);
 
   /** 编辑地址即失效所有旧设备信息与配对临时错误，避免把旧列表和新地址一起提交。 */
@@ -1163,6 +1251,7 @@ export function App({
     setDevices(null);
     setQueryHost("");
     setPeerVersion(null);
+    setPeerPlatform(undefined);
     setSelected("");
     setErrorGuidance(null);
     setSecurityError(null);
@@ -1238,7 +1327,11 @@ export function App({
     securityEnabled &&
       page === "connect" &&
       (source || queryHost || securityActionHost) &&
-      isLegacyPeerForSecurity(appVersion, peerVersion, true)
+      isLegacyPeerForPlatform(
+        appVersion,
+        { appVersion: peerVersion, platform: peerPlatform },
+        true
+      )
   );
   /** 已有列表且表单已提供「更换电脑」时，不再向内联状态面板重复传 onClearHost。 */
   const panelClearHost = source ? undefined : () => editAddress("");
@@ -1268,12 +1361,13 @@ export function App({
         <PairAssistantPanel
           host={source || queryHost || securityActionHost}
           mode="legacy_peer"
+          peerPlatform={peerPlatform}
           requested={false}
           busy={disabled || security.busy}
           errorText=""
           onRequestPair={() => undefined}
           onSubmitCode={() => undefined}
-          onRecheck={(host) => load("connect", host)}
+          onRecheck={(host) => load("connect", host, peerPlatform)}
           onClearHost={() => editAddress("")}
         />
       );
@@ -1395,6 +1489,7 @@ export function App({
         <PairAssistantPanel
           host={source}
           mode="ready_info"
+          sdkOnly={sdkOnlyMode}
           requested={false}
           busy={false}
           errorText=""
@@ -1408,11 +1503,11 @@ export function App({
   })();
 
   /** 候选和历史地址均按当前网卡再校验，只读取远程列表，不能重放接入。 */
-  function findHost(host: string) {
+  function findHost(host: string, platform?: LanHost["platform"]) {
     if (locked.current || pending || waitingApproval) return;
     const check = validatePrivateIpv4(host, status?.addresses);
     editAddress(check.normalized);
-    if (check.valid) load("connect", check.normalized);
+    if (check.valid) load("connect", check.normalized, platform);
   }
 
   /** 删除同一主机的最后一条设备历史时同时删除被隐藏的最近地址。 */
@@ -1471,7 +1566,7 @@ export function App({
 
   const syncBar = syncStatusSlot ?? (sync.message && (
     <SyncStatusBar message={sync.message} stale={sync.stale} disabled={disabled}
-      onRefresh={() => load(page, queryHost)} />
+      onRefresh={() => load(page, queryHost, page === "connect" ? peerPlatform : undefined)} />
   ));
 
   return (
@@ -1567,7 +1662,7 @@ export function App({
               type="button"
               className="btn btn-secondary"
               disabled={disabled}
-              onClick={() => load(page, queryHost)}
+              onClick={() => load(page, queryHost, page === "connect" ? peerPlatform : undefined)}
             >
               <RefreshIcon />
               <span>刷新</span>
@@ -1605,7 +1700,11 @@ export function App({
                   type="button"
                   className="btn btn-secondary"
                   disabled={disabled}
-                  onClick={() => lookupHost ? findHost(lookupHost) : load(page, queryHost)}
+                  onClick={() =>
+                    lookupHost
+                      ? findHost(lookupHost)
+                      : load(page, queryHost, page === "connect" ? peerPlatform : undefined)
+                  }
                 >
                   {lookupHost ? "重新查找设备" : "立即刷新"}
                 </button>
@@ -1672,6 +1771,8 @@ export function App({
               address={address}
               source={source}
               peerVersion={peerVersion}
+              peerPlatform={peerPlatform}
+              sdkOnly={sdkOnlyMode}
               noClient={noClient}
               recentHosts={recentHosts.filter(
                 (host) =>
@@ -1971,36 +2072,77 @@ export function App({
 
           {page === "status" && status && (
             <div className="status-stack">
-              {diagnosticsSlot ?? <Diagnostics disabled={disabled} canExportReport={deviceCenterEnabled} />}
-              <div className="readiness-grid">
+              {diagnosticsSlot ?? (
+                <Diagnostics
+                  disabled={disabled}
+                  canExportReport={deviceCenterEnabled}
+                  refreshToken={diagRefreshToken}
+                />
+              )}
+              {roleSetupEnabled && (
+                <LinuxRoleSetupPanel
+                  hostTool={status.hostTool}
+                  clientTool={status.clientTool}
+                  busy={roleBusy}
+                  disabled={disabled}
+                  errorText={roleError}
+                  noticeText={roleNotice}
+                  onRequestConfigure={requestConfigureRoles}
+                />
+              )}
+              {status.platform === "LINUX" && !roleSetupEnabled && (
+                <section className="surface-section" aria-label="Linux 角色管理说明">
+                  <div className="section-head">
+                    <h2>Linux 角色状态</h2>
+                    <p>当前未检测到角色管理组件，请通过安装包部署完整组件后配置。</p>
+                  </div>
+                </section>
+              )}
+              {sdkOnlyMode ? (
                 <section className="surface-section readiness-card">
                   <div className="readiness-head">
-                    <h2>作为共享电脑（主机）</h2>
-                    <span className={`status-cell ${status.hostTool ? "status-ok" : "status-warn"}`}>
-                      {status.hostTool ? "工具已就绪" : "待安装工具"}
-                    </span>
+                    <h2>macOS SDK 验证模式</h2>
+                    <span className="status-cell status-neutral">只读验证</span>
                   </div>
                   <p className="policy-desc">
-                    {status.hostTool
-                      ? "已检测到本机共享工具，可前往「共享本机设备」开放 USB 外设。"
-                      : noHost}
+                    当前支持局域网发现、配对授权、枚举已配对主机远程设备与环境诊断。透明挂载、驱动配置与断网自动恢复不在此平台提供。
                   </p>
                 </section>
+              ) : (
+                <div className="readiness-grid">
+                  <section className="surface-section readiness-card">
+                    <div className="readiness-head">
+                      <h2>作为共享电脑（主机）</h2>
+                      <span className={`status-cell ${status.hostTool ? "status-ok" : "status-warn"}`}>
+                        {status.hostTool ? "工具已就绪" : "待安装工具"}
+                      </span>
+                    </div>
+                    <p className="policy-desc">
+                      {status.hostTool
+                        ? "已检测到本机共享工具，可前往「共享本机设备」开放 USB 外设。"
+                        : roleSetupEnabled
+                          ? "请在上方「Linux 角色安装与修复」中勾选并配置共享角色。"
+                          : noHost}
+                    </p>
+                  </section>
 
-                <section className="surface-section readiness-card">
-                  <div className="readiness-head">
-                    <h2>作为接入电脑（客户端）</h2>
-                    <span className={`status-cell ${status.clientTool ? "status-ok" : "status-warn"}`}>
-                      {status.clientTool ? "工具已就绪" : "待安装工具"}
-                    </span>
-                  </div>
-                  <p className="policy-desc">
-                    {status.clientTool
-                      ? "已检测到本机接入工具，可前往「接入远程设备」查找并挂载远端外设。"
-                      : noClient}
-                  </p>
-                </section>
-              </div>
+                  <section className="surface-section readiness-card">
+                    <div className="readiness-head">
+                      <h2>作为接入电脑（客户端）</h2>
+                      <span className={`status-cell ${status.clientTool ? "status-ok" : "status-warn"}`}>
+                        {status.clientTool ? "工具已就绪" : "待安装工具"}
+                      </span>
+                    </div>
+                    <p className="policy-desc">
+                      {status.clientTool
+                        ? "已检测到本机接入工具，可前往「接入远程设备」查找并挂载远端外设。"
+                        : roleSetupEnabled
+                          ? "请在上方「Linux 角色安装与修复」中勾选并配置接入角色。"
+                          : noClient}
+                    </p>
+                  </section>
+                </div>
+              )}
 
               <section className="surface-section">
                 <div className="section-head">
@@ -2053,19 +2195,30 @@ export function App({
                     </div>
                   </div>
 
-                  <div className="policy-row">
-                    <strong>共享工具</strong>
-                    <span className={`status-cell ${status.hostTool ? "status-ok" : "status-warn"}`}>
-                      {status.hostTool ? "已找到" : "未找到"}
-                    </span>
-                  </div>
+                  {sdkOnlyMode ? (
+                    <div className="policy-row">
+                      <strong>运行模式</strong>
+                      <span className="status-cell status-neutral">
+                        SDK 验证（不启用本机驱动与挂载）
+                      </span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="policy-row">
+                        <strong>共享工具</strong>
+                        <span className={`status-cell ${status.hostTool ? "status-ok" : "status-warn"}`}>
+                          {status.hostTool ? "已找到" : "未找到"}
+                        </span>
+                      </div>
 
-                  <div className="policy-row">
-                    <strong>接入工具</strong>
-                    <span className={`status-cell ${status.clientTool ? "status-ok" : "status-warn"}`}>
-                      {status.clientTool ? "已找到" : "未找到"}
-                    </span>
-                  </div>
+                      <div className="policy-row">
+                        <strong>接入工具</strong>
+                        <span className={`status-cell ${status.clientTool ? "status-ok" : "status-warn"}`}>
+                          {status.clientTool ? "已找到" : "未找到"}
+                        </span>
+                      </div>
+                    </>
+                  )}
 
                   {status.note && (
                     <div className="policy-row">
@@ -2077,8 +2230,8 @@ export function App({
 
                 <div className="notice-box notice-warn">
                   {securityEnabled
-                    ? "Windows 0.4 默认强制加密与按设备授权。关闭窗口不会停止托盘服务，退出会结束加密隧道；快捷操作支持键盘 1–5 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。"
-                    : "仅在可信局域网使用。关闭 PortBridge 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–4 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。"}
+                    ? `默认强制加密与按设备授权。关闭窗口不会停止托盘服务，退出会结束加密隧道；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`
+                    : `仅在可信局域网使用。关闭 PortBridge 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`}
                 </div>
               </section>
             </div>

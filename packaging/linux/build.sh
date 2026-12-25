@@ -1,0 +1,70 @@
+#!/bin/bash
+# 从已构建的原生二进制生成 Debian 安装包。全程使用临时目录，
+# 不修改构建机的服务、角色、驱动或 USB 设备。
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")/../.."
+src=apps/portbridge-web/src-tauri
+bin=${1:-${CARGO_TARGET_DIR:-$src/target}/release/portbridge}
+version=$(python3 -c 'import json; print(json.load(open("apps/portbridge-web/package.json"))["version"])')
+revision="$version-1"
+arch=$(dpkg --print-architecture)
+case "$arch" in
+  amd64) machine='Advanced Micro Devices X86-64' ;;
+  arm64) machine=AArch64 ;;
+  *) exit 2 ;;
+esac
+export LC_ALL=C
+readelf -h "$bin" | grep -F "$machine" >/dev/null
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+install -Dm755 "$bin" "$stage/usr/bin/portbridge"
+strip --strip-unneeded "$stage/usr/bin/portbridge"
+install -Dm644 "$src/icons/128x128.png" "$stage/usr/share/icons/hicolor/128x128/apps/portbridge.png"
+install -Dm644 packaging/linux/portbridge.desktop "$stage/usr/share/applications/portbridge.desktop"
+install -Dm755 packaging/linux/configure "$stage/usr/lib/portbridge/configure"
+install -Dm644 packaging/linux/driver.py "$stage/usr/lib/portbridge/driver.py"
+python3 -I packaging/linux/bundle-tools.py "$stage" "$arch"
+install -Dm644 -t "$stage/lib/systemd/system" packaging/linux/*.service packaging/linux/*.socket
+install -Dm755 -t "$stage/DEBIAN" packaging/linux/{postinst,prerm,postrm}
+cat >"$stage/DEBIAN/control" <<EOF
+Package: portbridge
+Version: $revision
+Architecture: $arch
+Section: utils
+Priority: optional
+Maintainer: PortBridge Project <portbridge@localhost>
+Depends: libc6 (>= 2.39), libudev1, libwebkit2gtk-4.1-0, libgtk-3-0t64 | libgtk-3-0, libayatana-appindicator3-1, libssl3t64 | libssl3, python3 (>= 3.10), pkexec, kmod, systemd
+Description: PortBridge encrypted USB desktop
+ Share and connect USB devices on paired computers.
+EOF
+mkdir -p build/linux
+file=build/linux/portbridge_${revision}_${arch}.deb
+setup=build/linux/PortBridge-Setup-${revision}-${arch}.run
+dpkg-deb --root-owner-group --build "$stage" "$file"
+dpkg-deb --info "$file"
+# 归档仅包含安装程序、完整 DEB 和内嵌校验信息。
+# 单独复制 .run 即可使用，无需并排存放其他文件。
+python3 -I - "$file" "$setup" "$arch" "$revision" <<'PY'
+"""使用标准 zipapp 格式，避免 Shell 解压和执行拼接出来的命令。"""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import zipfile
+
+deb, output, arch, version = sys.argv[1:]
+data = Path(deb).read_bytes()
+meta = {"arch": arch, "version": version, "sha256": hashlib.sha256(data).hexdigest()}
+with Path(output).open("wb") as stream:
+    stream.write(b"#!/usr/bin/python3 -I\n")
+    with zipfile.ZipFile(stream, mode="w") as bundle:
+        bundle.write("packaging/linux/installer.py", "__main__.py")
+        bundle.writestr("manifest.json", json.dumps(meta))
+        bundle.writestr("portbridge.deb", data)
+PY
+chmod 0755 "$setup"
+for path in "$file" "$setup"; do
+    name=$(basename "$path")
+    (cd build/linux && sha256sum "$name" > "$name.sha256")
+done

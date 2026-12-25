@@ -8,6 +8,7 @@ import type { UsbDevice } from "../services/desktopAgent";
 import type { TauriAgentIpcStatus } from "../services/tauriClient";
 import { ControlPlaneError } from "../types/controlPlane";
 import { describeControlError } from "./liveUx";
+import { isSecurityEnabledV6, parsePlatformSemver } from "./platformUx";
 
 /** 语义化安全错误分类，驱动界面展示对应的可操作引导。 */
 export type SecurityErrorKind =
@@ -37,11 +38,7 @@ export interface SecurityErrorInfo {
 
 /** 解析版本号前缀为 [major, minor, patch]；无效输入返回 null。 */
 export function parseSemver(raw?: string | null): [number, number, number] | null {
-  if (typeof raw !== "string") return null;
-  const clean = raw.trim().replace(/^v/i, "");
-  const match = clean.match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
-  if (!match) return null;
-  return [Number(match[1]), Number(match[2]), Number(match[3] ?? "0")];
+  return parsePlatformSemver(raw);
 }
 
 /** 判断版本号是否 >= 0.4.0。 */
@@ -52,13 +49,12 @@ export function isAtLeastV04(raw?: string | null): boolean {
   return major > 0 || minor >= 4;
 }
 
-/** 仅在 Windows 且 appVersion >= 0.4.0 时启用安全共享界面与轮询。 */
+/** 复用跨平台能力矩阵：支持 Windows 0.4+、Linux 0.6+ 以及显式上报 secureAgent=true 的端。 */
 export function isSecurityEnabled(
-  status?: Pick<TauriAgentIpcStatus, "platform" | "appVersion"> | null,
+  status?: Pick<TauriAgentIpcStatus, "platform" | "appVersion" | "secureAgent"> | null,
   fallbackVersion?: string
 ): boolean {
-  if (!status || status.platform !== "WINDOWS") return false;
-  return isAtLeastV04(status.appVersion ?? fallbackVersion);
+  return isSecurityEnabledV6(status, fallbackVersion);
 }
 
 /** 判断对端是否为已知的 0.3 及以前版本；未知或缺失版本返回 false 避免武断判旧。 */

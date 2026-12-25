@@ -18,6 +18,12 @@ export interface TauriRuntimeInfo {
 export interface TauriAgentIpcStatus {
   /** 旧版可缺省，托盘不可用时按正常关窗退出。 */
   appVersion?: string;
+  /** 0.6.0 跨平台扩展字段，旧端可缺省。 */
+  arch?: string;
+  osVersion?: string;
+  secureAgent?: boolean;
+  sdkOnly?: boolean;
+  roleSetup?: boolean;
   resident?: boolean;
   trayActive?: boolean;
   platform: Platform;

@@ -1447,5 +1447,266 @@ const assert = require("node:assert/strict");
     assert.deepEqual(v5Errors, []);
     await v5Page.close();
     console.log("PASS v0.5.0 device center, telemetry, favorites, auto-recover, report export & tray events");
+
+    /* =====================================================================
+     * 0.6.0 Linux 全能力（加密配对授权、虚拟端口 0、收藏监控、角色安装/修复）
+     * 与跨平台发现行（平台图标/版本/架构/数字系统版本/旧 Linux 0.5 不兼容警示）
+     * ===================================================================== */
+    const v6LinuxPage = await browser.newPage({viewport:{width:1220,height:760}});
+    const v6LinuxErrors = [];
+    v6LinuxPage.setDefaultTimeout(8500);
+    v6LinuxPage.on("pageerror", e => { v6LinuxErrors.push(e.message); console.log(e.message); });
+    await v6LinuxPage.route("**/*", route => {
+      const {hostname,pathname} = new URL(route.request().url());
+      if (hostname!=="portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({path:path.join(__dirname,"../dist",pathname==="/" ? "index.html" : pathname)});
+    });
+    await v6LinuxPage.addInitScript(() => {
+      const winHost = "192.168.88.70";
+      const oldLinuxHost = "192.168.88.71";
+      const newLinuxHost = "192.168.88.72";
+      const macHost = "192.168.88.73";
+      const legacyNoMeta = "192.168.88.74";
+      window.v6LinuxCalls = [];
+      window.v6HostReady = true;
+      window.v6ClientReady = false;
+      window.v6RoleMode = "deny";
+      window.v6Ports = [{host:winHost, busid:"7-2", port:0}];
+      window.v6Sessions = [{
+        key:"a".repeat(64), host:winHost, busid:"7-2", port:0,
+        name:"USB-Enhanced-SERIAL CH343", vidPid:"1a86:55d3",
+        elapsedMs:64_000, upBytes:1024, downBytes:4096, upBps:512, downBps:2048,
+        rttUs:2300, usbP95Us:null, interruptions:0, encrypted:true, autoEligible:true
+      }];
+      window.v6Favorites = [{
+        key:"a".repeat(64), host:winHost, busid:"7-2",
+        name:"USB-Enhanced-SERIAL CH343", vidPid:"1a86:55d3",
+        autoRecover:false, autoEligible:true, state:"connected"
+      }];
+      window.__TAURI_INTERNALS__ = {invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected:true, protocolVersion:1, appVersion:"0.6.0",
+            arch:"x86_64", osVersion:"24.04", secureAgent:true, sdkOnly:false, roleSetup:true,
+            resident:true, trayActive:true, platform:"LINUX",
+            addresses:["192.168.88.20"], hostTool:window.v6HostReady, clientTool:window.v6ClientReady,
+            endpoint:"unix:///run/user/1000/portbridge.sock"
+          };
+        }
+        const {command, payload} = args;
+        window.v6LinuxCalls.push({command, payload});
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "PORT_LIST": return JSON.parse(JSON.stringify(window.v6Ports));
+          case "DEVICE_CENTER":
+            return JSON.parse(JSON.stringify({favorites:window.v6Favorites, sessions:window.v6Sessions}));
+          case "SECURITY_STATUS":
+            return {
+              fingerprint:"11223344AABBCCDD55667788EEFF0011",
+              guarded:true, listening:true, paused:false, autostart:true,
+              peers:[], pairing:[], pairingExpiresAtMs:{}, codeHost:null, codeExpiresAtMs:null,
+              pending:[], active:[], events:[]
+            };
+          case "DISCOVER_HOSTS":
+            return [
+              {name:"Windows 工作站", host:winHost, appVersion:"0.6.0", platform:"WINDOWS", arch:"x86_64", osVersion:"11"},
+              {name:"旧版 Linux 主机", host:oldLinuxHost, appVersion:"0.5.0", platform:"LINUX", arch:"x86_64", osVersion:"22.04"},
+              {name:"Linux ARM 主机", host:newLinuxHost, appVersion:"0.6.0", platform:"LINUX", arch:"aarch64", osVersion:"24.04"},
+              {name:"macOS 验证机", host:macHost, appVersion:"0.6.0", platform:"MACOS", arch:"aarch64", osVersion:"15.2"},
+              {name:"无扩展字段节点", host:legacyNoMeta, appVersion:"0.6.0"}
+            ];
+          case "PEER_VERSION":
+            return payload.host === oldLinuxHost ? "0.5.0" : "0.6.0";
+          case "REMOTE_LIST":
+            if (payload.host === oldLinuxHost) {
+              throw {detailId:"v6-old-linux", code:"TRANSPORT_UNAVAILABLE", retryable:false, message:"旧版 Linux 不支持加密互通"};
+            }
+            return [];
+          case "DIAGNOSE":
+            return [
+              {id:"host", label:"共享角色", state:window.v6HostReady ? "ok" : "warn", detail:window.v6HostReady ? "usbip-host 已就绪。" : "未配置共享角色。"},
+              {id:"client", label:"接入角色", state:window.v6ClientReady ? "ok" : "warn", detail:window.v6ClientReady ? "vhci-hcd 已就绪。" : "未配置接入角色。"}
+            ];
+          case "CONFIGURE_ROLES":
+            if (window.v6RoleMode === "deny") {
+              throw {detailId:"v6-polkit-deny", code:"PERMISSION_DENIED", retryable:false, message:"用户取消授权"};
+            }
+            /* 对齐最终角色语义：所选即为配置后的最终角色，不再做只增不减合并 */
+            window.v6HostReady = Boolean(payload.share);
+            window.v6ClientReady = Boolean(payload.connect);
+            return true;
+          default:
+            throw Error("unexpected v6 linux command " + command);
+        }
+      }};
+    });
+    const snapV6 = async name => {
+      if (!process.env.PB_SCREENSHOTS) return;
+      await v6LinuxPage.waitForTimeout(220);
+      await v6LinuxPage.screenshot({path:path.join(process.env.PB_SCREENSHOTS, "qa-v60-"+name+".png"), fullPage:true});
+    };
+    const btnV6 = name => v6LinuxPage.getByRole("button", {name, exact:true});
+
+    await v6LinuxPage.goto("http://portbridge.test/");
+    await v6LinuxPage.locator(".nav-item").nth(1).click();
+    await v6LinuxPage.locator(".pbv2-host-row").first().waitFor();
+    const discText = await v6LinuxPage.locator(".pbv2-host-list").innerText();
+    assert.match(discText, /Windows · 11 · x86_64/);
+    assert.match(discText, /Linux · 22\.04 · x86_64/);
+    assert.match(discText, /Linux · 24\.04 · aarch64/);
+    assert.match(discText, /macOS · 15\.2 · aarch64/);
+    assert.match(discText, /旧版不兼容/);
+    assert.equal((discText.match(/旧版不兼容/g) || []).length, 1);
+    assert.doesNotMatch(discText, /已配对|已信任|undefined|null/);
+    await snapV6("discovery");
+
+    /* 点击旧版 Linux 0.5 必须明确提示不支持加密安全共享且需升级至 0.6.0，刷新与 F5 后不丢警示 */
+    await v6LinuxPage.locator(".pbv2-host-row").filter({hasText:"旧版 Linux 主机"}).click();
+    await v6LinuxPage.getByText(/对方 Linux 版本不支持加密安全共享/).waitFor();
+    assert.match(await v6LinuxPage.locator(".pbs-pair-panel").innerText(), /0\.6\.0/);
+    await v6LinuxPage.locator("header").getByRole("button", {name:"刷新", exact:true}).click();
+    await v6LinuxPage.getByText(/对方 Linux 版本不支持加密安全共享/).waitFor();
+    await v6LinuxPage.keyboard.press("F5");
+    await v6LinuxPage.getByText(/对方 Linux 版本不支持加密安全共享/).waitFor();
+
+    /* 进入运行状态页验证 Linux 角色面板：不自指跳转、默认保留已启用角色、取消勾选不被弹回 */
+    await v6LinuxPage.locator(".nav-item").nth(4).click();
+    await v6LinuxPage.locator(".pbp-role-panel").waitFor();
+    assert.doesNotMatch(await v6LinuxPage.locator(".pbp-role-panel").innerText(), /使用\s*root\s*启动/);
+    assert.doesNotMatch(await v6LinuxPage.locator(".readiness-grid").innerText(), /请前往「运行状态」/);
+    const shareCheck = v6LinuxPage.locator(".pbp-role-row").nth(0).locator(".pbp-role-input");
+    const connectCheck = v6LinuxPage.locator(".pbp-role-row").nth(1).locator(".pbp-role-input");
+    assert.equal(await shareCheck.isChecked(), true);
+    assert.equal(await connectCheck.isChecked(), false);
+    await shareCheck.uncheck();
+    assert.equal(await shareCheck.isChecked(), false);
+    assert.equal(await connectCheck.isChecked(), false);
+    assert.equal(await btnV6("配置所选角色").isDisabled(), true);
+    await shareCheck.check();
+    await connectCheck.check();
+    await snapV6("linux-roles");
+
+    await btnV6("配置所选角色").click();
+    await v6LinuxPage.locator("dialog").waitFor();
+    assert.match(await v6LinuxPage.locator("dialog").innerText(), /polkit/);
+    await v6LinuxPage.locator("dialog .btn-primary").click();
+    await v6LinuxPage.getByText(/未完成系统授权/).waitFor();
+    assert.match(await v6LinuxPage.locator(".pbp-role-row").nth(1).innerText(), /未配置/);
+
+    await v6LinuxPage.evaluate(() => { window.v6RoleMode = "ok"; });
+    await btnV6("配置所选角色").click();
+    await v6LinuxPage.locator("dialog .btn-primary").click();
+    await v6LinuxPage.getByText(/已完成角色配置并重新探测/).waitFor();
+    /* 仅面板内展示一份成功反馈，顶部不再重复弹绿条 */
+    assert.equal(await v6LinuxPage.locator(".quickstart-page > .notice-success").count(), 0);
+    await v6LinuxPage.waitForFunction(() =>
+      document.querySelectorAll(".pbp-role-row .status-ok").length === 2
+    );
+
+    /* 角色配置就绪后切到「已接入设备」，确认 Linux 虚拟端口 0 正常渲染与监控 */
+    await v6LinuxPage.locator(".nav-item").nth(2).click();
+    await v6LinuxPage.locator(".pbc-telemetry-strip").waitFor();
+    assert.match(await v6LinuxPage.locator(".pbc-port-row").innerText(), /本机虚拟端口 0/);
+    assert.match(await v6LinuxPage.locator(".pbc-telemetry-strip").innerText(), /网络延迟低/);
+    await snapV6("linux-ports");
+
+    /* 900x620、390x844 窄屏与深色主题（校验 color-scheme: dark） */
+    for (const [width, height] of [[900, 620], [390, 844]]) {
+      await v6LinuxPage.setViewportSize({width, height});
+      await v6LinuxPage.waitForTimeout(220);
+      assert(await v6LinuxPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await snapV6(String(width));
+    }
+
+    await v6LinuxPage.setViewportSize({width:1220, height:760});
+    await v6LinuxPage.locator(".topbar-right button").first().click();
+    await v6LinuxPage.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    assert.equal(await v6LinuxPage.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+    await v6LinuxPage.locator(".nav-item").nth(4).click();
+    await v6LinuxPage.locator(".pbp-role-panel").waitFor();
+    await snapV6("dark");
+
+    assert.deepEqual(v6LinuxErrors, []);
+    await v6LinuxPage.close();
+
+    /* =====================================================================
+     * 0.6.0 macOS SDK 验证模式无头回归
+     * 仅显示 3 项导航（接入/安全/状态），首页自动落到 connect，隐藏透明接入与驱动配置
+     * ===================================================================== */
+    const v6MacPage = await browser.newPage({viewport:{width:1220,height:760}});
+    const v6MacErrors = [];
+    v6MacPage.setDefaultTimeout(8500);
+    v6MacPage.on("pageerror", e => { v6MacErrors.push(e.message); console.log(e.message); });
+    await v6MacPage.route("**/*", route => {
+      const {hostname,pathname} = new URL(route.request().url());
+      if (hostname!=="portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({path:path.join(__dirname,"../dist",pathname==="/" ? "index.html" : pathname)});
+    });
+    await v6MacPage.addInitScript(() => {
+      const host = "192.168.88.70";
+      window.v6MacCalls = [];
+      window.__TAURI_INTERNALS__ = {invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected:true, protocolVersion:1, appVersion:"0.6.0",
+            arch:"aarch64", osVersion:"15.2", secureAgent:true, sdkOnly:true, roleSetup:false,
+            resident:true, trayActive:true, platform:"MACOS",
+            addresses:["192.168.88.30"], hostTool:false, clientTool:false,
+            endpoint:"unix:///tmp/portbridge-sdk.sock"
+          };
+        }
+        const {command, payload} = args;
+        window.v6MacCalls.push({command, payload});
+        switch (command) {
+          case "DISCOVER_HOSTS":
+            return [{name:"Windows 共享端", host, appVersion:"0.6.0", platform:"WINDOWS", arch:"x86_64", osVersion:"11"}];
+          case "PEER_VERSION": return "0.6.0";
+          case "REMOTE_LIST":
+            return [{id:"dev-mac-1", busid:"7-2", vidPid:"1a86:55d3", name:"USB-Enhanced-SERIAL CH343", allowed:true, forced:false, state:"remote", client:null}];
+          case "RECOVERY_LIST": return [];
+          case "SECURITY_STATUS":
+            return {
+              fingerprint:"AABBCCDDEEFF00112233445566778899",
+              guarded:true, listening:false, paused:false, autostart:false,
+              peers:[{peer:"peer-win", host, policies:{}}], pairing:[], pairingExpiresAtMs:{},
+              codeHost:null, codeExpiresAtMs:null, pending:[], active:[], events:[]
+            };
+          case "DIAGNOSE":
+            return [{id:"network", label:"局域网", state:"ok", detail:"检测到 1 个私网 IPv4 地址。"}];
+          default:
+            throw Error("unexpected v6 mac command " + command);
+        }
+      }};
+    });
+    await v6MacPage.goto("http://portbridge.test/");
+    await v6MacPage.getByText("SDK 验证模式").first().waitFor();
+    assert.equal(await v6MacPage.locator(".nav-item").count(), 3);
+    assert.equal(await v6MacPage.locator(".nav-alert-dot").count(), 0);
+    assert.equal(await v6MacPage.locator(".nav-item").filter({hasText:"共享本机设备"}).count(), 0);
+    assert.equal(await v6MacPage.locator(".nav-item").filter({hasText:"已接入设备"}).count(), 0);
+    await v6MacPage.locator(".pbv2-host-row").waitFor();
+    await v6MacPage.locator(".pbv2-host-row").click();
+    await v6MacPage.locator(".live-row").first().waitFor();
+    await v6MacPage.locator(".live-row").first().click();
+    assert.equal(await v6MacPage.getByRole("button", {name:"接入到本机", exact:true}).count(), 0);
+    assert.doesNotMatch(await v6MacPage.locator(".quickstart-summary").innerText(), /已接入设备/);
+    assert.doesNotMatch(await v6MacPage.locator(".quickstart-flow").innerText(), /首次接入未授权设备/);
+    assert.match(await v6MacPage.locator(".live-row").first().innerText(), /可核对/);
+    if (process.env.PB_SCREENSHOTS) {
+      await v6MacPage.waitForTimeout(220);
+      await v6MacPage.screenshot({path:path.join(process.env.PB_SCREENSHOTS, "qa-v60-macos-sdk.png"), fullPage:true});
+    }
+    await v6MacPage.locator(".nav-item").nth(2).click();
+    const macStatusText = await v6MacPage.locator(".status-stack section").last().innerText();
+    assert.doesNotMatch(macStatusText, /共享工具|接入工具|未找到/);
+    assert.match(macStatusText, /SDK 验证/);
+    if (process.env.PB_SCREENSHOTS) {
+      await v6MacPage.waitForTimeout(220);
+      await v6MacPage.screenshot({path:path.join(process.env.PB_SCREENSHOTS, "qa-v60-macos-status.png"), fullPage:true});
+    }
+    assert.deepEqual(v6MacErrors, []);
+    await v6MacPage.close();
+    console.log("PASS v0.6.0 cross-platform discovery, Linux role setup & port 0, macOS SDK mode");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

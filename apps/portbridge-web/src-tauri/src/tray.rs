@@ -1,12 +1,14 @@
 /*!
- * Windows 用户会话托盘。只有图标和菜单均创建成功才拦截主窗口关闭请求。
+ * 桌面用户会话托盘。只有图标和菜单均创建成功才拦截主窗口关闭请求。
  */
+#[cfg(windows)]
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     Emitter, Manager, WindowEvent,
 };
+#[cfg(windows)]
 use windows_sys::Win32::{
     Foundation::{GetLastError, ERROR_ALREADY_EXISTS, WAIT_OBJECT_0},
     System::Threading::{CreateEventW, SetEvent, WaitForSingleObject, INFINITE},
@@ -145,12 +147,99 @@ fn tray_intents_are_unique_and_bound() {
 
 /** 会话内只有第一个桌面进程持有唤醒事件。事件不传参数，不能触发任何 USB 操作。 */
 pub(super) enum Activation {
+    #[cfg(windows)]
     Primary(OwnedHandle),
+    #[cfg(unix)]
+    Primary(std::fs::File, std::os::unix::net::UnixDatagram),
     Restored,
     Unavailable,
 }
 
+/** 私有目录校验失败时仍允许用户查看诊断，不连接未知唤醒入口。 */
+#[cfg(unix)]
+pub(super) fn activate() -> Activation {
+    crate::agent::desktop_dir()
+        .and_then(|dir| bind_window(&dir))
+        .unwrap_or(Activation::Unavailable)
+}
+
+/** 只有持有文件锁的进程才能清除残留套接字。启动竞争时短暂等待首次绑定。 */
+#[cfg(unix)]
+fn bind_window(dir: &std::path::Path) -> std::io::Result<Activation> {
+    use std::os::unix::{
+        fs::{FileTypeExt, PermissionsExt},
+        net::UnixDatagram,
+    };
+    let path = dir.join("window.sock");
+    match crate::agent::desktop_lock(dir) {
+        Ok(lock) => {
+            if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_socket()) {
+                std::fs::remove_file(&path)?;
+            }
+            let socket = UnixDatagram::bind(&path)?;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
+            Ok(Activation::Primary(lock, socket))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            let notifier = UnixDatagram::unbound()?;
+            notifier.set_nonblocking(true)?;
+            for _ in 0..20 {
+                if notifier.send_to(b"1", &path).is_ok() {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            Ok(Activation::Restored)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/** 固定单字节通知仅能恢复主窗口，无业务命令和身份数据。 */
+#[cfg(unix)]
+pub(super) fn listen(app: tauri::AppHandle, signal: Activation) {
+    if let Activation::Primary(lock, socket) = signal {
+        std::thread::spawn(move || {
+            let _owner = lock;
+            let mut data = [0; 2];
+            while let Ok(n) = socket.recv(&mut data) {
+                if &data[..n] == b"1" {
+                    restore(&app);
+                }
+            }
+        });
+    }
+}
+
+/** 验证第二次启动会通知首个实例，其退出后能从残留端点恢复。 */
+#[cfg(all(test, unix))]
+#[test]
+fn wake_and_rebind() {
+    use std::os::unix::fs::DirBuilderExt;
+    let dir = std::path::Path::new("/tmp").join(format!("pb-test-{}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
+    {
+        let Activation::Primary(_lock, sock) = bind_window(&dir).unwrap() else {
+            panic!("首次启动未取得锁");
+        };
+        assert!(matches!(bind_window(&dir).unwrap(), Activation::Restored));
+        sock.set_read_timeout(Some(std::time::Duration::from_secs(1)))
+            .unwrap();
+        let mut frame = [0; 2];
+        assert_eq!(sock.recv(&mut frame).unwrap(), 1);
+        assert_eq!(frame[0], b'1');
+    }
+    assert!(matches!(
+        bind_window(&dir).unwrap(),
+        Activation::Primary(..)
+    ));
+    std::fs::remove_file(dir.join("window.sock")).unwrap();
+    std::fs::remove_file(dir.join("desktop.lock")).unwrap();
+    std::fs::remove_dir(dir).unwrap();
+}
+
 /** 创建自动复位事件，二次启动只通知已有窗口。系统拒绝创建事件时仍允许打开应用。 */
+#[cfg(windows)]
 pub(super) fn activate() -> Activation {
     let name: Vec<u16> = r"Local\io.usbbridge.portbridge.show"
         .encode_utf16()
@@ -176,6 +265,7 @@ pub(super) fn activate() -> Activation {
 }
 
 /** 等待信号时不轮询、不占用 UI 线程，托盘创建失败也能恢复主窗口。 */
+#[cfg(windows)]
 pub(super) fn listen(app: tauri::AppHandle, signal: Activation) {
     if let Activation::Primary(handle) = signal {
         std::thread::spawn(move || {

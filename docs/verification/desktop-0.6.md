@@ -1,0 +1,95 @@
+---
+title: PortBridge 0.6.0 桌面验收记录
+tags: [PortBridge, Linux, USB-IP, Windows, macOS, CI]
+project: USB-IP
+category: verification
+created: 2026-12-25
+updated: 2026-12-25
+source_repo: USB-IP
+---
+
+# PortBridge 0.6.0 桌面验收记录
+
+## Linux 安装修订版 0.6.0-1
+
+见[安装步骤与角色参数](../integration/linux-setup.md)。桌面程序仍为 0.6.0，DEB 修订号升级到 1。原始 0.6.0 安装包仅作为升级测试基线。
+
+- Ubuntu 24.04.4 x86_64 下完成构建。打包的 usbip、usbipd 均来自 Ubuntu linux-tools-6.8.0-155，版本 6.8.0-155.155。对应源码摘取自同版 linux-source-6.8.0。已验证两份输入包的 APT SHA-256、ELF 类型、动态依赖、私有路径与工具运行输出。
+- APT 分别模拟新装、旧版未配置和已装旧版升级。三项均计划配置 0.6.0-1，未要求系统安装 usbip 或 linux-tools，未移除软件。另在隔离用户和挂载命名空间的临时根目录中，用 dpkg 先后解包旧版及修订版，确认实际覆盖成功，并从驱动代理验证的私有目录运行两个工具。
+- 校验脚本核对单文件安装器内的 DEB 与发布的独立 DEB 逐字节一致，并核对脚本源码、systemd 单元和常驻 Agent。实际桌面系统授权、系统服务启用和真实设备接入仍需目标机验证。
+- 15 项驱动与安装器测试通过。隔离根目录测试使用包内实际安装入口和角色配置程序，模拟授权后的 UID、APT、systemctl 与 modprobe，依次选择双角色、仅共享、仅接入、仅安装应用。前三次写入预期的角色，最后一次保留原有接入角色。损坏的内嵌 DEB 被拒绝。
+
+| 本轮 Ubuntu 24.04 x64 文件 | SHA-256 |
+|---|---|
+| `PortBridge-Setup-0.6.0-1-amd64.run` | `bcaee8599a37f853767460ef1b4ac8a9fe2e02dfe9877c416a8a812645e60052` |
+| `portbridge_0.6.0-1_amd64.deb` | `e3d96c03041fe914fe84de45f0635c99906eb9fbfdb2ca7297e8c42b5c7c4d19` |
+
+## 首版联调基线
+
+基线 `c4049eb`，本地 Windows x64 与 WSL Ubuntu 24.04.4 x86_64，镜像网络。版本标记为联调版。两端实测使用独立测试进程与内存证书，USB 设备由受控程序模拟，未改动在用的 Windows 程序、驱动或防火墙。
+
+## 已执行
+
+| 范围 | 本地结果 | 覆盖边界 |
+|---|---|---|
+| Windows Rust | 77 项通过 | 69 个库测试及 8 个集成测试，Clippy 严格检查和发布构建通过 |
+| Ubuntu Rust | 73 项通过 | 65 个库测试及 8 个集成测试，Clippy 严格检查和发布构建通过 |
+| 跨系统互通 | 两种方向均通过 | Windows 主机和 Linux 主机分别监听临时环回端口，对端配对、加密枚举、导入、读取 18 字节设备描述符并关闭 |
+| Ubuntu 工具 | 真实工具请求匹配 | 发行版 linux-tools 的 usbip 向测试监听器发送的 40 字节 IMPORT 完整匹配，测试监听器拒绝实际挂载 |
+| Python | 51 项通过 | 仓库模拟器、适配器等原有回归 |
+| Linux 服务 | 7 项通过 | 对端 UID、参数、IMPORT、端口归属、隔离、IPv6 缺失、接入异步枚举 |
+| 前端 | 19 个文件共 131 项通过 | 类型检查、生产构建、7 组受控无头流程通过 |
+| UI 与 UX | 二次复核通过 | Linux 角色勾选与移除提示、端口 0、旧版刷新、macOS SDK、Windows、900×620、390×844 和深色 |
+| Windows 安装 | 通过离线打包及安装决策检查 | 四种角色组合、内嵌材料摘要、空格与中文路径、无系统改动。未实际安装 |
+| Ubuntu 安装 | 通过构建和校验 | apt 模拟安装、systemd 单元、文件权限、脚本语法、依赖、解包运行常驻 Agent、导出平台与校验值。未在系统启用角色 |
+
+同一主机的 Windows 0.5.0 正占用 TCP 43241，WSL 的解包实例正确报告 `listening=false`。使用 `unshare --user --map-current-user --net` 在独立网络命名空间内以同一普通账号再次启动包内常驻 Agent，实测默认端口 `listening=true`。跨系统互通另用临时端口，默认端口的跨机可达性仍需实测。
+
+## 再现
+
+前端在 `apps/portbridge-web` 运行 `npm ci`、`npm test`、`npm run typecheck`、`npm run build`。已提供 Playwright 和 Chromium 时运行 `node tests/desktop-live.cjs`。从 `src-tauri` 运行以下检查。
+
+```bash
+cargo fmt --check
+cargo test --all-targets
+cargo clippy --all-targets -- -D warnings
+cargo build --release --features tauri/custom-protocol
+```
+
+从仓库根目录执行对应平台的打包命令。Windows 离线开关要求已缓存锁定材料。
+
+```powershell
+powershell.exe -NoProfile -File packaging/windows/Build.ps1 -Offline
+powershell.exe -NoProfile -File packaging/windows/Verify.ps1
+```
+
+```bash
+bash packaging/linux/build.sh
+bash packaging/linux/verify.sh
+apt-get -s --no-remove --fix-broken --no-install-recommends install ./build/linux/portbridge_0.6.0-1_amd64.deb
+```
+
+跨系统测试先在两端编译 `cargo test --lib desktop_interop --no-run`。使用可互通的镜像环回网络，在其中一端设置环境变量 `PORTBRIDGE_TEST_ROLE=host`，运行 `cargo test --lib desktop_interop -- --nocapture`。另一端在 30 秒内设置 `PORTBRIDGE_TEST_ROLE=client:端口号`，端口值来自首个进程的 `PB_TEST_READY`，执行相同命令。两端都应返回 0。互换角色再测，结束后删除该环境变量。测试身份与虚拟设备只存在于测试二进制中。
+
+## 联调包校验
+
+| 文件 | 本轮 SHA-256 |
+|---|---|
+| Windows 安装包 `PortBridge-Setup-0.6.0-x64.exe` | `f68330d9aa6ad41c61300578e6a9a878fb605a30a3e20f22dfcd89406fddc752` |
+| 仅应用 `PortBridge-0.6.0-x64.exe` | `f374182e896d986714d212caec4b91171dc201b70d79b23013e705c7fac3f250` |
+| Ubuntu 包 `portbridge_0.6.0_amd64.deb` | `271274bf601afdb89a73cb1b993ce87aba9d968f83ca06ef343bf5a67f964c35` |
+
+Windows 安装包尚未签名。文件旁已生成独立的 .sha256 文件。以上摘要仅对应本次构建。
+
+## 实机放行条件
+
+使用[联调指南](../integration/linux-desktop-0.6.md)，分别记录 Windows 共享给 Ubuntu、Ubuntu 共享给 Windows、Ubuntu 共享给 Ubuntu 的结果。每组保留系统版本、架构、驱动版本、设备型号、时间、实际读写结果与释放后状态。首轮用闲置 CDC ACM 设备，不在生产磁盘或唯一键鼠上测试。
+
+- [ ] 两台独立电脑安装后，普通用户可选角色，取消授权不改变原角色，重新登录及再次启动可唤醒托盘。
+- [ ] 默认端口 43241 可用，局域网内无原生 3240 暴露。旧 Linux 警示有效，未配对被拒绝，配对后查找免批准。
+- [ ] 仅本次批准可接入指定设备，第二台接入端不能同时占用。真实驱动完成枚举并读写，端口 0 可断开。
+- [ ] 允许长期授权和收藏后，网络中断按设置恢复。主动断开、撤销授权、同一接口换设备后不得自动接入。
+- [ ] 对同一设备与负载分别记录往返时延、吞吐、CPU、内存和掉线情况。模拟流量结果不能替代真实 USB 性能。
+- [ ] 断开、停止共享、退出托盘、卸载，确认原有驱动、用户配置与其他 USB 服务不受影响。
+
+CI 已新增 Windows、Ubuntu x64 / ARM64 与 macOS 15 Apple Silicon 桌面构建检查。本轮未推送或运行 GitHub Actions，未生成 macOS 应用包或验证 Apple Silicon 真机。Ubuntu 22.04 与 Debian 12 / 13 未纳入本次本地验收，旧系统需独立构建与依赖验证。

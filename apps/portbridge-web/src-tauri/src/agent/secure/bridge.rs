@@ -5,6 +5,26 @@ use super::*;
 use network::Tunnel;
 use tokio::io::{AsyncRead, AsyncWrite};
 
+/** 两端使用相同 USB/IP 帧。Linux 后端仅连接本机 Unix 套接字。 */
+trait DriverStream: AsyncRead + AsyncWrite + Unpin + Send {}
+impl<T: AsyncRead + AsyncWrite + Unpin + Send> DriverStream for T {}
+
+/** 零只作为 Linux 隔离入口标记，不能从用户请求设置传输目标。 */
+async fn driver_stream(port: u16) -> Result<Box<dyn DriverStream>> {
+    #[cfg(target_os = "linux")]
+    if port == 0 {
+        let stream = tokio::net::UnixStream::connect(super::super::linux::IMPORT)
+            .await
+            .map_err(|_| offline())?;
+        return Ok(Box::new(stream));
+    }
+    let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+        .await
+        .map_err(|_| offline())?;
+    stream.set_nodelay(true).map_err(|_| offline())?;
+    Ok(Box::new(stream))
+}
+
 /** USB/IP 1.1.1 OP_REQ_IMPORT 的 BUSID 为最多 31 个字符加零结尾。 */
 fn import(bus: &str) -> Result<[u8; 40]> {
     if !inventory::valid_busid(bus) {
@@ -17,7 +37,7 @@ fn import(bus: &str) -> Result<[u8; 40]> {
 }
 
 /** 拒绝错误状态、其他接口或被调换的型号，不能在失败回复之后发起 USB 请求。 */
-fn matches_import(response: &[u8; 320], bus: &str, product: &str) -> bool {
+pub(super) fn matches_import(response: &[u8; 320], bus: &str, product: &str) -> bool {
     let vid = &response[308..312];
     response[..8] == [1, 17, 0, 3, 0, 0, 0, 0]
         && response[264..296].split(|b| *b == 0).next() == Some(bus.as_bytes())
@@ -28,12 +48,12 @@ fn matches_import(response: &[u8; 320], bus: &str, product: &str) -> bool {
 }
 
 /** 任一方向关闭立即结束两侧转发，避免半关闭连接持有独占授权。 */
-async fn pump<S: AsyncRead + AsyncWrite + Unpin>(
-    usb: &mut TcpStream,
+async fn pump<U: AsyncRead + AsyncWrite + Unpin, S: AsyncRead + AsyncWrite + Unpin>(
+    usb: &mut U,
     tls: &mut S,
     meter: Option<&meter::Meter>,
 ) -> bool {
-    let (a, b) = usb.split();
+    let (a, b) = tokio::io::split(usb);
     let (c, d) = tokio::io::split(tls);
     /* 每方向一个独立有界缓冲区。copy_buf 在读端等待时刷新写端，交互小包无需等到填满。 */
     let mut from_usb = tokio::io::BufReader::with_capacity(64 * 1024, a);
@@ -68,10 +88,7 @@ pub(super) async fn serve(
         if tls.read_u8().await.ok() != Some(1) {
             return Err(offline());
         }
-        let mut usb = TcpStream::connect((Ipv4Addr::LOCALHOST, driver.port))
-            .await
-            .map_err(|_| offline())?;
-        usb.set_nodelay(true).map_err(|_| offline())?;
+        let mut usb = driver_stream(driver.port).await?;
         usb.write_all(&import(&item.busid)?)
             .await
             .map_err(|_| offline())?;
@@ -102,6 +119,7 @@ pub(super) async fn serve(
 
 /** 接入端仅允许一次本机驱动请求，禁止把任意本地网络字节包装为远端管理命令。 */
 pub(super) async fn proxy(
+    #[cfg(target_os = "linux")] trusted: fn(u16, u16) -> bool,
     listener: TcpListener,
     mut tls: Tunnel,
     bus: String,
@@ -112,6 +130,11 @@ pub(super) async fn proxy(
         let (mut usb, addr) = listener.accept().await.map_err(|_| offline())?;
         drop(listener);
         if !addr.ip().is_loopback() {
+            return Err(offline());
+        }
+        /* Linux 只有受限服务以 root 创建客户端套接字，普通本地进程不能抢占会话。 */
+        #[cfg(target_os = "linux")]
+        if !trusted(addr.port(), usb.local_addr().map_err(|_| offline())?.port()) {
             return Err(offline());
         }
         usb.set_nodelay(true).map_err(|_| offline())?;
@@ -193,6 +216,8 @@ pub(super) fn attach(
         }
         let meter = Arc::new(meter::Meter::new());
         let task = svc.runtime.spawn(proxy(
+            #[cfg(target_os = "linux")]
+            super::super::linux::trusted_driver,
             listener,
             tls,
             device.busid.clone(),

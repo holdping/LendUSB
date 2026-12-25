@@ -2,3 +2,7 @@
 # 避免 Windows 检出时自动转换换行符。
 /tests/fixtures/control_plane/*.bin binary
 /schemas/*.desc binary
+
+# 安装脚本在 Windows 检出后也必须保持 Linux 可执行的换行符。
+# 包构建器另行赋予所需执行权限。
+/packaging/linux/** text eol=lf

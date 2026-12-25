@@ -52,7 +52,7 @@ fn too_large() -> crate::IpcErrorPayload {
 }
 
 /** 后台并行收集输出，避免阻塞管道。超时时回收子进程，绝不自动重放。 */
-fn execute(mut cmd: Command, seconds: u64) -> Result<(bool, Vec<u8>, Vec<u8>)> {
+pub(super) fn execute(mut cmd: Command, seconds: u64) -> Result<(bool, Vec<u8>, Vec<u8>)> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -118,15 +118,13 @@ impl Native {
         {
             super::windows_tools::tool(host)
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            super::linux::enabled(host).then(|| PathBuf::from("/usr/lib/portbridge/driver.py"))
+        }
+        #[cfg(target_os = "macos")]
         {
             let _ = host;
-            if cfg!(target_os = "linux") {
-                return ["/usr/sbin/usbip", "/usr/bin/usbip", "/sbin/usbip"]
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .find(|p| p.is_file());
-            }
             None
         }
     }
@@ -136,7 +134,7 @@ impl Native {
 impl Backend for Native {
     /** 单帧入口同样禁止回落至明文远端调用。 */
     fn secured(&self) -> bool {
-        cfg!(windows)
+        true
     }
     /** 只有常驻进程初始化会话，旧版 CLI 和网络预览不参与监控。 */
     fn tracker(&self) -> Option<&super::recovery::Tracker> {
@@ -156,6 +154,10 @@ impl Backend for Native {
 
     /** 每个工具调用只使用后端生成的参数；stderr 用于分类而不直接显示。 */
     fn run(&self, host: bool, args: &[&str]) -> Result<String> {
+        #[cfg(target_os = "linux")]
+        if self.secured() {
+            return super::linux::run(host, args);
+        }
         let path = Self::tool(host).ok_or_else(|| {
             fail(
                 "UNSUPPORTED",
@@ -220,7 +222,6 @@ impl Backend for Native {
 
     /** 发送一次只读 DEVLIST，数据面导入仍由系统工具持有，禁止连接任意端口。 */
     fn discover(&self, host: Ipv4Addr) -> Result<Vec<Device>> {
-        #[cfg(windows)]
         if !host.is_loopback() {
             return super::secure::list(host);
         }
@@ -287,11 +288,9 @@ struct Session {
 }
 static RESIDENT: Mutex<Option<Session>> = Mutex::new(None);
 
-#[cfg(windows)]
 static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /** 调用方已排除设备写入。在退出前停止接受新请求，后台回收子进程后再退出桌面。 */
-#[cfg(windows)]
 pub(crate) fn shutdown(app: tauri::AppHandle) {
     if !EXITING.swap(true, std::sync::atomic::Ordering::AcqRel) {
         std::thread::spawn(move || {
@@ -377,8 +376,7 @@ impl Drop for Session {
 fn pipe_timeout(command: &str) -> Option<u64> {
     match command {
         "PEER_VERSION" | "DISCOVER_HOSTS" | "DEVICE_LIST" => None,
-        "REMOTE_LIST" | "DIAGNOSE" | "PORT_LIST" if !cfg!(windows) => None,
-        "CLAIM" | "RESUME_CLAIM" if cfg!(windows) => Some(120),
+        "CLAIM" | "RESUME_CLAIM" | "CONFIGURE_ROLES" => Some(120),
         "STATUS" | "RECOVERY_LIST" | "DISMISS_RECOVERY" => Some(12),
         _ => Some(75),
     }
@@ -387,9 +385,9 @@ fn pipe_timeout(command: &str) -> Option<u64> {
 /** 慢诊断不得占用监控会话，写等待预算应覆盖后台端口检查和完整回读。 */
 #[test]
 fn independent_reads_and_write_deadline() {
-    assert_eq!(pipe_timeout("DIAGNOSE"), cfg!(windows).then_some(75));
+    assert_eq!(pipe_timeout("DIAGNOSE"), Some(75));
     assert_eq!(pipe_timeout("DEVICE_LIST"), None);
-    assert_eq!(pipe_timeout("PORT_LIST"), cfg!(windows).then_some(75));
+    assert_eq!(pipe_timeout("PORT_LIST"), Some(75));
     assert_eq!(pipe_timeout("STATUS"), Some(12));
 }
 
@@ -418,7 +416,6 @@ pub(crate) fn call(command: String, payload: Value) -> Result<Value> {
     };
     parse(&frame.command, frame.payload)?;
     let mut slot = RESIDENT.lock().map_err(|_| failed())?;
-    #[cfg(windows)]
     if EXITING.load(std::sync::atomic::Ordering::Acquire) {
         return Err(failed());
     }
@@ -455,6 +452,7 @@ fn handle(raw: &[u8]) -> Result<Value> {
     let _guard = if matches!(
         req.command.as_str(),
         "CLAIM"
+            | "CONFIGURE_ROLES"
             | "RESUME_CLAIM"
             | "RELEASE"
             | "EXPORT_DEVICE"

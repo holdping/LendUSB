@@ -3,10 +3,17 @@
  * 固定的只读脚本直接嵌入程序，防止从安装目录或网页载入可替换的检查命令。
  */
 
-/** 其他平台尚未实现等价检查，绝不以已隔离状态返回。 */
+/** 仅安装并核验了隔离组件的 Linux 主机可作为共享端。 */
 #[cfg(not(windows))]
 pub(super) fn isolated() -> bool {
-    false
+    #[cfg(target_os = "linux")]
+    {
+        super::linux::isolated()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
 }
 
 /** 通过内核提供的系统目录定位 64 位系统工具，避免继承 PATH 或利用同名文件。 */

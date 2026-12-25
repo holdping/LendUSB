@@ -1,0 +1,63 @@
+#!/bin/bash
+# 仅解包检查，所有凭据和状态写入隔离目录。
+# 不调用安装钩子、系统授权和真实设备读写，也不改动现有监听。
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+python3 -B -m unittest discover -s packaging/linux
+version=$(python3 -c 'import json; print(json.load(open("apps/portbridge-web/package.json"))["version"])')
+revision="$version-1"
+arch=$(dpkg --print-architecture)
+name=portbridge_${revision}_${arch}.deb
+setup=PortBridge-Setup-${revision}-${arch}.run
+(cd build/linux && sha256sum -c "$name.sha256" "$setup.sha256")
+stage=$(mktemp -d)
+trap 'rm -rf -- "$stage"' EXIT
+app=./build/linux/$name
+dpkg-deb -R "$app" "$stage"
+systemd-analyze verify "$stage"/lib/systemd/system/*
+for s in "$stage"/DEBIAN/{postinst,prerm,postrm}; do sh -n "$s"; done
+test -x "$stage/usr/lib/portbridge/configure"
+test -f "$stage/usr/lib/portbridge/driver.py"
+test "$(dpkg-deb -f "$app" Version)" = "$revision"
+bash packaging/linux/check-bundle.sh "$app" "$stage"
+python3 -I "build/linux/$setup" --check | tee "$stage/check"
+grep -qF "$(sha256sum "$app" | cut -d' ' -f1)" "$stage/check"
+python3 -I - "build/linux/$setup" <<'PY'
+"""防止安装器脚本修复后只验证了旧的归档。"""
+from pathlib import Path
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as bundle:
+    if bundle.read("__main__.py") != Path("packaging/linux/installer.py").read_bytes():
+        sys.exit("请使用当前安装器代码重新打包")
+PY
+# 重建用户旧包因缺失工具而未配置的状态。APT 仅读临时状态并模拟，
+# 新安装必须覆盖旧版，不能删除软件或先拉取过时的工具依赖。
+cp /var/lib/dpkg/status "$stage/apt-status"
+if ! grep -qx 'Package: portbridge' "$stage/apt-status"; then
+    printf '\n' >> "$stage/apt-status"
+    dpkg-deb -f "$app" | sed -e '/^Package:/a Status: install ok unpacked' \
+        -e 's/^Version:.*/Version: 0.6.0/' -e 's/^Depends:.*/Depends: usbip | linux-tools-generic/' >> "$stage/apt-status"
+    printf '\n' >> "$stage/apt-status"
+    LC_ALL=C apt-get -s -o "Dir::State::status=$stage/apt-status" --no-remove --fix-broken \
+        --no-install-recommends install "$app" > "$stage/upgrade"
+    grep -F "Conf portbridge ($revision " "$stage/upgrade"
+    if grep -E '^Inst (linux-tools|usbip)|^Remv ' "$stage/upgrade"; then exit 1; fi
+fi
+export HOME="$stage"
+ldd "$stage/usr/bin/portbridge" >"$stage/libs"
+if grep 'not found' "$stage/libs"; then exit 1; fi
+printf '%s\n' '{"command":"STATUS","payload":{}}' '{"command":"SECURITY_STATUS","payload":{}}' '{"command":"DIAGNOSE","payload":{}}' '{"command":"EXPORT_DIAGNOSTICS","payload":{}}' | timeout 20 "$stage/usr/bin/portbridge" --usbbridge-agent-resident > "$stage/out"
+python3 - "$stage/out" "$version" <<'PY'
+"""同时验证普通用户常驻 Agent 的版本、平台、加密和聚合诊断字段。"""
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as data:
+    status, security, checks, report = [json.loads(line)["Ok"] for line in data]
+assert status["platform"] == report["platform"] == "LINUX"
+assert status["resident"] and status["secureAgent"] and status["appVersion"] == sys.argv[2]
+assert checks and isinstance(security["listening"], bool)
+print("PASS", status["platform"], status["appVersion"], status["arch"], "listening", security["listening"])
+PY

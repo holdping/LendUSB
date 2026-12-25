@@ -10,6 +10,8 @@ source_repo: USB-IP
 
 # PortBridge 桌面应用
 
+0.6.0 新增 Linux 角色设置、平台与架构提示、旧版 Linux 兼容性提示和 macOS SDK 模式。启动、配对及传输限制见[桌面接口](../../docs/api/desktop-0.6.md)。从仓库根目录执行 Linux 打包与校验，命令和构建范围见[验收记录](../../docs/verification/desktop-0.6.md)。
+
 PortBridge 通过本机 Agent 读取设备、逐台共享 USB 设备、查找远端设备并管理虚拟端口。0.1.2 起不再按厂商、型号或接口类型筛选。Windows 与 Linux 需要对应的 USB/IP 工具、服务和驱动。使用前请阅读[双机快速开始](../../docs/ui/quickstart-flow.md)。
 
 ## 开发与构建

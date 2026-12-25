@@ -25,6 +25,29 @@ fn call(command: &str, payload: Value) -> Value {
     serde_json::from_slice(&result.stdout).unwrap()
 }
 
+/** 所有平台显式协商能力，禁止借单帧命令传入任意特权程序或跳过桌面确认。 */
+#[test]
+fn platform_contract_v6() {
+    let status = call("STATUS", json!({}));
+    let s = &status["Ok"];
+    assert_eq!(s["secureAgent"], true);
+    assert_eq!(s["sdkOnly"], cfg!(target_os = "macos"));
+    assert_eq!(s["arch"], std::env::consts::ARCH);
+    assert!(s["osVersion"].is_string());
+    assert!(s["roleSetup"].is_boolean());
+    for payload in [
+        json!({"share":false,"connect":false}),
+        json!({"share":true,"connect":false,"path":"/tmp"}),
+        json!({"share":true}),
+    ] {
+        assert_eq!(
+            call("CONFIGURE_ROLES", payload)["Err"]["code"],
+            "INVALID_ARGUMENT"
+        );
+    }
+    assert!(call("CONFIGURE_ROLES", json!({"share":true,"connect":true}))["Err"].is_object());
+}
+
 /** 配对码必须是六位 ASCII 数字，授权只能引用 Agent 已知身份，不能指定驱动命令。 */
 #[test]
 fn reject_invalid_security_requests() {
@@ -52,7 +75,6 @@ fn reject_invalid_security_requests() {
 }
 
 /** 独立单帧进程没有可持续的加密隧道，不能退回原生明文连接。 */
-#[cfg(windows)]
 #[test]
 fn windows_single_frame_cannot_bypass_resident() {
     /* 即使字段全部有效，也禁止绕过常驻 Agent 直接查询、取消或续接。 */

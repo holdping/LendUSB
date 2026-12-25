@@ -6,7 +6,8 @@
  * 3. 与 docs/api/control-plane-v0.md 对齐错误码与 detail_id 返回结构。
  */
 mod agent;
-#[cfg(windows)]
+/** 开发者使用的同步用户态接口，不注册 WebView 命令。 */
+pub use agent::sdk;
 mod tray;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -169,7 +170,6 @@ async fn agent_control_call(
     if window.label() != "main" {
         return Err(agent::fail("PERMISSION_DENIED", "请使用主窗口。"));
     }
-    #[cfg(windows)]
     if command == "EXPORT_DIAGNOSTICS" {
         let dir = window
             .path()
@@ -184,7 +184,6 @@ async fn agent_control_call(
 }
 
 /** Windows 报告保存到系统下载目录，不接收脚本传入的路径。 */
-#[cfg(windows)]
 fn write_report(dir: &std::path::Path, report: &serde_json::Value) -> std::io::Result<String> {
     use std::io::Write;
     let nonce = getrandom::u64().map_err(|_| std::io::ErrorKind::Other)?;
@@ -204,7 +203,6 @@ fn write_report(dir: &std::path::Path, report: &serde_json::Value) -> std::io::R
 }
 
 /** 临时目录验证固定文件名、连续导出不覆盖及内容可读性。 */
-#[cfg(windows)]
 #[test]
 fn diagnostics_export_creates_unique_json() {
     let dir = std::env::temp_dir().join(format!("pb-report-{:x}", getrandom::u64().unwrap()));
@@ -260,9 +258,7 @@ pub fn run() {
         return;
     }
     /* 管道子进程不参与桌面单实例判断，避免将每次 Agent 启动误当成打开窗口。 */
-    #[cfg(windows)]
     let activation = tray::activate();
-    #[cfg(windows)]
     if matches!(activation, tray::Activation::Restored) {
         return;
     }
@@ -270,15 +266,12 @@ pub fn run() {
         .setup(move |app| {
             agent::discovery::start();
             /* 登录后隐藏的 WebView 不执行前台轮询。由原生端独立启动常驻服务和监听器。 */
-            #[cfg(windows)]
             tauri::async_runtime::spawn_blocking(|| {
                 let _ = agent::call("SECURITY_STATUS".into(), serde_json::json!({}));
             });
             if let Some(window) = app.get_webview_window("main") {
                 configure_native_vibrancy(&window);
-                #[cfg(windows)]
                 tray::listen(app.handle().clone(), activation);
-                #[cfg(windows)]
                 if tray::install(app, &window).is_ok() {
                     TRAY_ACTIVE.store(true, Ordering::Release);
                     /* 仅确认托盘可用后才允许登录启动时隐藏，避免没有恢复窗口的入口。 */

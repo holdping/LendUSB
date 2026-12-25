@@ -71,6 +71,8 @@ async fn encrypted_stream(name: &str, manual: bool) {
         .unwrap();
     let meter = Arc::new(meter::Meter::new());
     let proxy = tokio::spawn(bridge::proxy(
+        #[cfg(target_os = "linux")]
+        |_, _| true,
         driver,
         tls,
         d.busid,
@@ -156,6 +158,10 @@ fn startup_precedes_window_visibility() {
         .next()
         .unwrap();
     assert!(setup.contains("SECURITY_STATUS"));
+    assert!(!desktop
+        .replace("\r\n", "\n")
+        .contains("#[cfg(windows)]\n    let activation = tray::activate();"));
+    assert!(desktop.contains("tray::listen(app.handle().clone(), activation)"));
 }
 
 /** 满额时允许原地址续期，但不为新来源增加记录。 */
@@ -301,6 +307,7 @@ async fn favorite_persistence_and_redaction() {
     assert_eq!(fresh["favorites"][0]["state"], "saved");
     assert_eq!(fresh["favorites"][0]["autoRecover"], true);
     let report = center::report(&hub);
+    assert_eq!(report["platform"], crate::contract_platform_name());
     assert_eq!(report["sessionCount"], 1);
     for private in [
         host.to_string(),
@@ -707,6 +714,8 @@ async fn encrypted_loopback() {
             .unwrap();
         let meter = Arc::new(meter::Meter::new());
         let proxy = tokio::spawn(bridge::proxy(
+            #[cfg(target_os = "linux")]
+            |_, _| true,
             driver,
             tls,
             d.busid,

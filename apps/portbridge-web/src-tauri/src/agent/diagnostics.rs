@@ -175,7 +175,7 @@ pub(super) fn checks(sys: &impl Backend, host: Option<Ipv4Addr>) -> Vec<Value> {
     } else {
         summary("host", "本机设备", local(sys))
     });
-    if host_tool {
+    if host_tool && sys.windows() {
         report.push(match sys.discover(Ipv4Addr::LOCALHOST) {
             Ok(devices) => row(
                 "service",
@@ -194,8 +194,38 @@ pub(super) fn checks(sys: &impl Backend, host: Option<Ipv4Addr>) -> Vec<Value> {
             ),
         });
     }
-    report.push(summary("client", "接入端口", ports(sys)));
-    report.push(if elevated() {
+    #[cfg(target_os = "linux")]
+    if sys.secured() {
+        let safe = super::linux::isolated();
+        report.push(row(
+            "isolation",
+            "USB/IP 隔离",
+            if safe { "ok" } else { "warn" },
+            if safe {
+                "私有共享入口已就绪。"
+            } else {
+                "请配置共享角色，检查 systemd 服务及主机是否存在额外的 TCP 3240 监听。"
+            },
+        ));
+    }
+    if !cfg!(target_os = "macos") {
+        report.push(summary("client", "接入端口", ports(sys)));
+    }
+    report.push(if !sys.windows() && elevated() {
+        row(
+            "access",
+            "当前权限",
+            "warn",
+            "请用普通用户启动桌面，再按需授权系统角色。",
+        )
+    } else if !sys.windows() {
+        row(
+            "access",
+            "当前权限",
+            "ok",
+            "普通用户会话，桌面程序无需以 root 启动。",
+        )
+    } else if elevated() {
         row(
             "access",
             "当前权限",
@@ -207,7 +237,7 @@ pub(super) fn checks(sys: &impl Backend, host: Option<Ipv4Addr>) -> Vec<Value> {
             "access",
             "当前权限",
             "warn",
-            "当前为普通权限。若修改设备时权限不足，请使用管理员身份重新打开。",
+            "普通用户会话。Windows 修改共享需要管理员权限。",
         )
     });
     #[cfg(windows)]

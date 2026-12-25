@@ -1,6 +1,8 @@
 /*!
- * Windows 用户会话内的安全共享。只允许常驻 Agent 启动网络与管理身份，短命进程和旧版地址不提供原生回退。
+ * 用户会话内的安全共享。只允许常驻 Agent 启动网络与管理身份，短命进程和旧版地址不提供原生回退。
  */
+#[cfg(unix)]
+use super::platform::startup;
 use super::{
     fail, guard,
     identity::{self, Identity},
@@ -22,18 +24,21 @@ use tokio::{
     net::{TcpListener, TcpStream},
     time::timeout,
 };
+#[cfg(windows)]
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 mod bridge;
 mod center;
 mod meter;
 mod network;
 mod policy;
+pub mod sdk;
 #[cfg(test)]
 mod tests;
 use policy::{Access, State};
 
 const PORT: u16 = 43241;
 const LIMIT: Duration = Duration::from_secs(10);
+#[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 static SERVICE: OnceLock<Option<Service>> = OnceLock::new();
 
@@ -41,7 +46,7 @@ static SERVICE: OnceLock<Option<Service>> = OnceLock::new();
 fn unavailable() -> crate::IpcErrorPayload {
     fail(
         "SECURITY_UNAVAILABLE",
-        "安全共享未就绪。请检查新版共享组件、Windows 防火墙、有效策略读取权限及系统 PowerShell。",
+        "安全共享未就绪。请检查本机角色配置、共享组件、端口隔离和当前用户的凭据权限。",
     )
 }
 /** 不把未配对、对端撤销或旧版本误报为没有设备。 */
@@ -152,6 +157,11 @@ impl Hub {
 impl Service {
     /** 已有凭证损坏必须停止。首个快照须反映首次绑定和隔离核验的实际结果。 */
     fn start() -> Option<Self> {
+        Self::build(true)
+    }
+
+    /** SDK 仅使用可信设备库和出站连接，绝不打开服务端口或接管桌面身份锁。 */
+    fn build(listen: bool) -> Option<Self> {
         let owner = identity::lock_session().ok()?;
         let me = Identity::load().ok()?;
         let mut state = State::default();
@@ -173,7 +183,7 @@ impl Service {
             .ok()?;
         let hub = Arc::new(Hub {
             driver: Driver {
-                port: 3240,
+                port: if cfg!(target_os = "linux") { 0 } else { 3240 },
                 isolated: guard::isolated,
                 devices: |_| local(&Native),
             },
@@ -184,6 +194,13 @@ impl Service {
             port: PORT,
             persist: true,
         });
+        if !listen {
+            return Some(Self {
+                hub,
+                runtime,
+                _owner: owner,
+            });
+        }
         let mut first = runtime
             .block_on(TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)))
             .ok();
@@ -231,6 +248,7 @@ fn service() -> Result<&'static Service> {
 }
 
 /** 启用登录启动只修改当前用户的固定值，不接收外部路径或附加参数。 */
+#[cfg(windows)]
 fn startup(change: Option<bool>) -> Result<bool> {
     let root = RegKey::predef(HKEY_CURRENT_USER);
     let path = std::env::current_exe().map_err(|_| unavailable())?;
@@ -291,6 +309,14 @@ pub(super) fn preflight() -> Result<()> {
         return Err(unavailable());
     }
     s.ready()
+}
+
+/** 配置完成后立即复查隔离状态，不让用户等待下一次定时检查。 */
+#[cfg(target_os = "linux")]
+pub(super) fn refresh_guard() {
+    if let Some(Some(svc)) = SERVICE.get() {
+        svc.hub.set_guard(guard::isolated());
+    }
 }
 
 /** 安全操作仅由管道发起，网络层没有对等的授权、暂停或启动设置指令。 */
@@ -381,7 +407,7 @@ pub(super) fn owner(tcp: u16, bus: &str) -> Option<Ipv4Addr> {
         .map(|r| r.host)
 }
 
-/** 所有 Windows 远端枚举（含恢复检测）走同一双向认证路径。 */
+/** 所有平台的远端枚举（含恢复检测）走同一双向认证路径。 */
 pub(super) fn list(host: Ipv4Addr) -> Result<Vec<Device>> {
     let svc = service()?;
     svc.runtime.block_on(network::list(&svc.hub, host))

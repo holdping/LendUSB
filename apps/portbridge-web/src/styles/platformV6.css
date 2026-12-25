@@ -1,0 +1,112 @@
+/* =====================================================================
+ * PortBridge 0.6.0 跨平台发现元信息与 Linux 角色配置样式
+ * 全部类名使用 pbp- 前缀，复用 tokens.css 语义变量，严格三档字号 (16/14/13px)，
+ * 无嵌套边框卡片笼，无 transition: all，适配 1220x760 / 900x620 / 390x844 与深色主题。
+ * ===================================================================== */
+
+.pbp-host-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.pbp-platform-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+  color: var(--text-secondary);
+}
+
+.pbp-host-meta {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.pbp-host-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  max-width: 100%;
+}
+
+.pbp-host-incompat {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--state-warn);
+  line-height: 1.35;
+}
+
+/* Linux 角色安装/修复面板 */
+.pbp-role-list {
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pbp-role-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  cursor: pointer;
+}
+
+.pbp-role-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pbp-role-input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+}
+
+.pbp-role-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pbp-role-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pbp-role-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+}
+
+@media (max-width: 767px) {
+  .pbp-role-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .pbp-role-foot .btn {
+    width: 100%;
+  }
+}

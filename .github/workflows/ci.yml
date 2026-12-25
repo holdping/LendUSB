@@ -12,6 +12,63 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # 桌面原生测试独立于协议矩阵。使用模拟设备和隔离身份，
+  # 不对托管执行器安装驱动、开启系统角色或真实接入设备。
+  desktop:
+    name: PortBridge desktop (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/portbridge-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/portbridge-web/package-lock.json
+      - name: Desktop build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev build-essential pkg-config
+      - name: Check Apple Silicon runtime
+        if: runner.os == 'macOS'
+        run: test "$(uname -m)" = arm64
+      - name: Build UI and run component tests
+        run: |
+          npm ci
+          npm test
+          npm run build
+      - name: Agent, encrypted sessions and USB SDK
+        working-directory: apps/portbridge-web/src-tauri
+        run: |
+          rustup component add clippy rustfmt
+          cargo fmt --check
+          cargo test --all-targets
+          cargo clippy --all-targets -- -D warnings
+          cargo build --release --features tauri/custom-protocol
+      - name: Verify Debian archive without installing
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          bash packaging/linux/build.sh
+          bash packaging/linux/verify.sh
+          apt-get -s --no-install-recommends install ./build/linux/portbridge_*.deb
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: portbridge-${{ matrix.os }}
+          path: |
+            build/linux/*.deb*
+            build/linux/*.run*
+          if-no-files-found: error
+
   codec-compatibility:
     name: Protobuf and native codec compatibility (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

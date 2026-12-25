@@ -249,3 +249,36 @@ export function ThemeIcon({ theme }: { theme: "light" | "dark" }) {
     </svg>
   );
 }
+
+/** 跨平台主机发现单色线性图标（未知平台回退通用电脑轮廓）。 */
+export function PlatformIcon({ platform }: { platform?: "WINDOWS" | "LINUX" | "MACOS" }) {
+  if (platform === "WINDOWS") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M3 5.5l8-1.2v7.2H3zM13 4l8-1.2v8.7h-8zM3 13.5h8v7.2l-8-1.2zM13 13.5h8V22l-8-1.2z" />
+      </svg>
+    );
+  }
+  if (platform === "LINUX") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="2" />
+        <path d="M7 9l3 3-3 3M12 15h5" />
+      </svg>
+    );
+  }
+  if (platform === "MACOS") {
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="11" rx="2" />
+        <path d="M2 19h20M8 15l-1 4M16 15l1 4" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="12" rx="2" />
+      <path d="M8 20h8M12 16v4" />
+    </svg>
+  );
+}

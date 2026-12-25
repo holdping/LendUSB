@@ -6,7 +6,7 @@ import { HostDiscoveryPanel } from "../components/HostDiscoveryPanel";
 import { DiagnosticsPanel } from "../components/DiagnosticsPanel";
 import { describeControlError } from "../utils/liveUx";
 import { describeV5Error } from "../utils/deviceCenterUx";
-import { desktopV2 } from "./desktopV2";
+import { desktopV2, type LanHost } from "./desktopV2";
 import { desktopV5 } from "./desktopV5";
 
 /** 同一轮只读发现可跨短暂切页共享。完成后立即丢弃，绝不缓存过期主机。 */
@@ -47,7 +47,7 @@ function useProbe<T>(read: () => Promise<T>, automatic: boolean) {
   return { value, busy, error, run };
 }
 
-/** 只把地址交还给正常的设备查找流程，不传入设备标识。 */
+/** 只把地址交还给正常的设备查找流程，可选透传平台元信息以识别旧版 Linux。 */
 export function Discovery({
   disabled,
   pick,
@@ -55,24 +55,46 @@ export function Discovery({
   requireSecurity
 }: {
   disabled: boolean;
-  pick: (host: string) => void;
+  pick: (host: string, platform?: LanHost["platform"]) => void;
   localVersion?: string;
   requireSecurity?: boolean;
 }) {
   const query = useProbe(scanOnce, true);
-  return <HostDiscoveryPanel hosts={query.value} state={query.error ? "error" : query.busy ? "scanning" : "ready"}
-    localVersion={localVersion} requireSecurity={requireSecurity} disabled={disabled} errorText={query.error} onScan={query.run} onPickHost={pick} />;
+  return (
+    <HostDiscoveryPanel
+      hosts={query.value}
+      state={query.error ? "error" : query.busy ? "scanning" : "ready"}
+      localVersion={localVersion}
+      requireSecurity={requireSecurity}
+      disabled={disabled}
+      errorText={query.error}
+      onScan={query.run}
+      onPickHost={(host) => {
+        const matched = query.value?.find((item) => item.host === host);
+        pick(host, matched?.platform);
+      }}
+    />
+  );
 }
 
-/** 不复用之前在接入页输入的地址，诊断按钮默认只检查本机；Windows 0.5+ 支持导出脱敏报告。 */
+/** 不复用之前在接入页输入的地址，诊断按钮默认只检查本机；支持 refreshToken 触发角色配置后复查。 */
 export function Diagnostics({
   disabled,
-  canExportReport = false
+  canExportReport = false,
+  refreshToken = 0
 }: {
   disabled: boolean;
   canExportReport?: boolean;
+  refreshToken?: number;
 }) {
   const query = useProbe(desktopV2.diagnose, false);
+  const runDiag = query.run;
+  useEffect(() => {
+    if (refreshToken > 0) {
+      runDiag();
+    }
+    /* 仅在 refreshToken 递增时触发重跑，避免依赖 run 引用导致循环探测。 */
+  }, [refreshToken]);
   const [exporting, setExporting] = useState(false);
   const [reportNotice, setReportNotice] = useState("");
   const [reportError, setReportError] = useState("");

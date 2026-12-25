@@ -4,6 +4,7 @@
  * 字号严格锁定 16 / 14 / 13px 三档（品牌字标 17px 豁免）
  * ===================================================================== */
 :root {
+  color-scheme: light;
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", "Segoe UI", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", "Cascadia Code", Menlo, Consolas, monospace;
 
@@ -67,6 +68,8 @@
 }
 
 html[data-theme="dark"] {
+  color-scheme: dark;
+  background-color: var(--bg-canvas);
   --wallpaper:
     radial-gradient(circle at 16% 18%, rgba(44, 108, 194, 0.36), transparent 46%),
     radial-gradient(circle at 84% 26%, rgba(35, 118, 116, 0.28), transparent 44%),

@@ -3,11 +3,13 @@
  */
 use super::*;
 use std::io;
+#[cfg(windows)]
 use std::os::windows::io::AsRawSocket;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::task::{Context, Poll};
 use tokio::io::AsyncWrite;
+#[cfg(windows)]
 use windows_sys::Win32::Networking::WinSock::{TCP_INFO_v0, WSAIoctl, SIO_TCP_INFO};
 
 /** 计数随一次成功接入重置。采样时间只用单调时钟。 */
@@ -78,6 +80,7 @@ impl Meter {
 }
 
 /** 同步读取当前进程持有的 TCP 连接，旧系统不支持此查询时返回未知。 */
+#[cfg(windows)]
 fn rtt(socket: &socket2::Socket) -> Option<u32> {
     let version = 0u32;
     let mut info = TCP_INFO_v0::default();
@@ -98,6 +101,32 @@ fn rtt(socket: &socket2::Socket) -> Option<u32> {
         )
     };
     (status == 0 && n >= len && info.RttUs > 0).then_some(info.RttUs)
+}
+
+/** 只读取当前 TLS 连接内核提供的平滑往返微秒数。系统不支持时保持未测。 */
+#[cfg(target_os = "linux")]
+fn rtt(socket: &socket2::Socket) -> Option<u32> {
+    use std::os::fd::AsRawFd;
+    /* 内核按提供的结构大小写入，失败和短写均丢弃。 */
+    unsafe {
+        let mut info: libc::tcp_info = std::mem::zeroed();
+        let mut len = std::mem::size_of_val(&info) as libc::socklen_t;
+        let rc = libc::getsockopt(
+            socket.as_raw_fd(),
+            libc::IPPROTO_TCP,
+            libc::TCP_INFO,
+            std::ptr::addr_of_mut!(info).cast(),
+            &mut len,
+        );
+        (rc == 0 && len as usize >= std::mem::size_of_val(&info) && info.tcpi_rtt > 0)
+            .then_some(info.tcpi_rtt)
+    }
+}
+
+/** SDK 原型不声称已测量网络延迟。 */
+#[cfg(target_os = "macos")]
+fn rtt(_: &socket2::Socket) -> Option<u32> {
+    None
 }
 
 /** 沿用异步写端的背压和部分成功语义，不为每个块分配或复制数据。 */

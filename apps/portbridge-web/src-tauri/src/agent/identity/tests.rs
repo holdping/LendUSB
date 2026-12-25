@@ -118,6 +118,8 @@ fn sealed_state_atomic_replace_and_corruption() {
     assert_eq!(std::fs::read(&path).unwrap(), b"damaged");
     std::fs::remove_file(path).unwrap();
     std::fs::remove_file(state).unwrap();
+    #[cfg(unix)]
+    std::fs::remove_file(dir.join("master.key")).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
 
@@ -162,6 +164,8 @@ fn concurrent_first_launch_preserves_first_identity() {
         assert!(initial.iter().all(|cert| *cert == persisted));
     });
     std::fs::remove_file(path).unwrap();
+    #[cfg(unix)]
+    std::fs::remove_file(dir.join("master.key")).unwrap();
     std::fs::remove_dir(dir).unwrap();
 }
 /** 使用临时占位文件验证第二个进程无法获得写权限，持有者退出后可立即复用。 */

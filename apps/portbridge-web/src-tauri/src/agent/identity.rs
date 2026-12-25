@@ -1,5 +1,5 @@
 /*!
- * Windows 用户身份与受信通道。配对仅登记证书，传输前必须重新验证双方私钥。
+ * 当前用户身份与受信通道。配对仅登记证书，传输前必须重新验证双方私钥。
  * 监听、握手超时、一次性口令的有效期和尝试次数归调用方管理。
  */
 use ring::hmac;
@@ -19,6 +19,7 @@ use tokio_rustls::{
     TlsAcceptor, TlsConnector, TlsStream,
 };
 
+#[cfg_attr(unix, path = "identity/unix.rs")]
 mod storage;
 use storage::{directory, read_sealed, write_sealed, KEY, STATE};
 #[cfg(test)]
@@ -42,6 +43,7 @@ pub(super) fn lock_session() -> io::Result<std::fs::File> {
 }
 
 /** 同一用户不能有两个常驻进程同时覆盖授权记录。 */
+#[cfg(windows)]
 fn open_lock(path: &Path) -> io::Result<std::fs::File> {
     use std::os::windows::fs::OpenOptionsExt;
     std::fs::OpenOptions::new()
@@ -51,6 +53,20 @@ fn open_lock(path: &Path) -> io::Result<std::fs::File> {
         .create(true)
         .truncate(false)
         .open(path)
+}
+#[cfg(unix)]
+use storage::open_lock;
+
+/** 桌面单实例与常驻子进程分别持锁，并共用已校验的私有目录。 */
+#[cfg(unix)]
+pub(crate) fn desktop_dir() -> io::Result<std::path::PathBuf> {
+    directory()
+}
+
+/** 同一用户的第二次启动只能发送唤醒信号，不能取代首个窗口。 */
+#[cfg(unix)]
+pub(crate) fn desktop_lock(path: &Path) -> io::Result<std::fs::File> {
+    open_lock(&path.join("desktop.lock"))
 }
 const DNS: &str = "usb.portbridge.invalid";
 const PROTOCOL: &[u8] = b"portbridge/4";
@@ -114,7 +130,7 @@ impl Identity {
         Self::load_at(&path)
     }
 
-    /** 用途隔离的 DPAPI 明文为证书长度、DER 和 PKCS#8。并发首次运行只认可原子创建的胜者。 */
+    /** 用途隔离的本地密封 明文为证书长度、DER 和 PKCS#8。并发首次运行只认可原子创建的胜者。 */
     fn load_at(path: &Path) -> io::Result<Self> {
         let stored = match read_sealed(path, KEY)? {
             Some(data) => data,

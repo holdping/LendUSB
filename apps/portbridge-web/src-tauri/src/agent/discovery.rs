@@ -24,46 +24,111 @@ pub(super) struct LanHost {
     pub(super) host: Ipv4Addr,
     name: &'static str,
     app_version: Option<String>,
+    platform: &'static str,
+    arch: Option<&'static str>,
+    os_version: Option<String>,
+    #[serde(skip)]
+    generation: u8,
 }
 
-/** 精确匹配版本和长度。固定回包大小，避免扩大流量；不接受任意查询字段。 */
-fn reply(packet: &[u8]) -> Option<[u8; 24]> {
-    let mut frame: [u8; 24] = packet.try_into().ok()?;
-    if &frame[..8] == VERSION_PREFIX && frame[18..] == [0; 6] {
-        /* 版本取自实际构建，报文不携带自由文本或机器标识。 */
-        for (slot, number) in frame[18..].chunks_exact_mut(2).zip([
+const PLATFORM_PREFIX: &[u8; 8] = b"PB-LAN3?";
+
+/** 精确匹配版本和长度；只接受全零的应答槽，杜绝反射放大。 */
+fn reply(packet: &[u8]) -> Option<Vec<u8>> {
+    let start = match packet.len() {
+        40 if &packet[..8] == PLATFORM_PREFIX && packet[24..] == [0; 16] => 24,
+        24 if &packet[..8] == VERSION_PREFIX && packet[18..] == [0; 6] => 18,
+        24 if &packet[..8] == PREFIX => 0,
+        _ => return None,
+    };
+    let mut frame = packet.to_vec();
+    frame[7] = if cfg!(windows) {
+        b'W'
+    } else if cfg!(target_os = "macos") {
+        b'M'
+    } else {
+        b'L'
+    };
+    if start > 0 {
+        for (slot, number) in frame[start..start + 6].chunks_exact_mut(2).zip([
             env!("CARGO_PKG_VERSION_MAJOR"),
             env!("CARGO_PKG_VERSION_MINOR"),
             env!("CARGO_PKG_VERSION_PATCH"),
         ]) {
             slot.copy_from_slice(&number.parse::<u16>().ok()?.to_be_bytes());
         }
-    } else if &frame[..8] != PREFIX {
-        return None;
     }
-    frame[7] = if cfg!(windows) { b'W' } else { b'L' };
+    if start == 24 {
+        frame[30] = match std::env::consts::ARCH {
+            "x86_64" => 1,
+            "aarch64" => 2,
+            _ => 0,
+        };
+        for (i, num) in super::platform::version()
+            .split('.')
+            .filter_map(|s| s.parse::<u16>().ok())
+            .take(3)
+            .enumerate()
+        {
+            frame[31] += 1;
+            frame[32 + 2 * i..34 + 2 * i].copy_from_slice(&num.to_be_bytes());
+        }
+    }
     Some(frame)
 }
 
-/** 只解析当前查询的定长应答。随机数仅用于关联请求，不证明身份。 */
-fn match_reply(packet: &[u8], nonce: &[u8; 16]) -> Option<(&'static str, Option<String>)> {
-    if packet.len() != 24 {
-        return None;
-    }
-    let version = if packet[..7] == VERSION_PREFIX[..7] && packet[8..18] == nonce[..10] {
-        let part = |i: usize| u16::from_be_bytes([packet[i], packet[i + 1]]);
-        Some(format!("{}.{}.{}", part(18), part(20), part(22)))
-    } else if packet[..7] == PREFIX[..7] && packet[8..] == *nonce {
-        None
-    } else {
-        return None;
-    };
-    let name = match packet[7] {
-        b'W' => "Windows 电脑",
-        b'L' => "Linux 电脑",
+/** 数字段按网络字节序解析。包内无地址字段，调用者只信任套接字来源。 */
+fn numbers(bytes: &[u8]) -> String {
+    bytes
+        .chunks_exact(2)
+        .map(|s| u16::from_be_bytes([s[0], s[1]]).to_string())
+        .collect::<Vec<_>>()
+        .join(".")
+}
+
+/** 随机数只用于关联请求，元数据不赋予任何信任或设备权限。 */
+fn match_reply(packet: &[u8], nonce: &[u8; 16]) -> Option<LanHost> {
+    let (name, platform) = match packet.get(7)? {
+        b'W' => ("Windows 电脑", "WINDOWS"),
+        b'L' => ("Linux 电脑", "LINUX"),
+        b'M' => ("Mac 电脑", "MACOS"),
         _ => return None,
     };
-    Some((name, version))
+    let mut entry = LanHost {
+        host: Ipv4Addr::UNSPECIFIED,
+        name,
+        platform,
+        app_version: None,
+        arch: None,
+        os_version: None,
+        generation: packet[6],
+    };
+    if packet.len() == 40
+        && packet[..7] == PLATFORM_PREFIX[..7]
+        && packet[8..24] == *nonce
+        && packet[31] <= 3
+    {
+        let end = 32 + 2 * usize::from(packet[31]);
+        if packet[end..].iter().any(|&b| b != 0) {
+            return None;
+        }
+        entry.app_version = Some(numbers(&packet[24..30]));
+        entry.arch = match packet[30] {
+            0 => None,
+            1 => Some("x86_64"),
+            2 => Some("aarch64"),
+            _ => return None,
+        };
+        entry.os_version = (end > 32).then(|| numbers(&packet[32..end]));
+    } else if packet.len() == 24
+        && packet[..7] == VERSION_PREFIX[..7]
+        && packet[8..18] == nonce[..10]
+    {
+        entry.app_version = Some(numbers(&packet[18..]));
+    } else if packet.len() != 24 || packet[..7] != PREFIX[..7] || packet[8..] != *nonce {
+        return None;
+    }
+    Some(entry)
 }
 
 /** 仅接受完整位于同一私网段内的广播域，忽略点对点接口及异常掩码。 */
@@ -100,7 +165,7 @@ fn interfaces() -> Vec<Ifv4Addr> {
 
 /** 发现服务只存在于有共享工具的桌面进程，不会由管道子进程或命令行诊断启动。 */
 pub(crate) fn start() {
-    if super::Native::tool(true).is_none() {
+    if cfg!(windows) && super::Native::tool(true).is_none() {
         return;
     }
     let _ = std::thread::Builder::new()
@@ -114,7 +179,7 @@ pub(crate) fn start() {
             let mut updated = Instant::now();
             let mut window = Instant::now();
             let mut count = 0;
-            let mut buf = [0; 25];
+            let mut buf = [0; 41];
             loop {
                 let (n, peer) = match socket.recv_from(&mut buf) {
                     Ok((n, SocketAddr::V4(peer))) => (n, peer),
@@ -168,6 +233,9 @@ pub(super) fn discover(target_host: Option<Ipv4Addr>) -> Result<Vec<LanHost>> {
     let mut query = [0; 24];
     query[..8].copy_from_slice(PREFIX);
     query[8..].copy_from_slice(&nonce);
+    let mut modern = [0; 40];
+    modern[..8].copy_from_slice(PLATFORM_PREFIX);
+    modern[8..24].copy_from_slice(&nonce);
     let mut versioned = [0; 24];
     versioned[..8].copy_from_slice(VERSION_PREFIX);
     versioned[8..18].copy_from_slice(&nonce[..10]);
@@ -190,9 +258,10 @@ pub(super) fn discover(target_host: Option<Ipv4Addr>) -> Result<Vec<LanHost>> {
         {
             continue;
         }
+        let extended = socket.send_to(&modern, (target, PORT)).is_ok();
         let sent = socket.send_to(&versioned, (target, PORT)).is_ok();
         let legacy = target_host.is_none() && socket.send_to(&query, (target, PORT)).is_ok();
-        if sent || legacy {
+        if extended || sent || legacy {
             sockets.push((net, socket));
             if target_host.is_some() {
                 break;
@@ -208,7 +277,7 @@ pub(super) fn discover(target_host: Option<Ipv4Addr>) -> Result<Vec<LanHost>> {
     let mut found = BTreeMap::new();
     let deadline =
         Instant::now() + Duration::from_millis(if target_host.is_some() { 300 } else { 850 });
-    let mut buf = [0; 25];
+    let mut buf = [0; 41];
     while Instant::now() < deadline && found.len() < MAX_HOSTS {
         for (net, socket) in &sockets {
             for _ in 0..MAX_HOSTS {
@@ -222,20 +291,18 @@ pub(super) fn discover(target_host: Option<Ipv4Addr>) -> Result<Vec<LanHost>> {
                 {
                     continue;
                 }
-                if let Some((name, app_version)) = match_reply(&buf[..n], &nonce) {
+                if let Some(mut entry) = match_reply(&buf[..n], &nonce) {
                     let host = *peer.ip();
-                    let entry = LanHost {
-                        host,
-                        name,
-                        app_version,
-                    };
-                    if entry.app_version.is_some() {
-                        if target_host.is_some() {
-                            return Ok(vec![entry]);
-                        }
+                    entry.host = host;
+                    if target_host.is_some() && entry.app_version.is_some() {
+                        return Ok(vec![entry]);
+                    }
+                    /* 同时收到旧版探测的回包时，保留信息最完整的一份。 */
+                    if !found
+                        .get(&host)
+                        .is_some_and(|old: &LanHost| old.generation >= entry.generation)
+                    {
                         found.insert(host, entry);
-                    } else if target_host.is_none() {
-                        found.entry(host).or_insert(entry);
                     }
                     if found.len() == MAX_HOSTS {
                         break;
@@ -264,6 +331,20 @@ pub(super) fn peer_version(host: Ipv4Addr) -> Result<Option<String>> {
 mod tests {
     use super::*;
 
+    /** 新版发现仅允许固定长度，扩展信息和响应均与本轮随机数绑定。 */
+    #[test]
+    fn platform_datagram() {
+        let mut query = [0; 40];
+        query[..8].copy_from_slice(b"PB-LAN3?");
+        query[8..24].fill(7);
+        let data = reply(&query).expect("应支持平台元数据请求");
+        assert_eq!(data.len(), 40);
+        assert!(match_reply(&data, &[7; 16]).is_some());
+        assert!(match_reply(&data, &[8; 16]).is_none());
+        query[39] = 1;
+        assert!(reply(&query).is_none());
+    }
+
     /** 环回只验证真实 UDP 的双向报文收发。生产地址策略由私网边界测试单独校验。 */
     #[test]
     fn udp_roundtrip_requires_current_nonce() {
@@ -284,7 +365,7 @@ mod tests {
         client
             .send_to(&request, server.local_addr().unwrap())
             .unwrap();
-        let mut buf = [0; 25];
+        let mut buf = [0; 41];
         let (size, from) = server.recv_from(&mut buf).unwrap();
         assert_eq!(from, client.local_addr().unwrap());
         let answer = reply(&buf[..size]).unwrap();

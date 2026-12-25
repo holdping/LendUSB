@@ -1,0 +1,14 @@
+# 只使用本机 Unix 套接字。系统服务通过内核对端凭据二次授权，
+# 未经用户主动配置时安装包不启动本单元。
+[Unit]
+Description=PortBridge USB import socket
+
+[Socket]
+ListenStream=/run/portbridge-import.sock
+SocketMode=0666
+Accept=yes
+MaxConnections=32
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

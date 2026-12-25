@@ -1,0 +1,7 @@
+#!/bin/sh
+# 安装只注册单元，保留现有用户配置。
+# 服务激活由用户在桌面中发起。
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi

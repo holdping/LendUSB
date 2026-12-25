@@ -1,0 +1,65 @@
+#!/usr/bin/python3 -I
+"""由 pkexec 启动的系统角色配置。仅安装后按用户选择配置，禁止在安装或桌面启动时自动提权。"""
+import fcntl
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, "/usr/lib/portbridge")
+import driver
+
+
+def system(*argv):
+    """只运行固定的系统管理命令，超时和非零退出码都阻止新授权。"""
+    subprocess.run(argv, check=True, stdin=subprocess.DEVNULL, timeout=15, env=driver.ENV)
+
+
+def write(path, content):
+    """同目录原子替换文件，其他用户仅可读，不会读到半份角色授权。"""
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        stream.write(content)
+        os.fchmod(stream.fileno(), 0o644)
+    os.replace(stream.name, path)
+
+
+def configure(uid, role):
+    """重新配置时先确认无现有设备，持久化模块与服务成功后再公布角色。"""
+    driver.require(os.geteuid() == 0 and uid > 0 and role in ("share", "connect", "both"))
+    driver.binary("usbip")
+    modules = ["usbip-core"]
+    sockets = ["portbridge-driver.socket"]
+    if role in ("both", "share"):
+        driver.binary("usbipd")
+        driver.require(all(port != 3240 for _, port, _ in driver.listeners()))
+        modules.append("usbip-host")
+        sockets.append("portbridge-import.socket")
+    if role in ("both", "connect"):
+        modules.append("vhci-hcd")
+    driver.STATE.mkdir(mode=0o700, exist_ok=True)
+    with (driver.STATE / "operations.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if driver.ROLES.exists():
+            driver.require(driver.ROLES.read_text().split()[0] == str(uid))
+            driver.require(not any(Path("/sys/bus/usb/devices").glob("*/usbip_status")))
+            if Path("/sys/devices/platform/vhci_hcd.0").exists():
+                driver.require(b"Port " not in driver.tool_call("port"))
+        for module in modules:
+            system("/usr/sbin/modprobe", module)
+        system("/usr/bin/systemctl", "enable", "--now", *sockets)
+        for unit in sockets:
+            driver.require(Path("/run", unit.replace(".socket", ".sock")).is_socket())
+        write(Path("/etc/modules-load.d/portbridge.conf"), "\n".join(modules) + "\n")
+        write(driver.ROLES, f"{uid} {role}\n")
+        if role == "connect":
+            system("/usr/bin/systemctl", "disable", "--now", "portbridge-import.socket")
+
+
+if __name__ == "__main__":
+    try:
+        driver.require(len(sys.argv) == 2)
+        configure(int(os.environ.get("PKEXEC_UID", "-1")), sys.argv[1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        sys.exit("PB_SETUP_FAILED")

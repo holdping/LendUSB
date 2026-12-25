@@ -1,5 +1,5 @@
 /*!
- * 每轮只复查一个已核实的会话。仅 Windows 0.5 双端满足恢复条件时允许一次受管重接。
+ * 每轮只复查一个已核实的会话。仅两端均满足恢复条件时允许一次受管重接。
  */
 use super::{ports, Backend, Device, Native, Port};
 use serde::Serialize;
@@ -54,7 +54,6 @@ pub(super) fn list(sys: &impl Backend) -> Value {
 
 impl Tracker {
     /** 写入前复查原监视记录。主动断开、忽略和重新接入都会使旧记录失效。 */
-    #[cfg(windows)]
     pub(super) fn pending(&self, id: &str, port: u16) -> bool {
         self.0
             .lock()
@@ -88,7 +87,6 @@ impl Tracker {
     }
 
     /** 撤销时只按配对证书删除监视，包括已离线或已变更地址的条目。 */
-    #[cfg(windows)]
     pub(super) fn forget_peer(&self, peer: &str) {
         self.0
             .lock()
@@ -103,7 +101,7 @@ impl Tracker {
                 || w.busid != busid
                 || w.port != port
                 || (lost_only && w.state.is_none());
-            #[cfg(windows)]
+
             if !keep {
                 super::secure::cancel_recovery(&w.id, w.port);
             }
@@ -132,7 +130,7 @@ impl Tracker {
     }
 
     /** 测试空端口快照，不访问生产驱动。 */
-    #[cfg(all(test, windows))]
+    #[cfg(test)]
     pub(super) fn simulate_loss(&self) {
         self.update(&[]);
     }
@@ -154,7 +152,7 @@ impl Tracker {
             };
             next
         };
-        #[cfg(windows)]
+
         if sys.secured()
             && super::secure::recover(self, target.host, &target.busid, &target.id, target.port)
         {

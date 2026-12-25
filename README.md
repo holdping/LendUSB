@@ -10,6 +10,16 @@ Windows x64 可以用[驱动集成安装包](docs/integration/windows-installer.
 - [从源码构建桌面版](apps/portbridge-web/README.md)
 - [本地 Agent 接口与只读检查](docs/api/desktop-agent.md)
 
+### Ubuntu 24.04（amd64）
+
+下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令，授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
+
+```bash
+python3 -I ./PortBridge-Setup-0.6.0-1-amd64.run --role both
+```
+
+安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB 时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
+
 下面的 P0 模拟器和嵌入式 SDK 可单独使用。
 
 ## Python P0

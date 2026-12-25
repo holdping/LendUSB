@@ -311,7 +311,7 @@ pub(super) fn report(hub: &Hub) -> Value {
         );
     }
     let s = hub.lock();
-    json!({"appVersion":env!("CARGO_PKG_VERSION"),"platform":"WINDOWS","sessionCount":sessions.len(),
+    json!({"appVersion":env!("CARGO_PKG_VERSION"),"platform":crate::contract_platform_name(),"sessionCount":sessions.len(),
         "streams":streams,"checks":checks,"guarded":s.guarded,"listening":s.listening,
         "paused":s.saved.paused})
 }

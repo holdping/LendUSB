@@ -1,0 +1,8 @@
+#!/bin/sh
+# 升级不触碰服务。卸载先停用本应用入口，
+# 不卸载内核模块、不解绑设备、不停止其他 USB 服务。
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl disable --now portbridge-driver.socket portbridge-import.socket || true
+    systemctl stop 'portbridge-driver@*.service' 'portbridge-import@*.service' || true
+fi

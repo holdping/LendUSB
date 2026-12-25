@@ -190,7 +190,7 @@ html[data-theme="dark"] .pbv2-btn-primary:hover:not(:disabled) {
 .pbv2-host-list {
   display: flex;
   flex-direction: column;
-  max-height: 148px;
+  max-height: 280px;
   overflow-y: auto;
   border-top: 1px solid var(--border-hairline);
 }
@@ -477,7 +477,7 @@ html[data-theme="dark"] .pbv2-btn-primary:hover:not(:disabled) {
  * --------------------------------------------------------------------- */
 @media (max-width: 960px) {
   .pbv2-host-list {
-    max-height: 128px;
+    max-height: 240px;
   }
 
   .pbv2-diag-panel {

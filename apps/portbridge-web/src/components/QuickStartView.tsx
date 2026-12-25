@@ -32,6 +32,10 @@ export interface QuickStartViewProps {
   address: string;
   source: string;
   peerVersion?: string | null;
+  /** 0.6.0 可选对端平台标识，用于在查找后展示旧版 Linux 不兼容提醒。 */
+  peerPlatform?: "WINDOWS" | "LINUX" | "MACOS";
+  /** 0.6.0 macOS SDK 验证模式：仅发现/配对/枚举，隐藏透明接入按钮。 */
+  sdkOnly?: boolean;
   noClient: string;
   onSelect: (id: string) => void;
   onRequest: (device: UsbDevice) => void;
@@ -79,6 +83,8 @@ export function QuickStartView({
   address,
   source,
   peerVersion,
+  peerPlatform,
+  sdkOnly = false,
   noClient,
   onSelect,
   onRequest,
@@ -127,7 +133,7 @@ export function QuickStartView({
         ? { label: "取消中", tone: "neutral" as const }
         : { label: "等待同意", tone: "warn" as const };
   const selectedIsWaiting = isWaitTarget(selected) && approvalWaitStatus !== null;
-  const baseLabel = getDeviceActionLabel(selected, canShare);
+  const baseLabel = !local && sdkOnly ? "" : getDeviceActionLabel(selected, canShare);
   const label = selectedIsWaiting && approvalWaitStatus
     ? approvalWaitStatus === "resuming"
       ? "正在接入…"
@@ -138,7 +144,9 @@ export function QuickStartView({
   const selectedPresentation = selected
     ? selectedIsWaiting && approvalWaitStatus
       ? getWaitPresentation(approvalWaitStatus)
-      : getDeviceStatusPresentation(selected)
+      : !local && sdkOnly && selected.state === "remote" && selected.allowed && !selected.forced
+        ? { label: "可核对", tone: "neutral" as const }
+        : getDeviceStatusPresentation(selected)
     : null;
   const riskHints = useMemo(
     () => (selected ? getDeviceRiskHints(selected, role) : []),
@@ -270,6 +278,7 @@ export function QuickStartView({
                   <PeerVersion
                     local={status.appVersion ?? APP_VERSION}
                     remote={peerVersion}
+                    remotePlatform={peerPlatform}
                     requireSecurity={requireSecurity}
                   />
                 </div>
@@ -323,7 +332,14 @@ export function QuickStartView({
             </>
           )}
 
-          {!local && noClient && (
+          {!local && sdkOnly && (
+            <div className="notice-box notice-info" role="note">
+              <strong className="notice-title">SDK 验证模式</strong>
+              <span>当前系统仅支持局域网发现、配对、枚举已配对主机远程设备与环境诊断，不支持透明挂载、驱动配置与自动恢复。</span>
+            </div>
+          )}
+
+          {!local && !sdkOnly && noClient && (
             <div className="notice-box notice-warn">{noClient} 仍可查找共享设备。</div>
           )}
 
@@ -410,11 +426,11 @@ export function QuickStartView({
 
           {!local && !source && devices === null && !staleSync && !hasConnectExtSlots && (
             <div className="quickstart-empty connect-guide" role="note">
-              <strong>如何接入另一台电脑的 USB 设备</strong>
+              <strong>{sdkOnly ? "SDK 验证模式三步操作" : "如何接入另一台电脑的 USB 设备"}</strong>
               <ol className="connect-steps">
-                <li>在插有 USB 设备的电脑上打开 PortBridge，进入「共享本机设备」并开启共享。</li>
-                <li>复制该电脑显示的局域网 IPv4 地址（与本机处于同一局域网）。</li>
-                <li>填入上方输入框并点击「查找设备」，核对设备名与接口编号后接入。</li>
+                <li>发现或输入共享电脑的局域网 IPv4 地址。</li>
+                <li>{sdkOnly ? "向可信电脑申请配对并输入 6 位临时配对码。" : "配对可信电脑并在对方确认设备授权。"}</li>
+                <li>{sdkOnly ? "枚举已配对主机的设备信息，用于 SDK 对接核对。" : "接入设备并在「已接入设备」页监控或断开。"}</li>
               </ol>
             </div>
           )}
@@ -465,9 +481,11 @@ export function QuickStartView({
         {ordered.length > 0 && (
           <div className="live-list" role="group" aria-label="选择 USB 设备">
             {ordered.map((device, index) => {
-              const presentation =
-                isWaitTarget(device) && approvalWaitStatus
-                  ? getWaitPresentation(approvalWaitStatus)
+            const presentation =
+              isWaitTarget(device) && approvalWaitStatus
+                ? getWaitPresentation(approvalWaitStatus)
+                : !local && sdkOnly && device.state === "remote" && device.allowed && !device.forced
+                  ? { label: "可核对", tone: "neutral" as const }
                   : getDeviceStatusPresentation(device);
               const alias = getDeviceDisplayAlias ? getDeviceDisplayAlias(device).trim() : "";
               const displayTitle = alias || device.name;
@@ -555,7 +573,13 @@ export function QuickStartView({
         {selected?.state === "unavailable" && (
           <p>系统尚未就绪该设备的驱动，请等待驱动加载完成后刷新。</p>
         )}
+        {selected && !local && sdkOnly && (
+          <p>
+            已核对远端设备 {selected.vidPid || "未知型号"}（接口 {selected.busid || "未知"}）。macOS 当前为 SDK 验证模式，不执行透明挂载。
+          </p>
+        )}
         {selected &&
+          !( !local && sdkOnly ) &&
           !label &&
           !selected.forced &&
           !["attached", "unavailable"].includes(selected.state) &&
@@ -646,18 +670,22 @@ export function QuickStartView({
           </>
         ) : source ? (
           <p>
-            {`当前设备来自 ${source}。接入后可在“已接入设备”中查看虚拟端口并随时断开。`}
+            {sdkOnly
+              ? `当前枚举结果来自 ${source}，仅供 SDK 对接核对设备信息。`
+              : `当前设备来自 ${source}。接入后可在“已接入设备”中查看虚拟端口并随时断开。`}
           </p>
         ) : null}
 
         <div className="notice-box notice-warn">
-          {requireSecurity
-            ? local
-              ? "Windows 0.4 默认强制加密与按设备授权。暂停安全共享不会撤销已有系统绑定，退出会结束加密隧道。"
-              : "Windows 0.4 默认强制加密与按设备授权，不会自动退回明文；请仅向可信电脑申请配对并核对设备信息。"
-            : local
-              ? "仅限可信局域网。原生 USB/IP 未加密，能访问本机 TCP 3240 端口的电脑也可能接入。"
-              : "仅限可信局域网。原生 USB/IP 未加密，能访问共享电脑 TCP 3240 端口的电脑也可能接入；请仅接入来源可信的设备。"}
+          {!local && sdkOnly
+            ? "macOS 当前为 SDK 验证模式：仅支持发现、配对、枚举设备与诊断；不会自动退回明文。"
+            : requireSecurity
+              ? local
+                ? "默认强制加密与按设备授权。暂停安全共享不会撤销已有系统绑定，退出会结束加密隧道。"
+                : "默认强制加密与按设备授权，不会自动退回明文；请仅向可信电脑申请配对并核对设备信息。"
+              : local
+                ? "仅限可信局域网。原生 USB/IP 未加密，能访问本机 TCP 3240 端口的电脑也可能接入。"
+                : "仅限可信局域网。原生 USB/IP 未加密，能访问共享电脑 TCP 3240 端口的电脑也可能接入；请仅接入来源可信的设备。"}
         </div>
       </aside>
     </div>

@@ -9,6 +9,10 @@ export interface LanHost {
   name: string;
   /** 0.2 应答或无版本应答保留空值，不能推断具体版本。 */
   appVersion?: string | null;
+  /** 0.6.0 可选跨平台元信息，旧报文缺省时界面隐藏对应字段。 */
+  platform?: "WINDOWS" | "LINUX" | "MACOS";
+  arch?: string;
+  osVersion?: string;
 }
 
 /** 每项只读探测单独报告状态，缺失的角色不妨碍另一个角色使用。 */
