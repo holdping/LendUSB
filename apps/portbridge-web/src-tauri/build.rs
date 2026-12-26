@@ -14,5 +14,7 @@ fn main() {
             "更新公钥应为 32 字节的非零十六进制值"
         );
     }
+    /* 纯服务构建同样验证发布公钥，但不读取窗口清单或生成 WebView 资源。 */
+    #[cfg(feature = "desktop")]
     tauri_build::build()
 }

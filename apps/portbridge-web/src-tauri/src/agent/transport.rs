@@ -2,16 +2,26 @@
  * 单文件分发，主程序通过仅父子持有的匿名管道唤起同一可执行文件的 Agent 入口。
  * 不创建网络管理端口，不搜索工作目录，不运行 shell，也不请求提权。
  */
-use super::{dispatch, fail, inventory, parse, Backend, Device, Result};
+#[cfg(feature = "desktop")]
+use super::parse;
+use super::{dispatch, fail, inventory, Backend, Device, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    io::{BufRead, BufReader, Read, Write},
+    io::{Read, Write},
     net::{Ipv4Addr, SocketAddrV4, TcpStream},
     path::PathBuf,
-    process::{Child, Command, Stdio},
-    sync::{mpsc, Mutex},
+    process::{Command, Stdio},
+    sync::Mutex,
     time::{Duration, Instant},
+};
+
+/* 匿名管道仅服务于桌面与其子进程；后台服务直接收发有界控制帧。 */
+#[cfg(feature = "desktop")]
+use std::{
+    io::{BufRead, BufReader},
+    process::Child,
+    sync::mpsc,
 };
 
 pub(crate) const ENDPOINT: &str = "stdio://usbbridge-agent";
@@ -262,6 +272,7 @@ impl Read for DeadlineReader {
 }
 
 /** 限制单行大小，截断的最后一帧不能被当成完整写请求。 */
+#[cfg(feature = "desktop")]
 fn line(input: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     let n = input
@@ -281,16 +292,20 @@ fn line(input: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
 }
 
 /** 同一时间只交换一个本地帧。信道断开或超时后销毁旧管道，避免错配迟到的响应。 */
+#[cfg(feature = "desktop")]
 struct Session {
     child: Child,
     requests: mpsc::Sender<Vec<u8>>,
     replies: mpsc::Receiver<Result<Vec<u8>>>,
 }
+#[cfg(feature = "desktop")]
 static RESIDENT: Mutex<Option<Session>> = Mutex::new(None);
 
+#[cfg(feature = "desktop")]
 static EXITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /** 调用方已排除设备写入。在退出前停止接受新请求，后台回收子进程后再退出桌面。 */
+#[cfg(feature = "desktop")]
 pub(crate) fn shutdown(app: tauri::AppHandle) {
     if !EXITING.swap(true, std::sync::atomic::Ordering::AcqRel) {
         std::thread::spawn(move || {
@@ -302,6 +317,7 @@ pub(crate) fn shutdown(app: tauri::AppHandle) {
     }
 }
 
+#[cfg(feature = "desktop")]
 impl Session {
     /** 只启动当前程序自身，匿名管道独占，无网络管理口或命令解释器。 */
     fn open() -> Result<Self> {
@@ -365,6 +381,7 @@ impl Session {
 }
 
 /** 管道中断或显式退出时回收子进程，桌面意外关闭时另由 stdin 的 EOF 结束。 */
+#[cfg(feature = "desktop")]
 impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
@@ -373,6 +390,7 @@ impl Drop for Session {
 }
 
 /** 统一公开等待预算供路由和测试使用，独立执行的读取无需获取管道。 */
+#[cfg(feature = "desktop")]
 fn pipe_timeout(command: &str) -> Option<u64> {
     match command {
         "PEER_VERSION" | "DISCOVER_HOSTS" | "DEVICE_LIST" => None,
@@ -383,6 +401,7 @@ fn pipe_timeout(command: &str) -> Option<u64> {
 }
 
 /** 慢诊断不得占用监控会话，写等待预算应覆盖后台端口检查和完整回读。 */
+#[cfg(feature = "desktop")]
 #[test]
 fn independent_reads_and_write_deadline() {
     assert_eq!(pipe_timeout("DIAGNOSE"), Some(75));
@@ -392,6 +411,7 @@ fn independent_reads_and_write_deadline() {
 }
 
 /** 后台检查八秒、网络三次三秒以及六次工具八秒，再加两秒回读间隔。 */
+#[cfg(feature = "desktop")]
 #[test]
 fn write_covers_monitor_and_confirmation() {
     assert!(pipe_timeout("CLAIM").unwrap() > 8 + 9 + 6 * 8 + 2);
@@ -405,6 +425,7 @@ fn write_covers_monitor_and_confirmation() {
 }
 
 /** 无会话状态的读取使用独立阻塞线程，保留网关读锁、参数白名单和工具超时。 */
+#[cfg(feature = "desktop")]
 pub(crate) fn call(command: String, payload: Value) -> Result<Value> {
     if let Some(result) = super::service::route(&command, &payload) {
         return result;
@@ -493,6 +514,7 @@ pub(super) fn handle(raw: &[u8]) -> Result<Value> {
 }
 
 /** 兼容旧版 EOF 单帧。常驻入口在请求之间保持监控，任意 EOF 都会退出。 */
+#[cfg(feature = "desktop")]
 pub(crate) fn serve(resident: bool) {
     let mut input = std::io::stdin().lock();
     let mut output = std::io::stdout().lock();

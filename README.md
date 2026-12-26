@@ -82,7 +82,7 @@
 | --- | --- | --- |
 | Windows x64，10.0.18362 起 | 共享端 `usbipd-win`，接入端 `usbip-win2`，可选 Windows 服务 | 桌面构建及安装器只读预检通过。RC1 的服务注册和物理设备长测待完成 |
 | Ubuntu 24.04 amd64 | 共享端 `usbip-host`，接入端 `vhci-hcd`，可选 systemd 服务 | 桌面包、无桌面包、隔离进程和模拟互通已验证 |
-| Ubuntu 24.04 arm64 | 构建脚本支持此架构 | [首次 CI 的 Debian 包校验失败](https://github.com/holdping/LendUSB/actions/runs/51965095818/job/160667059010)，待复验 |
+| Ubuntu 24.04 arm64 | 构建脚本支持此架构 | [首次打包问题与复验步骤](docs/troubleshooting/linux-headless-cli.md)，真机驱动待验证 |
 | macOS Apple Silicon | 发现、配对、枚举和用户态 Rust SDK 预览 | 不提供系统级虚拟 USB 挂载，真机兼容性待验证 |
 | Linux NAS | 可选无桌面包或 Compose，宿主机需支持 USB/IP | 已验证隔离容器启停与状态恢复，未验证实际 NAS 驱动 |
 
@@ -237,8 +237,8 @@ cargo test --manifest-path sdk/rust/control_plane_codec/Cargo.toml --all-targets
 
 [GitHub Actions](https://github.com/holdping/LendUSB/actions/workflows/ci.yml) 按[工作流配置](.github/workflows/ci.yml)检查依赖声明、签名工具、生成代码与两个平台矩阵。
 
-- **桌面构建矩阵**：在 `windows-2025`、`ubuntu-24.04`、`ubuntu-24.04-arm` 与 `macos-15` 上运行前端测试、Rust 测试、Clippy 与发布构建，并在 Linux 上额外构建并模拟校验 `.deb` 包。
-- **跨语言协议兼容矩阵**：在 `ubuntu-24.04`、`windows-2025` 与 `macos-15` 上验证 schema descriptor 一致性、Python / Rust / C99（含 `protobuf-c`）生成代码与手写 Codec 的字节级互通。
+- **桌面构建矩阵**：在 `windows-2025`、`ubuntu-24.04`、`ubuntu-24.04-arm` 与 `macos-26` 上运行前端测试、Rust 测试、Clippy 与发布构建，并在 Linux 上额外构建并模拟校验 `.deb` 包。
+- **跨语言协议兼容矩阵**：在 `ubuntu-24.04`、`windows-2025` 与 `macos-26` 上验证 schema descriptor 一致性、Python / Rust / C99（含 `protobuf-c`）生成代码与手写 Codec 的字节级互通。
 
 ## 仓库结构
 

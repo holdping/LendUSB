@@ -5,7 +5,7 @@
     "LICENSE": "242d47b1f71dd4ae982dedd2de0f2d05c406f1d659f3fcd10e862601ba32ba5f",
     "apps/portbridge-web/package.json": "3653aa380aba24edbae2f52667af2b5c16e5e1f9790b3c60bdd64423a5c8fd50",
     "apps/portbridge-web/package-lock.json": "287f37ee0db09dceb48354edb2a2a4ee05601f83da5546a603eeb2e23746aa1c",
-    "apps/portbridge-web/src-tauri/Cargo.toml": "ac4a51f6d8cd4de292638591a1980a6cda93bfe47b52539144faf3ddafff314a",
+    "apps/portbridge-web/src-tauri/Cargo.toml": "abc89d4441be6fd16c4e4c002391bdc4ece2ea32dce0075f8382ac768abcc104",
     "apps/portbridge-web/src-tauri/Cargo.lock": "13ca4e3b3aa39671738cc389d22a8f04f030f039f231fd47111511e85efe2946",
     "relay/Cargo.toml": "5da231086aa9ce067a4f2684d56eb1171a63650217997b6abdc22885b1fbe2d7",
     "relay/Cargo.lock": "188edcc7ff4f34ae05b4dd85ea3b449ac2992cdfdcc435394dc6bdf414127975",

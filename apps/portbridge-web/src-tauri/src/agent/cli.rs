@@ -81,7 +81,7 @@ fn execute(args: &[&str]) -> Result<Value> {
         [] | ["help" | "--help" | "-h"] => Ok(json!(HELP)),
         ["version" | "--version"] => Ok(json!(env!("CARGO_PKG_VERSION"))),
         /* 仅输出编译期的公开验证材料，始终不从用户环境读取签名私钥。 */
-        ["update-key"] => Ok(json!(crate::update::PUBLISHER)),
+        ["update-key"] => Ok(json!(crate::UPDATE_PUBLIC_KEY)),
         #[cfg(unix)]
         ["serve"] => service::serve(),
         ["service", action] => service::control(action),

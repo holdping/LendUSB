@@ -4,7 +4,7 @@ tags: [USB, Tauri, desktop, LendUSB]
 project: LendUSB
 category: app
 created: 2026-12-20
-updated: 2026-12-26
+updated: 2026-12-27
 source_repo: USB-IP
 ---
 
@@ -36,6 +36,8 @@ cargo build --locked --manifest-path src-tauri/Cargo.toml --release --features t
 ```
 
 默认输出目录为 `src-tauri/target/release/`。Windows 包含 `portbridge.exe` 和 `lendusb.exe`，Linux 包含 `portbridge` 和 `lendusb`。自定义 `CARGO_TARGET_DIR` 时按实际目录查找。桌面和 CLI 的版本必须一致。
+
+Linux 仅构建无桌面 CLI 时，在本目录执行 `cargo build --manifest-path src-tauri/Cargo.toml --release --locked --no-default-features --bin lendusb`，无需 WebKit 或 GTK。
 
 在 Ubuntu 24.04 上按[打包指南](../../docs/integration/linux-setup.md#构建)从仓库根目录运行脚本。在 Windows x64 上使用默认输出目录时，可在本目录继续执行以下命令制作和检查安装包。
 

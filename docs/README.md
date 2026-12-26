@@ -8,7 +8,7 @@ tags:
 project: LendUSB
 category: index
 created: 2026-12-20
-updated: 2026-12-26
+updated: 2026-12-27
 source_repo: USB-IP
 ---
 
@@ -123,6 +123,7 @@ source_repo: USB-IP
 
 | 文档 | 覆盖问题 |
 | --- | --- |
+| [Linux 无桌面包的图形库依赖排查](troubleshooting/linux-headless-cli.md) | ARM64 上出现 GTK、WebKit 和 X11 依赖，独立构建及验证命令 |
 | [后台服务运行模式与停机恢复排查](troubleshooting/service-0.9.md) | 独立服务、冷启动不可达、权限与真实发现状态 |
 | [中继续期和 USB 延迟采样](troubleshooting/relay-0.7.md) | 登记间歇超时、审批时切换路径、延迟偏高或缺失 |
 | [Linux 端口枚举与常驻窗口故障复现](troubleshooting/desktop-linux-0.6.md) | Linux 0.6 端口 0 归属、系统角色与常驻会话排障 |

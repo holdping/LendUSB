@@ -9,7 +9,9 @@ mod guard;
 mod identity;
 pub(crate) mod service;
 #[cfg(unix)]
-pub(crate) use identity::{desktop_dir, desktop_lock};
+pub(crate) use identity::desktop_dir;
+#[cfg(all(unix, feature = "desktop"))]
+pub(crate) use identity::desktop_lock;
 mod inventory;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -29,11 +31,11 @@ use inventory::{local, ports, Device, Port};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::net::Ipv4Addr;
-pub(crate) use transport::shutdown;
 use transport::Native;
-pub(crate) use transport::ENDPOINT;
-pub(crate) use transport::{call, serve};
+#[cfg(feature = "desktop")]
+pub(crate) use transport::{call, serve, shutdown, ENDPOINT};
 /** 工具存在不代表驱动正常，实际端口另行枚举。 */
+#[cfg(feature = "desktop")]
 pub(crate) fn client_available() -> bool {
     Native::tool(false).is_some()
 }

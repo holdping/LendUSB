@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [windows-2025, ubuntu-24.04, ubuntu-24.04-arm, macos-26]
     defaults:
       run:
         shell: bash
@@ -123,15 +123,36 @@ jobs:
           cargo test --locked --all-targets
           cargo clippy --locked --all-targets -- -D warnings
           cargo build --locked --release --features tauri/custom-protocol
-      - name: Verify Debian archive without installing
+      # 直接测试无桌面配置，并在打包和解包后分别核对 CLI 动态库。
+      # 归档、安装模拟和服务各自记录结果，保留全部原始验证。
+      - name: Test Linux CLI without desktop dependencies
+        if: runner.os == 'Linux'
+        working-directory: apps/portbridge-web/src-tauri
+        run: |
+          cargo clippy --locked --no-default-features --all-targets -- -D warnings
+          cargo test --locked --no-default-features --all-targets
+      - name: Build desktop and headless Debian packages
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: bash packaging/linux/build.sh
+      - name: Verify Debian archives and CLI libraries
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: bash packaging/linux/verify.sh
+      - name: Simulate both package installations
         if: runner.os == 'Linux'
         working-directory: .
         run: |
-          bash packaging/linux/build.sh
-          bash packaging/linux/verify.sh
           apt-get -s --no-install-recommends install ./build/linux/lendusb_*.deb
           apt-get -s --no-install-recommends install ./build/linux/lendusb-server_*.deb
-          sudo unshare --net bash -ec 'ip link set lo up; exec runuser -u "$1" -- python3 -B packaging/linux/verify-service.py apps/portbridge-web/src-tauri/target/release/lendusb' bash "$(id -un)"
+      - name: Exercise the packaged Linux CLI in an isolated network
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          stage=$(mktemp -d)
+          trap 'rm -rf -- "$stage"' EXIT
+          dpkg-deb -x ./build/linux/lendusb-server_*.deb "$stage"
+          sudo unshare --net bash -ec 'ip link set lo up; exec runuser -u "$1" -- python3 -B packaging/linux/verify-service.py "$2"' bash "$(id -un)" "$stage/usr/bin/lendusb"
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
@@ -151,7 +172,7 @@ jobs:
         os:
           - ubuntu-24.04
           - windows-2025
-          - macos-15
+          - macos-26
 
     defaults:
       run:
@@ -160,6 +181,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Check Apple Silicon runtime
+        if: runner.os == 'macOS'
+        run: test "$(uname -m)" = arm64
 
       - name: Set up Python
         uses: actions/setup-python@v5

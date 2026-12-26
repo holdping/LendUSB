@@ -10,15 +10,40 @@ license = "MIT"
 edition = "2021"
 rust-version = "1.77"
 
+# 桌面是默认入口。Linux 无桌面包单独构建 CLI，依赖树不携带窗口系统或其构建脚本。
+# 生产版本的 CLI 与桌面继续共用同一套 Agent、授权库和本机通信实现。
+[features]
+default = ["desktop"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:window-vibrancy"]
+
+[[bin]]
+name = "portbridge"
+path = "src/main.rs"
+required-features = ["desktop"]
+
+# 这些集成测试直接启动桌面进程，默认矩阵仍完整运行。
+# 无桌面配置使用相同的库单测和独立 CLI 测试。
+[[test]]
+name = "agent_stdio"
+required-features = ["desktop"]
+
+[[test]]
+name = "desktop_v2"
+required-features = ["desktop"]
+
+[[test]]
+name = "secure_desktop"
+required-features = ["desktop"]
+
 [lib]
 name = "portbridge_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2", optional = true }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon"], optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 枚举本机网卡，用摘要代替设备实例路径和串号。
@@ -40,7 +65,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 libc = "0.2"
 
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
-window-vibrancy = "0.6"
+window-vibrancy = { version = "0.6", optional = true }
 
 # 只读访问 Windows 机器级安装登记并核对本地磁盘与程序签名。
 # 不经由 PATH、命令解释器或用户提供的卸载命令查找程序。

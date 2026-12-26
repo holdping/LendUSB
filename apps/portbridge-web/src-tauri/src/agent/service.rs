@@ -186,6 +186,7 @@ pub(super) fn serve() -> Result<Value> {
 }
 
 /** 受管模式以系统注册和私有端点为准，不随服务异常退出切换身份。 */
+#[cfg(feature = "desktop")]
 pub(crate) fn managed() -> bool {
     os::configured() || os::present()
 }
@@ -238,6 +239,7 @@ pub(super) fn control(action: &str) -> Result<Value> {
 }
 
 /** 主窗口只能对既有服务进行启停。服务停止仍保留状态页与只读桌面诊断。 */
+#[cfg(any(feature = "desktop", test))]
 pub(super) fn route(command: &str, payload: &Value) -> Option<Result<Value>> {
     match command {
         "SERVICE_STATUS" => Some(if *payload == json!({}) {

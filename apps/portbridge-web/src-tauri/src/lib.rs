@@ -12,10 +12,17 @@ pub fn cli() -> i32 {
 }
 /** 开发者使用的同步用户态接口，不注册 WebView 命令。 */
 pub use agent::sdk;
+/* 只有桌面目标需要托盘、更新窗口和 Tauri IPC。 */
+#[cfg(feature = "desktop")]
 mod tray;
+#[cfg(any(feature = "desktop", test))]
 mod update;
+/** 公钥的来源不依赖图形界面，命令行和桌面构建都可读取。 */
+const UPDATE_PUBLIC_KEY: Option<&str> = option_env!("LENDUSB_UPDATE_PUBLIC_KEY");
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "desktop")]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "desktop")]
 use tauri::Manager;
 
 /** 前端与原生壳共享的结构化错误响应 */
@@ -40,16 +47,21 @@ pub struct RuntimeInfo {
 }
 
 /** 同一桌面进程内只允许一项硬件事务，防止重复点击并发修改同一端口。 */
+#[cfg(feature = "desktop")]
 static AGENT_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+#[cfg(feature = "desktop")]
 static TRAY_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /** 后台刷新、发现与诊断各有独立的只读通道。硬件写入始终独占且不排队。 */
+#[cfg(feature = "desktop")]
 static READ_SLOTS: [std::sync::Mutex<()>; 3] = [
     std::sync::Mutex::new(()),
     std::sync::Mutex::new(()),
     std::sync::Mutex::new(()),
 ];
+#[cfg(feature = "desktop")]
 static DISCOVERY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(feature = "desktop")]
 static DIAGNOSTIC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /** 生成用于排障关联的轻量 detail_id（不包含敏感业务载荷） */
@@ -73,6 +85,7 @@ fn contract_platform_name() -> String {
 }
 
 /** 返回当前桌面壳运行平台、透明模式支持情况及材质状态 */
+#[cfg(feature = "desktop")]
 #[tauri::command]
 fn get_runtime_info() -> RuntimeInfo {
     let has_vibrancy = cfg!(any(target_os = "macos", target_os = "windows"));
@@ -86,6 +99,7 @@ fn get_runtime_info() -> RuntimeInfo {
 }
 
 /** 设备枚举和诊断允许并读。写操作不入队，独占从预检到最终回读的整个子进程周期。 */
+#[cfg(feature = "desktop")]
 fn with_device_access<T>(
     command: &str,
     action: impl FnOnce() -> Result<T, IpcErrorPayload>,
@@ -117,6 +131,7 @@ fn with_device_access<T>(
 }
 
 /** 用嵌套调用验证锁的真实持有范围，禁止在测试中启动系统工具。 */
+#[cfg(feature = "desktop")]
 #[test]
 fn prevent_writes_during_inventory_or_diagnostics() {
     for read in ["DIAGNOSE", "EXPORT_DIAGNOSTICS", "DEVICE_LIST", "PORT_LIST"] {
@@ -139,6 +154,7 @@ fn prevent_writes_during_inventory_or_diagnostics() {
 }
 
 /** 将 I/O 放到阻塞线程池，不占用 WebView 线程，写操作不排队重放。 */
+#[cfg(feature = "desktop")]
 async fn invoke_agent(
     command: String,
     payload: serde_json::Value,
@@ -159,12 +175,14 @@ async fn invoke_agent(
 }
 
 /** 实际握手返回运行平台、主机地址和共享端、接入端的工具可用性。 */
+#[cfg(feature = "desktop")]
 #[tauri::command]
 async fn agent_ipc_status() -> Result<serde_json::Value, IpcErrorPayload> {
     invoke_agent("STATUS".into(), serde_json::json!({})).await
 }
 
 /** 仅允许本地主窗口调用，所有命令由原生 Agent 再校验。 */
+#[cfg(feature = "desktop")]
 #[tauri::command]
 async fn agent_control_call(
     window: tauri::WebviewWindow,
@@ -213,6 +231,7 @@ async fn agent_control_call(
 }
 
 /** Windows 报告保存到系统下载目录，不接收脚本传入的路径。 */
+#[cfg(feature = "desktop")]
 fn write_report(dir: &std::path::Path, report: &serde_json::Value) -> std::io::Result<String> {
     use std::io::Write;
     let nonce = getrandom::u64().map_err(|_| std::io::ErrorKind::Other)?;
@@ -232,6 +251,7 @@ fn write_report(dir: &std::path::Path, report: &serde_json::Value) -> std::io::R
 }
 
 /** 临时目录验证固定文件名、连续导出不覆盖及内容可读性。 */
+#[cfg(feature = "desktop")]
 #[test]
 fn diagnostics_export_creates_unique_json() {
     let dir = std::env::temp_dir().join(format!("pb-report-{:x}", getrandom::u64().unwrap()));
@@ -253,6 +273,7 @@ fn diagnostics_export_creates_unique_json() {
 }
 
 /** 按平台挂接原生半透明侧栏材质，失败时安全降级不影响窗口启动 */
+#[cfg(feature = "desktop")]
 fn configure_native_vibrancy(window: &tauri::WebviewWindow) {
     #[cfg(target_os = "macos")]
     {
@@ -275,6 +296,7 @@ fn configure_native_vibrancy(window: &tauri::WebviewWindow) {
 }
 
 /** 启动 Tauri v2 桌面应用运行时 */
+#[cfg(feature = "desktop")]
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(windows)]

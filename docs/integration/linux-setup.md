@@ -4,7 +4,7 @@ tags: [LendUSB, Linux, Ubuntu, USB-IP]
 project: LendUSB
 category: integration
 created: 2026-12-25
-updated: 2026-12-26
+updated: 2026-12-27
 source_repo: USB-IP
 ---
 
@@ -12,7 +12,7 @@ source_repo: USB-IP
 
 ## 首选安装方式
 
-以下步骤针对 Ubuntu 24.04 amd64。使用可信的本地构建，或在[RC1 构建记录](https://github.com/holdping/LendUSB/actions/runs/51965095818)中找到 `lendusb-ubuntu-24.04`，解压后进入安装器所在目录。ARM64 的 Debian 包校验仍待复验，详见[平台验收记录](../verification/desktop-1.0.md)。
+以下步骤针对 Ubuntu 24.04 amd64。使用可信的本地构建，或在[RC1 构建记录](https://github.com/holdping/LendUSB/actions/runs/51965095818)中找到 `lendusb-ubuntu-24.04`，解压后进入安装器所在目录。ARM64 请选用对应架构的安装包，核对[无桌面依赖检查](../troubleshooting/linux-headless-cli.md)及所选版本的[工作流结果](https://github.com/holdping/LendUSB/actions/workflows/ci.yml)。
 
 先释放设备并退出托盘。若在使用独立服务，请先停用对应实例。以普通账号运行以下命令，第一条只做检查，第二条按需请求系统授权。
 
@@ -69,7 +69,9 @@ sudo apt-get --no-remove --fix-broken install ./lendusb_1.0.0~rc.1-2_amd64.deb
 
 ## 构建
 
-从仓库根目录在 Ubuntu 24.04 原生构建环境执行。按[桌面构建步骤](../../apps/portbridge-web/README.md#开发与构建)生成 `portbridge` 和 `lendusb` 两个程序后，回到仓库根目录运行 `bash packaging/linux/build.sh` 和 `bash packaging/linux/verify.sh`。构建与核对脚本依赖 **Python 3.11+**，产物会随包写入 `/usr/share/doc/portbridge/copyright`、`/usr/share/doc/portbridge/NOTICES.txt` 与 `/usr/share/doc/portbridge/usbip/`，许可声明生成与归档核对见[许可证清单与源码交付检查](../verification/licenses.md)与[第三方组件与许可证声明](../../THIRD_PARTY_LICENSES.md)。源码和工具版本取自当前 APT 索引，构建端需要约 350 MiB 的下载量。可通过 `PORTBRIDGE_DEB_CACHE` 指向已下载的同版 Ubuntu `linux-source-6.8.0` 和 `linux-tools-6.8.0-<ABI>` 原始 DEB 目录。即使使用缓存，构建器仍会核对本机 APT 索引中的 SHA-256。输出目录为 `build/linux/`。
+从仓库根目录在 Ubuntu 24.04 原生构建环境执行。按[桌面构建步骤](../../apps/portbridge-web/README.md#开发与构建)生成 `portbridge` 后，回到仓库根目录运行 `bash packaging/linux/build.sh` 和 `bash packaging/linux/verify.sh`。构建与核对脚本依赖 **Python 3.11+**，产物会随包写入 `/usr/share/doc/portbridge/copyright`、`/usr/share/doc/portbridge/NOTICES.txt` 与 `/usr/share/doc/portbridge/usbip/`，许可声明生成与归档核对见[许可证清单与源码交付检查](../verification/licenses.md)与[第三方组件与许可证声明](../../THIRD_PARTY_LICENSES.md)。源码和工具版本取自当前 APT 索引，构建端需要约 350 MiB 的下载量。可通过 `PORTBRIDGE_DEB_CACHE` 指向已下载的同版 Ubuntu `linux-source-6.8.0` 和 `linux-tools-6.8.0-<ABI>` 原始 DEB 目录。即使使用缓存，构建器仍会核对本机 APT 索引中的 SHA-256。输出目录为 `build/linux/`。
+
+`build.sh` 默认根据 `dpkg --print-architecture` 选择 Linux 目标，使用 `--no-default-features --bin lendusb` 单独构建 CLI，再将同一份 CLI 放入两种 DEB。启用 `desktop` 的普通构建产物不能替代此步骤。若显式传入桌面程序路径，请在同一目录放置同版本且独立构建的 `lendusb`。两个入口都会检查 CLI 的架构、版本及动态依赖。
 
 ## 安装约定
 

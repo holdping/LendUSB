@@ -64,7 +64,7 @@ pub(crate) fn desktop_dir() -> io::Result<std::path::PathBuf> {
 }
 
 /** 同一用户的第二次启动只能发送唤醒信号，不能取代首个窗口。 */
-#[cfg(unix)]
+#[cfg(all(unix, feature = "desktop"))]
 pub(crate) fn desktop_lock(path: &Path) -> io::Result<std::fs::File> {
     open_lock(&path.join("desktop.lock"))
 }

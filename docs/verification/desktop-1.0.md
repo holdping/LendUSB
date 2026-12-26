@@ -4,7 +4,7 @@ tags: [LendUSB, 验收, 签名, 兼容性]
 project: LendUSB
 category: verification
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 source_repo: USB-IP
 ---
 
@@ -23,7 +23,7 @@ source_repo: USB-IP
 | Protobuf 与原生编解码 | Windows、Ubuntu | macOS 任务被取消 |
 | 桌面依赖许可、源码及签名工具测试 | Ubuntu | 未验证正式证书或分发授权 |
 
-该次运行生成了 `lendusb-ubuntu-24.04` 和 `lendusb-licenses` 两份测试产物。构建产物有保留期限。Windows 工作流运行构建与测试，安装器请按[Windows 打包说明](../integration/windows-installer.md#构建和只读验证)在本机构建。ARM64 失败原因仍需结合详细日志确认。
+该次运行生成了 `lendusb-ubuntu-24.04` 和 `lendusb-licenses` 两份测试产物。构建产物有保留期限。Windows 工作流运行构建与测试，安装器请按[Windows 打包说明](../integration/windows-installer.md#构建和只读验证)在本机构建。ARM64 在检查 `lendusb-server` 动态依赖时发现 CLI 链接了 WebKit、GTK 和 X11，详见[复现与修复](../troubleshooting/linux-headless-cli.md)。两项 macOS 任务在等待托管运行器时被取消，没有执行测试步骤。
 
 ## 候选包和升级顺序
 
@@ -73,4 +73,4 @@ Windows 文件名和服务握手保留完整候选标识。Ubuntu 实测 `dpkg` 
 
 - 前端 189 项、Windows Rust 103 项、Ubuntu Rust 100 项、Python 54 项、发行与签名检查 25 项、Linux 打包测试 15 项。类型、构建、格式、Clippy 和 [0.9 验证流程](desktop-0.9.md)中的发行检查通过。仅测试入口增加跨版本对端版本参数，不影响候选程序。
 - 正式发布前仍需确定发布身份和更新公钥，重建并检查正式签名，独立完成安全审计和离线分发授权。
-- 独立硬件、Windows 服务无人登录、真实 NAS 启停、驱动升级及卸载、实物拔插和断网各 30 轮、72 小时持续运行仍待实测。macOS 和 ARM64 尚未通过本轮完整验证。
+- 独立硬件、Windows 服务无人登录、真实 NAS 启停、驱动升级及卸载、实物拔插和断网各 30 轮、72 小时持续运行仍待实测。各平台的实际构建结果以[对应提交的 CI 记录](https://github.com/holdping/LendUSB/actions/workflows/ci.yml)为准。

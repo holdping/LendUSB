@@ -82,7 +82,7 @@ These RC1 screenshots follow one simulated serial board from host A to client B.
 | --- | --- | --- |
 | Windows x64, build 18362 or later | Host via `usbipd-win`, client via `usbip-win2`, optional Windows service | Desktop build and installer preflight passed. RC1 service registration and hardware endurance tests are pending |
 | Ubuntu 24.04 amd64 | Host via `usbip-host`, client via `vhci-hcd`, optional systemd service | Desktop and headless packages, isolated processes and simulated transfers tested |
-| Ubuntu 24.04 arm64 | Packaging scripts support the architecture | [Debian package verification failed in the first CI run](https://github.com/holdping/LendUSB/actions/runs/51965095818/job/160667059010). Retest pending |
+| Ubuntu 24.04 arm64 | Packaging scripts support the architecture | [Headless package checks](docs/troubleshooting/linux-headless-cli.md). Physical driver tests are pending |
 | macOS on Apple Silicon | Discovery, pairing, enumeration and userspace Rust SDK preview | No OS-level virtual USB attachment. Hardware verification pending |
 | Linux NAS | Optional headless package or Compose with host USB/IP support | Isolated container startup and recovery tested. Physical NAS drivers remain unverified |
 
@@ -224,8 +224,8 @@ cargo test --manifest-path sdk/rust/control_plane_codec/Cargo.toml --all-targets
 
 [GitHub Actions](https://github.com/holdping/LendUSB/actions/workflows/ci.yml) runs [checks](.github/workflows/ci.yml) for notices, signature tooling, generated code and two platform matrices.
 
-- **Desktop matrix**: `windows-2025`, `ubuntu-24.04`, `ubuntu-24.04-arm`, and `macos-15` (UI tests, Rust `fmt`/`test`/`clippy`/release build, plus Linux `.deb` build & dry-run apt verification).
-- **Codec compatibility matrix**: `ubuntu-24.04`, `windows-2025`, and `macos-15` (Protobuf descriptor diff check, generated Python/Rust/`protobuf-c` cross-verification against handwritten codecs, C99 CMake tests, and Python unit tests).
+- **Desktop matrix**: `windows-2025`, `ubuntu-24.04`, `ubuntu-24.04-arm`, and `macos-26` (UI tests, Rust `fmt`/`test`/`clippy`/release build, plus Linux `.deb` build & dry-run apt verification).
+- **Codec compatibility matrix**: `ubuntu-24.04`, `windows-2025`, and `macos-26` (Protobuf descriptor diff check, generated Python/Rust/`protobuf-c` cross-verification against handwritten codecs, C99 CMake tests, and Python unit tests).
 
 ## Repository Structure
 

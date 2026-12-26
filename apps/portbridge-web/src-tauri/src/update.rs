@@ -137,7 +137,7 @@ fn verified_digest(file: fs::File, dir: &Path, name: &str) -> Option<String> {
 }
 
 /** 公钥只随构建注入，不从更新目录、旁置清单或 IPC 读取。 */
-pub(crate) const PUBLISHER: Option<&str> = option_env!("LENDUSB_UPDATE_PUBLIC_KEY");
+use crate::UPDATE_PUBLIC_KEY as PUBLISHER;
 
 /** 用固定长度的公钥验证签名，文件名绑定平台与版本，摘要绑定实际读取的包和说明原文。 */
 fn publisher_status(

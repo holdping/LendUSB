@@ -455,6 +455,7 @@ pub(super) use bridge::connect;
 pub(super) use center::{cancel_recovery, poll_automation, recover};
 
 /** 在受管模式也只操作当前桌面用户的自启动项，禁止写服务账户的登录配置。 */
+#[cfg(feature = "desktop")]
 pub(super) fn desktop_startup(change: Option<bool>) -> Result<Value> {
     let actual = startup(change)?;
     if change.is_some_and(|wanted| wanted != actual) {

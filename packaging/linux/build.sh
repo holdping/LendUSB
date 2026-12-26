@@ -5,23 +5,38 @@ set -euo pipefail
 umask 022
 cd "$(dirname "$0")/../.."
 src=apps/portbridge-web/src-tauri
-bin=${1:-${CARGO_TARGET_DIR:-$src/target}/release/portbridge}
+target_dir=${CARGO_TARGET_DIR:-$src/target}
+bin=${1:-$target_dir/release/portbridge}
 version=$(python3 -c 'import json; print(json.load(open("apps/portbridge-web/package.json"))["version"])')
 # Debian 使用波浪号将候选版排在同号正式版之前，避免升级时被识别为降级。
 # 应用版本和本机服务握手仍保留完整的语义版本。
 revision="${version/-rc./~rc.}-2"
 arch=$(dpkg --print-architecture)
 case "$arch" in
-  amd64) machine='Advanced Micro Devices X86-64' ;;
-  arm64) machine=AArch64 ;;
+  amd64) machine='Advanced Micro Devices X86-64'; target=x86_64-unknown-linux-gnu ;;
+  arm64) machine=AArch64; target=aarch64-unknown-linux-gnu ;;
   *) exit 2 ;;
 esac
 export LC_ALL=C
 readelf -h "$bin" | grep -F "$machine" >/dev/null
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
-# 保持 CLI 与桌面版本一致。无头版本不得依赖 WebKit 或 GTK。
-cli="$(dirname "$bin")/lendusb"
+# 显式传入预构建程序时仍读取其同目录的配套 CLI。
+# 默认用独立目标目录构建，避免拿到启用 Tauri 特性的同名二进制。
+if [[ -n ${1:-} ]]; then
+    cli="$(dirname "$bin")/lendusb"
+else
+    cargo build --manifest-path "$src/Cargo.toml" --release --locked \
+        --target-dir "$target_dir" --target "$target" --no-default-features --bin lendusb
+    cli="$target_dir/$target/release/lendusb"
+fi
+readelf -h "$cli" | grep -F "$machine" >/dev/null
+# 两个安装包共用一个 CLI，发现缺库或图形依赖时在生成归档之前失败。
+ldd "$cli" > "$stage/cli-libs"
+if grep -Ei 'not found|webkit|gtk|libX11' "$stage/cli-libs"; then
+    echo "CLI 依赖异常，请使用 --no-default-features --bin lendusb 重新构建" >&2
+    exit 1
+fi
 test "$("$cli" --version)" = "$version"
 install -Dm755 "$cli" "$stage/usr/bin/lendusb"
 strip --strip-unneeded "$stage/usr/bin/lendusb"
