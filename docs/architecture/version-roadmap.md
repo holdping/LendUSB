@@ -19,7 +19,7 @@ source_repo: USB-IP
 | 后续版本，低优先级 | 跨网直连与性能 | P2P 直连、NAT 穿透、性能优化。具体版本待定。 |
 
 > [!NOTE]
-> 0.9.0 已完成本地验收并提交，实际覆盖见[验收记录](../verification/desktop-0.9.md)。已有的[受限断网恢复](../api/desktop-0.5.md)只处理特定条件下的意外中断。[直连与中继互通](../api/desktop-0.7.md)已用 Windows 和 WSL Ubuntu 双向读取模拟 USB 描述符，跨公网和物理设备需独立验证。
+> 1.0.0-rc.1 已进入候选验收，见[当前测试矩阵](../verification/desktop-1.0.md)。后台服务和无桌面部署的本地验证见[0.9.0 验收记录](../verification/desktop-0.9.md)。已有的[受限断网恢复](../api/desktop-0.5.md)只处理特定条件下的意外中断。[直连与中继互通](../api/desktop-0.7.md)已用 Windows 和 WSL Ubuntu 双向读取模拟 USB 描述符，跨公网和物理设备需独立验证。
 
 ## 0.8.0 智能连接与设备管理
 

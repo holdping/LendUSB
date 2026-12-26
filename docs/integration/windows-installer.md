@@ -10,18 +10,28 @@ source_repo: USB-IP
 
 # 安装 LendUSB 和 USB 驱动
 
-从 0.3.0 开始，更新前请右键托盘图标选择“退出 LendUSB”（旧版为“退出 PortBridge”）。如需停止共享或断开接入，请在退出前单独操作。安装器先用进度条显示文件校验和所选缺失组件的安装步骤，再显示应用文件的复制进度。原厂安装程序执行期间保持在当前步骤，完成并复查后才前进。已安装的驱动不重复计入。
+本页适用于 [1.0.0-rc.1 候选包](../verification/desktop-1.0.md)。当前 Windows 安装器未使用正式证书，请使用可信的本机构建。原厂驱动的签名不能证明外层安装器的来源。
 
-在两台 Windows x64 电脑上分别以管理员身份运行安装包。请提前保存工作并关闭串口监视器和烧录工具，安装虚拟 USB 驱动可能导致 USB 设备短暂断开。
+## 升级或卸载前
+
+1. 先在接入端停止读写并断开设备，再在共享端停止共享。右键托盘图标选择「退出 LendUSB」。
+2. 若曾注册后台服务，请在原安装目录打开管理员 PowerShell，执行 `.\lendusb.exe service remove`。安装器会阻止在服务仍登记时覆盖或卸载程序。移除登记会保留服务身份库。
+3. 升级完成后如需继续开机运行，在默认安装目录执行 `.\lendusb.exe service install`，再运行 `.\lendusb.exe service status --json` 查看 `data.running`。首次从桌面模式切换到服务模式需要重新配对。
+
+## 安装包选择
+
+在两台 Windows x64 电脑上分别以管理员身份运行安装包。请提前保存工作并关闭串口监视器和烧录工具，安装虚拟 USB 驱动可能导致 USB 设备短暂断开。向导会先显示缺失组件的校验和安装进度，再显示应用文件的复制进度。
 
 | 版本 | 文件 | 缺少组件时的行为 |
 | --- | --- | --- |
-| 在线标准版 | `LendUSB-Setup-0.6.0-x64.exe` 或同内容的 `LendUSB-Setup-x64.exe` | 通过 HTTPS 从原厂获取选中的驱动安装程序，WebView2 使用微软联网引导程序 |
-| 离线完整版 | `LendUSB-Setup-0.6.0-x64-Offline.exe` | 从 EXE 内取出所需原厂安装程序，WebView2 使用 Evergreen x64 独立安装程序，校验失败即停止 |
+| 在线标准版 | `LendUSB-Setup-1.0.0-rc.1-x64.exe` 或同内容的 `LendUSB-Setup-x64.exe` | 通过 HTTPS 从原厂获取选中的驱动安装程序，WebView2 使用微软联网引导程序 |
+| 离线完整版 | `LendUSB-Setup-1.0.0-rc.1-x64-Offline.exe` | 从 EXE 内取出所需原厂安装程序，WebView2 使用 Evergreen x64 独立安装程序，校验失败即停止 |
 
-离线完整版目前仅供本地验收。安装时无需读取旁置 ZIP。分发时须将同版本 `LendUSB-0.6.0-x64-Offline-Sources.zip` 与安装包配套交付，并完成[商发检查](../verification/licenses.md)。两版共用升级身份、角色选择和卸载记录。
+离线完整版仅供本地验收，候选版本不能通过商发检查。安装时无需读取旁置 ZIP。构建时会同时生成 `LendUSB-1.0.0-rc.1-x64-Offline-Sources.zip`。正式分发需要配套交付对应版本的源码并通过[商发检查](../verification/licenses.md)。两版共用升级身份、角色选择和卸载记录。
 
 ## 选择安装位置
+
+桌面模式可以自选目录。需要使用 [Windows 后台服务](../api/desktop-0.9.md#windows-服务)时，请使用默认的 `Program Files\LendUSB` 目录。可执行文件分别是桌面入口 `portbridge.exe` 和命令行工具 `lendusb.exe`。
 
 1. 首次安装默认使用 `C:\Program Files\LendUSB`，升级沿用已有路径和 `AppId`。在“选择安装位置”页面点击“浏览”，也可以直接输入完整的本机文件夹路径，例如 `D:\应用程序\USB 工具\LendUSB`。支持中文和空格，不接受盘符根目录、网络驱动器或 UNC 共享路径。
 2. 点击“下一步”选择这台电脑的用途。如果要修改目录，点“上一步”。桌面和开始菜单快捷方式会指向所选文件夹下的 `portbridge.exe`（兼容保留原可执行文件名）。随包许可证（`LendUSB-MIT.txt`、`NOTICES.txt`）也保存在该文件夹中。
@@ -39,7 +49,7 @@ source_repo: USB-IP
 确认角色后按向导提示继续。如果提示重启，保存工作并手动重启 Windows。安装器会创建桌面和开始菜单快捷方式。启动 LendUSB，打开“运行状态”，然后按[双机快速开始](../ui/quickstart-flow.md)连接。
 
 > [!warning] 共享范围和系统变更
-> 0.4.0 勾选共享时会先阻止外部 TCP 3240 直连，专用和域网络通过 TCP 43241 使用配对与加密通道。原厂 MSI 和旧绑定仍保留。此变化可能中断 WSL 和旧版原生客户端。请先停止使用旧连接，两台 Windows 都要升级。卸载时保留阻断规则，详情见[安全安装与验收](windows-secure-install.md)。
+> 勾选共享时会先阻止外部 TCP 3240 直连，专用和域网络通过 TCP 43241 使用配对与加密通道。原厂 MSI 和旧绑定仍保留。此变化可能中断 WSL 和旧版原生客户端。请先停止使用旧连接，两台 Windows 都要升级。卸载时保留阻断规则，详情见[安全安装与验收](windows-secure-install.md)。
 >
 > 两版都在执行安装命令前校验 SHA-256。接入端原厂安装器包含微软 VC++ 运行库。用标准版断网部署时，需预装所选角色组件和机器级 [WebView2](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution)。离线版不依赖 LendUSB 下载，也不承诺阻止系统证书查询、微软诊断或后续更新。请勿将构建缓存打包分发。仅支持原生 x64，Windows 版本门槛为 10.0.18362，具体设备兼容性仍取决于系统和驱动。
 
@@ -80,13 +90,13 @@ powershell.exe -NoProfile -File packaging/windows/Verify.ps1 -Edition Offline
 | 入口 | 参数和预期结果 |
 | --- | --- |
 | `Build.ps1` | `-Edition Online` 为默认值，在 `build/windows/` 输出固定名和版本名两份 EXE。`-Edition Offline` 在 `build/windows/offline-candidate/` 输出带版本的离线 EXE、配套源码 ZIP、两份 `.sha256` 和声明。成功返回 0，校验或构建失败时返回非零。 |
-| `Build.ps1 -UseExistingApp -Offline` | 前者复用已有应用，后者禁止下载打包材料。缓存齐全后加 `-Edition Offline` 即可离线重打完整版。单独使用 `-Offline` 仍生成标准版。 |
+| `Build.ps1 -UseExistingApp -Offline` | 前者复用已构建的同版本 x64 桌面程序和 CLI，后者禁止下载打包材料。缓存齐全后加 `-Edition Offline` 即可离线重打完整版。单独使用 `-Offline` 仍生成标准版。 |
 | `Verify.ps1` | 在管理员 PowerShell 中运行，默认 `-Edition Online`。`-Edition Offline` 还会核对内嵌文件、声明和源码 ZIP，需要保留本次构建缓存。核对外层摘要并执行四种选择的只读预检。未安装过 LendUSB（或旧版 PortBridge）时额外验证首次启动默认双选。全部通过返回 0，失败时保留诊断日志。检查文件、服务登记、哈希和选择逻辑，不验证真实驱动加载。 |
 | `LendUSB-Setup-x64.exe /CHECKONLY=1 /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="check.log"` | 仅解包校验并输出计划。`/TASKS="share,connect"` 可选择组件。检查在写入之前主动停止，预期为 [Inno Setup 返回码 7](https://jrsoftware.org/ishelp/topic_setupexitcodes.htm)，还必须有 `PB:CHECK:OK` 日志且无 `PB:EXEC:` 或 `PB:DOWNLOAD:`。外层静默模式只用于检查。 |
 
 `PB:PLAN` 的 `reuse` 表示复用，`install` 表示待安装，`repair` 表示需先修复，`off` 表示未选。`PB:PATH:OK` 表示路径回归样本通过。请用 `PB:PLAN` 判断当前电脑实际探测结果。内层成功返回码只接受 0 和 3010。后者表示需要重启。驱动程序安装结束后再次检查程序和服务登记。
 
-只读自检的 `PB:PROGRESS:OK` 覆盖仅校验、安装一项、两项和三项依赖时的步骤数。`PB:INSTANCE:OK` 核对运行事件存在与释放后的判断。交互安装会先检查当前 Windows 会话的 0.3.0 托盘实例，提示退出后再试。更新 0.2.0 或更早的版本时，请先关闭旧程序。验收真实进度显示还需要在测试电脑上交互安装。
+只读自检的 `PB:PROGRESS:OK` 覆盖仅校验、安装一项、两项和三项依赖时的步骤数。`PB:INSTANCE:OK` 核对运行事件存在与释放后的判断。交互安装会检查当前 Windows 会话的托盘实例，提示退出后再试。更新 0.2.0 或更早的版本时，请先关闭旧程序。验收真实进度显示还需要在测试电脑上交互安装。
 
 目录回归会在只读模式下传入带中文和空格的本机目录，核对向导实际经过的选择页与最终应用目录一致，并检查目标目录没有被创建。测试日志中的 `PB:DIR:SELECTED`、`PB:DIR:RESOLVED` 只在预检中记录。对外分享日志前请隐去本地路径。
 

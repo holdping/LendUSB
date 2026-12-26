@@ -8,7 +8,7 @@ tags:
 project: LendUSB
 category: architecture
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -16,7 +16,13 @@ source_repo: USB-IP
 
 ## 文档状态
 
-本方案当前统一命名为 **LendUSB**（原功能名 **USB Bridge**，原桌面控制台工作代号 **PortBridge**；仓库目录与既有协议/工具兼容标识按兼容约束保留）。
+[查看可导出的 HTML 架构图](usb-bridge-architecture.html) · [查看 RC1 实测范围](../verification/desktop-1.0.md)
+
+![LendUSB 共享端、接入端、局域网发现、直连与自建中继](../assets/lendusb-architecture.png)
+
+图示为 **1.0.0-rc.1 的桌面透明接入路径**。桌面与 CLI 使用本机 Agent，Windows 和 Linux 可选[后台服务](../api/desktop-0.9.md)。跨网络路径见[中继协议](../api/desktop-0.7.md)。用户态 SDK 通过授权通道直接访问设备，不创建虚拟 USB 总线。
+
+以下保留早期设计基线，用于说明架构取舍。租约、接口级共享和等时传输等设计目标不能作为当前可用性承诺。
 
 | 项目 | 内容 |
 |---|---|
@@ -62,7 +68,7 @@ LendUSB 让用户把一台电脑上的 USB 设备授权给另一台电脑使用�
 
 每台电脑只运行一个 `usbbridge-agent` 实例。控制台和 SDK 通过本地 IPC 访问 Agent，不能直接操作远端网络接口。
 
-## 3. 总体架构
+## 3. 总体架构（设计基线）
 
 ```mermaid
 flowchart LR

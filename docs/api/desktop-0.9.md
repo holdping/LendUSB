@@ -115,10 +115,10 @@ Set-Location "$env:ProgramFiles\LendUSB"
 
 首轮目标为 Ubuntu 24.04 amd64，要求 glibc 2.39 或更新版本、systemd、Python 3.10 或更新版本，以及匹配内核的 USB/IP 模块。其他 Debian 系、NAS 厂商内核和 arm64 需要单独验证。缺少模块或不允许 systemd 时不能直接使用本方案。桌面包和无桌面包二选一。无桌面包内置相同的 USB/IP 工具及宿主驱动代理。
 
-以需要共享的普通用户登录，确认没有运行中的 LendUSB。以下示例只配置共享端。配置角色和开机服务需要管理员权限。
+以需要共享的普通用户登录，确认没有运行中的 LendUSB。以下示例使用 [1.0.0-rc.1 安装包](../integration/linux-setup.md)，只配置共享端。配置角色和开机服务需要管理员权限。
 
 ```bash
-sudo apt install ./lendusb-server_0.9.0-2_amd64.deb
+sudo apt install ./lendusb-server_1.0.0~rc.1-2_amd64.deb
 sudo env PKEXEC_UID="$(id -u)" /usr/lib/portbridge/configure share
 sudo systemctl enable --now "lendusb@$(id -u).service"
 lendusb service status --json

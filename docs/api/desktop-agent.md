@@ -4,7 +4,7 @@ tags: [USB, desktop, IPC, LendUSB]
 project: LendUSB
 category: api
 created: 2026-12-24
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -12,7 +12,7 @@ source_repo: USB-IP
 
 ## v1 验收约定
 
-本文记录 `d055c4e` 的初版入口。Windows 扩展见 [0.4 安全共享](desktop-0.4.md) 和 [0.5 收藏、传输监控与受限恢复](desktop-0.5.md)。范围为 Tauri 网关、独立子进程、桌面交互及本地测试。Agent 以当前用户身份执行原生 USB/IP 工具。无自动提权、驱动安装、远端管理服务、模拟数据回退或跨 Agent 租约。既有控制面 Protobuf 定义保持不变。
+本文记录 `1320378` 的初版入口。Windows 扩展见 [0.4 安全共享](desktop-0.4.md) 和 [0.5 收藏、传输监控与受限恢复](desktop-0.5.md)。范围为 Tauri 网关、独立子进程、桌面交互及本地测试。Agent 以当前用户身份执行原生 USB/IP 工具。无自动提权、驱动安装、远端管理服务、模拟数据回退或跨 Agent 租约。既有控制面 Protobuf 定义保持不变。
 
 - 默认读取操作系统状态。浏览器和缺失工具显示具体限制，不产生示例设备。
 - 桌面写操作必须先由用户确认，Agent 按实际身份、状态和设备准入规则再检查。禁止强制抢占，禁止 Windows 端口 0 及整批断开。

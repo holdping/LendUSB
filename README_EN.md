@@ -7,6 +7,7 @@
   </p>
   <p>
     <img src="https://img.shields.io/badge/version-1.0.0--rc.1-2563eb?style=flat-square" alt="Version 1.0.0-rc.1" />
+    <a href="https://github.com/holdping/LendUSB/actions/workflows/ci.yml"><img src="https://github.com/holdping/LendUSB/actions/workflows/ci.yml/badge.svg?branch=master" alt="LendUSB CI" /></a>
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0f766e?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/desktop-Tauri%202%20%2B%20Rust%20%2B%20React%2019-ea580c?style=flat-square" alt="Desktop Stack" />
     <img src="https://img.shields.io/badge/protocol-Protobuf%20v3%20%2B%20TLS%201.3-7c3aed?style=flat-square" alt="Protocol" />
@@ -30,181 +31,133 @@
 
 ---
 
-**LendUSB** (formerly **PortBridge / USB Bridge**) is a cross-platform encrypted USB sharing desktop application, control-plane protocol suite, and multi-language SDK for direct LAN connections and optional self-hosted relaying.
+**LendUSB** lets you use a USB device plugged into another computer. Leave a development board on a Windows test bench and open its serial port from an Ubuntu laptop. Connect directly on a LAN or use a [self-hosted relay](docs/api/desktop-0.7.md) across networks.
 
-Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer authentication, per-device authorization, or host port isolation. LendUSB builds on top of native USB/IP drivers with a **resident security agent, explicit pairing & per-device approval workflow, mutual TLS 1.3 tunneling, a userspace Rust USB SDK, and a frozen cross-language Protobuf control plane**—making it safer and more practical to lend serial debuggers, dev boards, gamepads, printers, and other USB peripherals across LAN machines.
+> [!IMPORTANT]
+> **Version 1.0.0-rc.1 is a release candidate for testing.** The [GitHub repository](https://github.com/holdping/LendUSB) hosts the source. No production-signed installer has been released. RC1 has no embedded production update key. See the [signature guide](docs/api/desktop-1.0.md) and [verification report](docs/verification/desktop-1.0.md).
 
-> [!NOTE]
-> **LendUSB 1.0.0-rc.1 is a local release candidate.** The About panel checks the file digest and publisher signature of stable installers in Downloads separately. This build has no production code signature or embedded production update key. The rehearsal used a disposable test key. See the [verification guide](docs/api/desktop-1.0.md), [test results](docs/verification/desktop-1.0.md) and [optional service setup](docs/api/desktop-0.9.md).
+**Start here**　[Two-computer walkthrough](docs/ui/quickstart-flow.md) · [Windows setup](docs/integration/windows-installer.md) · [Ubuntu setup](docs/integration/linux-setup.md) · [Service and CLI](docs/api/desktop-0.9.md)
 
 ## Screenshots
 
-These screenshots show LendUSB 0.6.0 with simulated devices and connection data.
+These RC1 screenshots follow one simulated serial board from host A to client B. All addresses and device details are examples. Only computer fingerprints are masked. Select an image to enlarge it.
 
 <table>
   <tr>
-    <td width="50%">
-      <img src="docs/assets/screenshots/portbridge-discovery.png" alt="Cross-platform LAN discovery" />
-      <p align="center"><sub><strong>Cross-Platform LAN Discovery (v0.6.0)</strong>: Platform/architecture detection (Windows, Linux, ARM64, macOS) and legacy compatibility alerts</sub></p>
+    <td width="50%" valign="top">
+      <strong>1　Choose a device on A</strong>
+      <p>Check the model and USB port, then start sharing.</p>
+      <a href="docs/assets/screenshots/portbridge-share.png"><img src="docs/assets/screenshots/portbridge-share.png" alt="Host A selects a CH340 serial board in the local device list" /></a>
     </td>
-    <td width="50%">
-      <img src="docs/assets/screenshots/portbridge-security.png" alt="Security management and approval" />
-      <p align="center"><sub><strong>Security &amp; Per-Device Approval</strong>: 6-digit SPAKE2 pairing code, per-device approval (Once / Always), and trusted peers</sub></p>
+    <td width="50%" valign="top">
+      <strong>2　Request the device from B</strong>
+      <p>Pair with A, select the board and choose Connect.</p>
+      <a href="docs/assets/screenshots/portbridge-discovery.png"><img src="docs/assets/screenshots/portbridge-discovery.png" alt="Client B selects the board on port 3-2 from three remote devices" /></a>
     </td>
   </tr>
   <tr>
-    <td width="50%">
-      <img src="docs/assets/screenshots/portbridge-connected.png" alt="Connected devices and transfer metrics" />
-      <p align="center"><sub><strong>Connected Devices &amp; Transfer Monitor</strong>: Live RX/TX throughput, TLS encryption state, TCP RTT, favorites &amp; auto-recovery</sub></p>
+    <td width="50%" valign="top">
+      <strong>3　Approve access on A</strong>
+      <p>Check the computer and device, then grant one-time or persistent access.</p>
+      <a href="docs/assets/screenshots/portbridge-security.png"><img src="docs/assets/screenshots/portbridge-security.png" alt="Access request with a countdown and masked computer fingerprints" /></a>
     </td>
-    <td width="50%">
-      <img src="docs/assets/screenshots/portbridge-status-dark.png" alt="Dark mode and Linux role setup" />
-      <p align="center"><sub><strong>Dark Mode &amp; Runtime Diagnostics (v0.6.0)</strong>: Read-only environment check, Linux polkit role setup &amp; redacted report export</sub></p>
+    <td width="50%" valign="top">
+      <strong>4　Verify the session on B</strong>
+      <p>Check the virtual port, throughput, connection path and latency.</p>
+      <a href="docs/assets/screenshots/portbridge-connected.png"><img src="docs/assets/screenshots/portbridge-connected.png" alt="Serial board on an encrypted direct connection with transfer and recovery details" /></a>
     </td>
   </tr>
 </table>
 
 ## Key Features
 
-- **Remote computers** — Configure both desktops with the same relay address and deployment key under Security → Settings. Send a single-use invitation valid for 120 seconds, then select the paired computer to browse devices. Attachment still requires device approval. The desktop tries a direct connection first and shows the active route and USB request latency. [Deployment and IPC reference](docs/api/desktop-0.7.md) (Chinese).
-
-- **Encrypted Sharing Without Plaintext Exposure**
-  - First-time LAN pairing via a 6-digit SPAKE2 code, followed by self-signed mutual TLS 1.3 tunneling over TCP `43241`. Native plaintext TCP `3240` is never exposed to the LAN.
-  - Paired peers may enumerate available devices, while actual attachment requires explicit per-device host approval ("Once" or "Always") with countdown continuation.
-  - Linux hosts run each import inside an isolated network namespace with a private `usbipd`; Windows hosts apply external TCP `3240` firewall isolation during installation.
-- **Desktop Experience Built for Daily Use (LendUSB)**
-  - Automatic LAN discovery (UDP `43240`) and direct private IPv4 entry with peer platform, CPU architecture, and version compatibility hints.
-  - Persistent favorites across restarts, system tray quick actions, live throughput/cumulative traffic/RTT telemetry, and one-click reconnect after voluntary disconnect.
-  - Opt-in network drop auto-recovery (disabled by default; requires both peers upgraded, "Always allow" active, and explicit per-device opt-in) plus one-click redacted diagnostic JSON export (`LendUSB-diagnostics-*.json`).
-- **Dual Access Modes: Transparent Virtual Bus + Userspace SDK**
-  - **Transparent Mode (Windows / Linux)**: Integrates with `usbipd-win`, `usbip-win2`, and Linux kernel `usbip-host` / `vhci-hcd` so the client OS loads standard device drivers seamlessly.
-  - **Userspace SDK Mode (Rust, including macOS target)**: `portbridge_lib::sdk` enables direct Control, Bulk, and Interrupt transfers against authorized remote devices without installing virtual USB kernel drivers.
-- **Frozen Protocol & Cross-Language Codecs**
-  - Frozen `schemas/control-plane.proto` backed by zero-external-generator reference codecs in Python, no-alloc C99 (embedded SDK), and pure-std Rust, continuously verified against shared wire fixtures in CI.
+- **Per-device access.** Pair once to browse shared devices. The host can ask every time, always allow or deny each computer and device combination.
+- **Device center.** Browse local, remote, saved and connected devices. Assign aliases, pin devices, run batch operations or reconnect from the same page.
+- **Optional automation.** The host can enable [unattended sharing](docs/api/desktop-0.9.md) for eligible devices. The client separately controls [startup connections, availability triggers and recovery](docs/api/desktop-0.8.md) for each favorite.
+- **Diagnostics.** Inspect drivers, isolation and service status, or export a redacted report. The About panel checks local Downloads for stable installers without downloading or running them.
 
 ## Platform Support & Status
 
-| Platform | Host (Share) | Client (Connect) | Distribution | Verification Status | Notes |
-| :--- | :---: | :---: | :--- | :--- | :--- |
-| **Windows x64** (`10.0.18362+`) | Transparent (`usbipd-win`) | Transparent (`usbip-win2`) | Online / offline (local testing) / portable app | 0.5.0 dual-machine hardware verified; 0.6.0 simulated interop passing | Both installers verify dependencies and isolate TCP 3240 |
-| **Ubuntu 24.04** (`amd64` / `arm64`) | Transparent (`usbip-host`) | Transparent (`vhci-hcd`) | `.deb` package / self-contained installer | 0.6.0 build, package checks, isolated service & simulated interop passing; physical USB pending | On-demand `polkit` role setup and per-import netns isolation |
-| **macOS** (`Apple Silicon`) | Not yet supported | Userspace Rust SDK (preview) | Build from source | Included in `macos-15` CI matrix; real hardware pending | Desktop UI supports discovery, pairing & enumeration; no transparent virtual mount |
-| **Embedded / Protocol Stack** | — | C99 state machine / multi-language codecs | CMake / Cargo / Python | Verified in `ubuntu` / `windows` / `macos` CI | Zero heap allocation, caller-owned buffers, shared Protobuf wire fixtures |
+| Platform | Capabilities | Verification scope |
+| --- | --- | --- |
+| Windows x64, build 18362 or later | Host via `usbipd-win`, client via `usbip-win2`, optional Windows service | Desktop build and installer preflight passed. RC1 service registration and hardware endurance tests are pending |
+| Ubuntu 24.04 amd64 | Host via `usbip-host`, client via `vhci-hcd`, optional systemd service | Desktop and headless packages, isolated processes and simulated transfers tested |
+| Ubuntu 24.04 arm64 | Packaging scripts support the architecture | [Debian package verification failed in the first CI run](https://github.com/holdping/LendUSB/actions/runs/51965095818/job/160667059010). Retest pending |
+| macOS on Apple Silicon | Discovery, pairing, enumeration and userspace Rust SDK preview | No OS-level virtual USB attachment. Hardware verification pending |
+| Linux NAS | Optional headless package or Compose with host USB/IP support | Isolated container startup and recovery tested. Physical NAS drivers remain unverified |
+
+The [compatibility matrix](docs/verification/desktop-1.0.md#兼容性矩阵) covers 12 simulated transfers between Windows and Ubuntu using RC1 and 0.9.0 in both directions, directly and via a relay. Physical device compatibility depends on drivers and network conditions.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph Host["Host Machine (Sharing)"]
-        HUI["LendUSB Desktop UI"]
-        HAgent["Resident Security Agent<br/>Pairing / Approval / Lease"]
-        HIso["Isolated Import Layer<br/>Win Firewall Isolation / Linux netns"]
-        HDrv["Native Host Driver<br/>usbipd-win / usbip-host"]
-        HDev["Physical USB Device"]
-        HUI -->|"Local IPC"| HAgent
-        HAgent -->|"Verified Forward"| HIso
-        HIso --> HDrv
-        HDrv --> HDev
-    end
+[![LendUSB architecture showing host and client drivers, local discovery, encrypted direct communication and an optional relay](docs/assets/lendusb-architecture.png)](docs/architecture/usb-bridge-architecture.html)
 
-    subgraph LAN["Trusted LAN / Private Network"]
-        Disc["UDP 43240<br/>PB-LAN3 LAN Discovery"]
-        Tls["TCP 43241<br/>SPAKE2 Pairing + mTLS 1.3"]
-    end
+[Full-size diagram](docs/assets/lendusb-architecture.png) · [HTML diagram with export controls](docs/architecture/usb-bridge-architecture.html) · [Design notes](docs/architecture/usb-bridge-design.md)
 
-    subgraph Client["Client Machine (Connecting)"]
-        CUI["LendUSB Desktop UI"]
-        CAgent["Resident Security Agent<br/>Favorites / Telemetry / Recovery"]
-        CDrv["Transparent Mode<br/>usbip-win2 / vhci-hcd"]
-        CSdk["Userspace Rust SDK<br/>portbridge_lib::sdk"]
-        CApp["OS Apps / Serial Tools / Custom Apps"]
-        CUI -->|"Local IPC"| CAgent
-        CAgent -->|"Loopback Proxy"| CDrv
-        CDrv --> CApp
-        CSdk --> CApp
-    end
+Download the HTML file and open it in a browser. Use the **⋯** menu to copy the diagram or export PNG and PDF files. The diagram works offline. Exporting requires the external scripts to load.
 
-    HAgent <--> Disc
-    Disc <--> CAgent
-    HAgent <--> Tls
-    Tls <--> CAgent
-    Tls <-->|"Driverless Access"| CSdk
-```
-
-- **Ports & Trust Boundaries**: UDP `43240` is scoped to directly attached private subnets for discovery only and never establishes trust. All pairing, device listing, approvals, and USB transfers run over mutual TLS 1.3 on TCP `43241`.
-- **Least Privilege**: The desktop WebView never invokes external driver binaries directly; all hardware operations pass through the resident Agent with identity, port ownership, and explicit user confirmation checks.
+| Channel | Purpose |
+| --- | --- |
+| UDP `43240` | Discover computers on the local subnet. Pairing and authentication establish identity |
+| TCP `43241` | Pair on the LAN and establish direct connections. Paired peers use mutual TLS 1.3 for USB data |
+| TCP `43242` | Default port of the optional self-hosted relay. Both agents connect outbound. The host controls device access |
+| TCP `3240` | Native USB/IP stays isolated by Windows firewall rules or a private network namespace on Linux |
 
 ## Quick Start
 
-### 1. Install the Desktop App
+### 1. Prepare both computers
 
-#### Windows x64
+Enable sharing on **host A**, where the device is plugged in, and client access on **computer B**, where you want to use it. The operating systems can differ. Start with an idle USB serial board or a gamepad.
 
-Run the x64 installer as an administrator on both machines. Select Share, Connect, or both. Both editions use the same upgrade and uninstall records.
+**Windows x64.** Follow the [Windows installation guide](docs/integration/windows-installer.md) to build or obtain a trusted copy of `LendUSB-Setup-1.0.0-rc.1-x64.exe`. Select the roles and restart if prompted. The offline bundle is for local testing only.
 
-- **Online standard** `LendUSB-Setup-1.0.0-rc.1-x64.exe` (also `LendUSB-Setup-x64.exe`) downloads missing components from their publishers.
-- **Offline full** `LendUSB-Setup-1.0.0-rc.1-x64-Offline.exe` includes both driver installers and the standalone WebView2 x64 installer. This build is for local testing only. Redistribution rights and a clean offline installation still need verification.
-
-- **Host** installs `usbipd-win` and blocks external TCP `3240` traffic.
-- **Client** installs `usbip-win2` virtual USB drivers and required runtimes.
-- See [Windows Installer](docs/integration/windows-installer.md) and [Windows Secure Install](docs/integration/windows-secure-install.md) *(Chinese)*.
-
-> [!IMPORTANT]
-> Before upgrading an existing Windows installation (including earlier PortBridge builds), disconnect active sessions, stop sharing, and exit LendUSB (or PortBridge on older releases) from the system tray. The Windows service requires the default installation directory and a separate pairing. If enabled, run `.\lendusb.exe service remove` from that directory in an elevated terminal before upgrading, then re-enable the service.
-
-#### Ubuntu 24.04 (`amd64` / `arm64`)
-
-Download the single-file installer, release active devices, and quit any older tray instance. Run as a regular user (substitute `LendUSB-Setup-1.0.0~rc.1-2-arm64.run` on ARM64) to install and configure roles with a single system authorization:
+**Ubuntu 24.04 amd64.** Follow the [Ubuntu guide](docs/integration/linux-setup.md) or use the `lendusb-ubuntu-24.04` test artifact from [this CI run](https://github.com/holdping/LendUSB/actions/runs/51965095818) while available. Run these commands as a regular user in the installer directory.
 
 ```bash
+python3 -I ./LendUSB-Setup-1.0.0~rc.1-2-amd64.run --check
 python3 -I ./LendUSB-Setup-1.0.0~rc.1-2-amd64.run --role both
 ```
 
-If you install the standalone `.deb` (`lendusb_1.0.0~rc.1-2_amd64.deb` / `lendusb_1.0.0~rc.1-2_arm64.deb`) directly, enable host/client roles from Diagnostics afterwards. See [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md) and [Ubuntu One-Click Setup](docs/integration/linux-setup.md) *(Chinese)*.
+Replace `both` with `share` or `connect` for a single role. Open **Runtime Status** and run diagnostics to confirm that the selected components are ready.
 
-### 2. Pair & Share in 4 Steps
+### 2. Pair, connect and release
 
-1. **Share on Host**: Open *Share Local Devices*, pick an idle test device (e.g., a USB serial board or gamepad), verify VID:PID & bus ID, and click *Start Sharing*.
-2. **Pair from Client**: Open *Connect Remote Devices*, pick the discovered host or enter its private IPv4, request pairing, and enter the 6-digit code shown on Host's *Security* page within 2 minutes.
-3. **Request & Approve Attachment**: List remote devices and click *Connect*; approve on the Host as *Once* or *Always allow*.
-4. **Verify & Safely Release**: Confirm the virtual port and OS driver in *Connected Devices*. When finished, close apps using the device, disconnect on Client, and stop sharing on Host.
+1. **Share on A.** Close applications using the device. In Share Local Devices, verify the name and USB port, then confirm sharing.
+2. **Pair from B.** In Connect Remote Devices, select A or enter its private IPv4 address. Approve pairing on A under Security, then enter the six-digit code on B within two minutes.
+3. **Request access on B.** Select the device and connect. When approval is required, confirm the computer and device on A. B resumes the same request automatically.
+4. **Verify and release on B.** Check the virtual port in Connected Devices and test it with a local application. Stop I/O, safely eject any mounted storage, then disconnect on B. Stop sharing on A when finished.
 
-To grant access in advance, open *Security → Trusted Computers* on the host. Verify the computer fingerprint and USB port, then change *Ask every time* to *Always allow*. This applies only to the selected computer and device.
+### 3. Optional service and CLI
 
-Full walkthrough & device risk matrix: [Quick Start Flow](docs/ui/quickstart-flow.md).
-
-### 3. Native CLI Preflight (Optional)
-
-When debugging raw Linux / Windows USB/IP links directly, use the bundled preflight CLI:
+Desktop mode is the default. For unattended operation, see the [service and CLI guide](docs/api/desktop-0.9.md). The Windows service requires the default installation directory and its own pairing. In service mode, connections can remain active after the desktop exits.
 
 ```bash
-# Linux Host preflight
-PYTHONPATH=src python3 -m usb_bridge.linux_usbip_preflight --role host --peer <CLIENT_IP>
-
-# Linux Client preflight
-PYTHONPATH=src python3 -m usb_bridge.linux_usbip_preflight --role client --peer <HOST_IP>
+lendusb service status --json
+lendusb status --json
+lendusb devices
+lendusb ports
 ```
 
-Guides: [Linux Native USB/IP](docs/integration/linux-usbip.md) · [Windows Host + WSL Client](docs/integration/windows-usbip.md) · [Windows-to-Windows Native USB/IP](docs/integration/windows-windows-usbip.md).
+The first command works when the service is stopped. The remaining commands require a running service. On Windows, run `.\lendusb.exe` from the installation directory in an elevated PowerShell session. Before upgrading, release devices and quit the tray application. If the Windows service is registered, run `.\lendusb.exe service remove` and re-enable it after upgrading.
 
 ## SDKs & Protocol Stack
 
 ### Userspace Rust USB SDK (Developer Preview)
 
-`portbridge_lib::sdk` lets Rust applications enumerate and perform Control / Bulk / Interrupt transfers against authorized remote USB devices without virtual bus kernel drivers (isochronous transfers and OS virtual COM ports are not included):
+`portbridge_lib::sdk` lets Rust applications enumerate and perform Control / Bulk / Interrupt transfers against authorized remote USB devices without virtual bus kernel drivers (isochronous transfers and OS virtual COM ports are not included).
 
 ```bash
 cd apps/portbridge-web/src-tauri
 
 # Replace the example address with the private IPv4 address of the paired host.
 # 1. List the shared devices on that host
-cargo run --example usb_descriptor -- 192.168.88.21
+cargo run --example usb_descriptor -- 10.80.0.11
 
-# 2. Claim device permission and read the 18-byte standard device descriptor
-cargo run --example usb_descriptor -- 192.168.88.21 <DEVICE_ID>
+# 2. Replace DEVICE_ID with the full ID from the list to read the 18-byte descriptor.
+cargo run --example usb_descriptor -- 10.80.0.11 "DEVICE_ID"
 ```
 
-> Pair both machines in the desktop app first, and quit the Client tray app to release the local identity lock. Full API reference: [Userspace Rust USB SDK](docs/sdk/desktop-usb-0.6.md).
+> Pair both machines in the desktop app first, then exit the client tray app and stop any service using the same identity store. Full API reference: [Userspace Rust USB SDK](docs/sdk/desktop-usb-0.6.md).
 
 ### Frozen Control Plane & Reference Implementations
 
@@ -216,14 +169,19 @@ cargo run --example usb_descriptor -- 192.168.88.21 <DEVICE_ID>
 | **Rust Control-Plane Codec** | [`sdk/rust/control_plane_codec/`](sdk/rust/control_plane_codec) | Std-only full schema codec with canonical encoding | [Rust Codec README](sdk/rust/control_plane_codec/README.md) |
 
 > [!CAUTION]
-> **Profile Isolation**: The P0 Python simulator uses JSON diagnostic payloads and the embedded C SDK defaults to a fixed binary profile, whereas production control channels negotiate the Protobuf profile. Never mix profiles on the same connection.
+> The P0 Python simulator uses JSON diagnostic payloads. The embedded C SDK defaults to a fixed binary profile. The Protobuf codecs have their own wire format. Use the same profile at both ends of each connection.
 
 ## Build & Verification
 
+```bash
+git clone https://github.com/holdping/LendUSB.git
+cd LendUSB
+```
+
 ### Prerequisites
 
-- **Desktop App**: Node.js 24+, Rust 1.77+ (with `clippy` and `rustfmt`). Windows also needs Visual Studio C++ Build Tools and WebView2; Ubuntu needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`, `build-essential`, `pkg-config`.
-- **Protocol & Embedded**: Python 3.11+, CMake, and a C99 compiler (GCC / Clang / MSVC).
+- **Desktop builds** use Node.js 24 and stable Rust with `clippy` and `rustfmt`. Windows also needs Visual Studio C++ Build Tools and WebView2. Ubuntu needs `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `librsvg2-dev`, `libssl-dev`, `build-essential`, `pkg-config`.
+- **Protocol and embedded tests** require Python 3.11+, CMake and a C99 compiler (GCC, Clang or MSVC).
 
 ### Desktop App (LendUSB)
 
@@ -238,9 +196,10 @@ npm run build
 
 # Rust Agent, encrypted sessions & SDK checks + release build
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
-cargo test --manifest-path src-tauri/Cargo.toml --all-targets
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-npm run tauri:build -- --no-bundle
+cargo test --manifest-path src-tauri/Cargo.toml --locked --all-targets
+cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+cargo build --manifest-path src-tauri/Cargo.toml --locked --release --features tauri/custom-protocol
+cd ../..
 ```
 
 Platform packaging scripts live in `packaging/windows/` (`Build.ps1`, `Verify.ps1`) and `packaging/linux/` (`build.sh`, `verify.sh`). See [apps/portbridge-web/README.md](apps/portbridge-web/README.md) for local dev and Playwright UI regression commands.
@@ -263,7 +222,7 @@ cargo test --manifest-path sdk/rust/control_plane_codec/Cargo.toml --all-targets
 
 ### Continuous Integration
 
-GitHub Actions (`.github/workflows/ci.yml`) runs two matrices:
+[GitHub Actions](https://github.com/holdping/LendUSB/actions/workflows/ci.yml) runs [checks](.github/workflows/ci.yml) for notices, signature tooling, generated code and two platform matrices.
 
 - **Desktop matrix**: `windows-2025`, `ubuntu-24.04`, `ubuntu-24.04-arm`, and `macos-15` (UI tests, Rust `fmt`/`test`/`clippy`/release build, plus Linux `.deb` build & dry-run apt verification).
 - **Codec compatibility matrix**: `ubuntu-24.04`, `windows-2025`, and `macos-15` (Protobuf descriptor diff check, generated Python/Rust/`protobuf-c` cross-verification against handwritten codecs, C99 CMake tests, and Python unit tests).
@@ -281,16 +240,18 @@ GitHub Actions (`.github/workflows/ci.yml`) runs two matrices:
 | [`src/usb_bridge/`](src/usb_bridge) | Python P0 protocol simulator, lease state machine, and Linux / Windows USB/IP CLI adapters & preflight |
 | [`tests/`](tests) | Python test suite and cross-language shared wire fixtures (`tests/fixtures/control_plane/`) |
 | [`ci/`](ci) | Schema descriptor diff checker and generated-code compatibility probes |
-| [`docs/`](docs) | Architecture, desktop API specs (`0.2`–`0.6`), integration guides, SDK docs, troubleshooting & verification records |
+| [`docs/`](docs) | Architecture, desktop API specs and CLI, integration guides, SDK docs, troubleshooting & verification records |
 
 ## Documentation
 
-Browse the full documentation index at [**docs/README.md**](docs/README.md) *(primarily written in Simplified Chinese)*:
+The [documentation index](docs/README.md) is primarily in Simplified Chinese.
 
-- **Getting Started**: [Quick Start](docs/ui/quickstart-flow.md) · [Windows Installer](docs/integration/windows-installer.md) · [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md)
-- **Architecture & Protocol**: [Architecture Design](docs/architecture/usb-bridge-design.md) · [Control Plane v1](docs/api/control-plane-v0.md) · [Protobuf Codec](docs/api/control-plane-codec.md)
-- **Desktop API & SDK**: [Desktop API 0.6](docs/api/desktop-0.6.md) · [Desktop API 0.5](docs/api/desktop-0.5.md) · [Security Boundaries 0.4](docs/api/desktop-0.4.md) · [Userspace Rust USB SDK](docs/sdk/desktop-usb-0.6.md) · [Embedded C99 SDK](docs/sdk/embedded-sdk-design.md)
-- **Verification & Troubleshooting**: [0.6.0 Verification](docs/verification/desktop-0.6.md) · [0.5.0 Windows Verification](docs/verification/windows-0.5.md) · [Linux 0.6 Troubleshooting](docs/troubleshooting/desktop-linux-0.6.md)
+| Task | Guides |
+| --- | --- |
+| First connection | [Walkthrough](docs/ui/quickstart-flow.md) · [Windows](docs/integration/windows-installer.md) · [Ubuntu](docs/integration/linux-setup.md) |
+| Everyday use | [Relay and invitations](docs/api/desktop-0.7.md) · [Automation](docs/api/desktop-0.8.md) · [Service and CLI](docs/api/desktop-0.9.md) |
+| Integration | [Architecture](docs/architecture/usb-bridge-design.md) · [Protocol](docs/api/control-plane-v0.md) · [Rust SDK](docs/sdk/desktop-usb-0.6.md) · [Embedded SDK](docs/sdk/embedded-sdk-design.md) |
+| Verification | [Update checks](docs/api/desktop-1.0.md) · [RC1 results](docs/verification/desktop-1.0.md) · [Service troubleshooting](docs/troubleshooting/service-0.9.md) · [Native USB/IP](docs/integration/linux-usbip.md) |
 
 ## Security, Contributing & License
 

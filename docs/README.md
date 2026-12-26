@@ -16,24 +16,19 @@ source_repo: USB-IP
 
 **LendUSB**（原名 PortBridge / USB Bridge）让你在另一台电脑上使用已插好的 USB 设备。本页按使用场景整理设计、接口、集成、SDK、排障和验收文档。
 
-为兼容已有安装和开发工具，项目保留了部分旧名称。桌面源码位于 `apps/portbridge-web`，Linux 软件包和命令仍叫 `portbridge`，Python 模块仍叫 `usb_bridge`。
+当前版本为 **1.0.0-rc.1**。[源码仓库](https://github.com/holdping/LendUSB)和[构建记录](https://github.com/holdping/LendUSB/actions/workflows/ci.yml)可供查阅，候选包仅供测试。桌面项目仍位于 `apps/portbridge-web`。Linux 桌面包名和程序名沿用 `portbridge`，无桌面包为 `lendusb-server`，管理命令为 `lendusb`。
 
-> [!TIP]
-> **快速跳转**：[仓库首页（中文）](../README.md) · [Repository README (English)](../README_EN.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [开源许可（MIT）](../LICENSE) · [第三方组件许可](../THIRD_PARTY_LICENSES.md)
+[仓库首页（中文）](../README.md) · [English](../README_EN.md) · [贡献指南](../CONTRIBUTING.md) · [安全策略](../SECURITY.md) · [MIT 许可](../LICENSE) · [第三方声明](../THIRD_PARTY_LICENSES.md)
 
 ## 推荐阅读路径
 
-```mermaid
-flowchart LR
-    A["1. 上手与安装<br/>quickstart-flow / 安装指南"] --> B["2. 架构与安全边界<br/>usb-bridge-design / desktop-0.4~0.6"]
-    B --> C["3. 协议与 SDK<br/>control-plane / desktop-usb-0.6 / embedded"]
-    C --> D["4. 验证与排障<br/>desktop-0.6 验收 / troubleshooting"]
-```
-
-1. **桌面用户**：先读[双机快速开始](ui/quickstart-flow.md)，再按平台查看 [Windows 安装包](integration/windows-installer.md) 或 [Ubuntu 0.6 联调指南](integration/linux-desktop-0.6.md)。
-2. **协议与架构开发者**：先读[跨平台架构设计](architecture/usb-bridge-design.md)与[控制面协议 v1](api/control-plane-v0.md)，再对照 [control-plane.proto](../schemas/control-plane.proto) 与 [Protobuf Codec 参考接口](api/control-plane-codec.md)。
-3. **应用 / 嵌入式集成方**：按目标形态选择[用户态 Rust USB SDK](sdk/desktop-usb-0.6.md) 或[嵌入式 C99 SDK 设计](sdk/embedded-sdk-design.md)。
-4. **测试与维护者**：先看 [0.6.0 桌面验收记录](verification/desktop-0.6.md) 与 [MVP 验证矩阵](verification/mvp-test-matrix.md)，遇到环境或驱动异常优先检索[排障知识库](#7-排障知识库)。
+| 你想做什么 | 从这里开始 |
+| --- | --- |
+| 在另一台电脑上使用 USB 设备 | [双机图解](ui/quickstart-flow.md) · [Windows 安装](integration/windows-installer.md) · [Ubuntu 安装](integration/linux-setup.md) |
+| 调整授权，断开后重新接入 | [按电脑和设备授权](ui/quickstart-flow.md#修改已信任电脑的设备权限) · [收藏与自动接入](api/desktop-0.8.md) |
+| 无人登录时共享，或跨网络连接 | [系统服务、CLI 和 NAS](api/desktop-0.9.md) · [自建中继](api/desktop-0.7.md) |
+| 理解数据流，集成到自己的应用 | [查看架构图](assets/lendusb-architecture.png) · [可导出 HTML](architecture/usb-bridge-architecture.html) · [Rust SDK](sdk/desktop-usb-0.6.md) · [嵌入式 SDK](sdk/embedded-sdk-design.md) |
+| 核对更新，排查服务故障 | [更新签名](api/desktop-1.0.md) · [RC1 验收](verification/desktop-1.0.md) · [服务模式与停机排查](troubleshooting/service-0.9.md) |
 
 ## 1. 架构设计与路线图
 
@@ -41,7 +36,7 @@ flowchart LR
 | --- | --- |
 | [LendUSB 版本计划](architecture/version-roadmap.md) | 1.0.0 正式发布准备、历史验收和延后的嵌入式与远程管理 |
 | [跨平台架构设计](architecture/usb-bridge-design.md) | Host / Client / Relay 角色定义、透明模式与 SDK 双路径、进程与安全边界 |
-| [架构可视化图（HTML）](architecture/usb-bridge-architecture.html) | 交互式组件关系与数据流架构图 |
+| [架构可视化图（HTML）](architecture/usb-bridge-architecture.html) | 共享端与接入端、端口隔离、加密直连与中继，支持导出 PNG 和 PDF |
 | [实施路线与仓库结构](architecture/implementation-roadmap.md) | 阶段里程碑规划与多语言模块组织 |
 
 ## 2. 安装、集成与跨平台联调
@@ -66,7 +61,7 @@ flowchart LR
 
 ## 3. 协议与桌面 API 契约
 
-### 桌面应用演进契约（LendUSB 0.1 ～ 0.6，原 PortBridge）
+### 桌面 IPC 与命令行接口
 
 | 版本 | 文档 | 核心变更 |
 | --- | --- | --- |
@@ -78,8 +73,8 @@ flowchart LR
 | `0.6.0` | [跨平台桌面接口](api/desktop-0.6.md) | PB-LAN3 发现、平台/架构识别、Linux `CONFIGURE_ROLES` 与 macOS SDK 模式 |
 | `0.7.0` | [远程电脑与自建中继](api/desktop-0.7.md) | 远程邀请、连接路径、设备授权与中继部署 |
 | `0.8.0` | [设备自动接入与诊断](api/desktop-0.8.md) | 收藏触发条件、取消尝试、路径选择、中继测试与本地更新检查 |
-| `1.0.0` | [更新校验与签名](api/desktop-1.0.md) | 候选版升级、发布签名、完整性校验和离线检查 |
 | `0.9.0` | [后台服务与命令行](api/desktop-0.9.md) | 服务管理、自动共享、无桌面部署和退出码 |
+| `1.0.0-rc.1` | [更新校验与签名](api/desktop-1.0.md) | 候选版升级、发布签名、完整性校验和离线检查 |
 
 ### 控制面协议与底层适配器
 

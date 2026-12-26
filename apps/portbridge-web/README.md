@@ -10,29 +10,34 @@ source_repo: USB-IP
 
 # LendUSB 桌面应用
 
-异地电脑可在「安全管理 → 设置」中配置自建中继，使用一次性邀请完成配对。在「我的电脑」选择来源后仍按设备审批。部署与诊断见[跨网络接入接口](../../docs/api/desktop-0.7.md)。
+LendUSB 1.0.0-rc.1 使用 React、TypeScript 和 Tauri 2。项目目录和桌面可执行文件名称沿用 `portbridge`，命令行入口为 `lendusb`。初次使用请先读[双机图解](../../docs/ui/quickstart-flow.md)。
 
-LendUSB（原名 PortBridge，目录 `apps/portbridge-web` 按兼容约束保留原名）定位为「设备不用拔，换台电脑接着用。」。0.6.0 新增 Linux 角色设置、平台与架构提示、旧版 Linux 兼容性提示和 macOS SDK 模式。启动、配对及传输限制见[桌面接口](../../docs/api/desktop-0.6.md)。从仓库根目录执行 Linux 打包与校验，命令和构建范围见[验收记录](../../docs/verification/desktop-0.6.md)。
+| 使用方式 | 进程和权限 |
+| --- | --- |
+| 桌面模式 | 启动桌面时创建本机 Agent。托盘启用后可以关闭窗口，完全退出会结束本次连接 |
+| [后台服务](../../docs/api/desktop-0.9.md) | 桌面和 CLI 共用已配置的服务。服务运行时，完全退出桌面也可保留连接。Windows 需要为服务身份单独配对 |
+| [SDK 模式](../../docs/sdk/desktop-usb-0.6.md) | 业务应用直接通过 SDK 访问授权设备，不会创建系统虚拟端口 |
 
-LendUSB 通过本机 Agent 读取设备、逐台共享 USB 设备、查找远端设备并管理虚拟端口。0.1.2 起不再按厂商、型号或接口类型筛选。Windows 与 Linux 需要对应的 USB/IP 工具、服务和驱动。使用前请阅读[双机快速开始](../../docs/ui/quickstart-flow.md)。
-
-在“已接入设备”中切换到“统一设备中心”，可查看本机、已选远端、收藏和活动会话。收藏卡片提供独立的接入条件与路径设置。开发和验证时请区分前端受控 IPC、真实 Agent 只读检查、双机驱动接入三个层级，详见[自动接入与诊断接口](../../docs/api/desktop-0.8.md)。
+[架构图](../../docs/architecture/usb-bridge-architecture.html)展示本机通信、加密直连和可选的中继。网络发现只提供候选电脑。配对后查找设备不触发接入审批，真正接入时由共享端核对电脑和设备。
 
 ## 开发与构建
 
-在本目录运行以下命令。使用项目锁文件安装前端依赖。Windows 构建需要 Node.js、Rust、Visual Studio C++ 生成工具及 WebView2。
+在 `apps/portbridge-web` 目录执行以下命令。参照 CI 使用 Node.js 24 和 Rust 稳定版，并安装 `rustfmt` 与 `clippy`。Windows 还需要 Visual Studio C++ 生成工具和 WebView2，Ubuntu 依赖见[仓库构建说明](../../README.md#从源码构建与验证)。
 
-```powershell
+```bash
 npm ci
 npm test
 npm run typecheck
 npm run build
-cargo test --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-npm run tauri:build -- --no-bundle
+cargo fmt --manifest-path src-tauri/Cargo.toml --check
+cargo test --locked --manifest-path src-tauri/Cargo.toml --all-targets
+cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo build --locked --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol
 ```
 
-Windows 可执行文件位于 `src-tauri/target/release/portbridge.exe`，已内嵌界面和 Agent，运行时无需另启开发服务器或 Python。Tauri 自带的打包命令只处理应用。制作在线标准版和本地验收用的离线完整版 [Windows x64 安装包](../../docs/integration/windows-installer.md)，请在本目录继续运行以下命令。
+默认输出目录为 `src-tauri/target/release/`。Windows 包含 `portbridge.exe` 和 `lendusb.exe`，Linux 包含 `portbridge` 和 `lendusb`。自定义 `CARGO_TARGET_DIR` 时按实际目录查找。桌面和 CLI 的版本必须一致。
+
+在 Ubuntu 24.04 上按[打包指南](../../docs/integration/linux-setup.md#构建)从仓库根目录运行脚本。在 Windows x64 上使用默认输出目录时，可在本目录继续执行以下命令制作和检查安装包。
 
 ```powershell
 powershell.exe -NoProfile -File ..\..\packaging\windows\Build.ps1 -UseExistingApp
@@ -58,19 +63,11 @@ $env:NODE_PATH = Join-Path $tools "node_modules"
 node tests/desktop-live.cjs
 ```
 
-此测试检查快速切页、过期响应、设备移除、确认期间暂停刷新、断网恢复、单次接入、断开后原页重新接入、原页等待或取消审批、历史删除与窄窗口布局。实际驱动兼容性、局域网广播和 TCP 连通性另按[双机快速开始](../../docs/ui/quickstart-flow.md)检查。
+此测试在独立浏览器上下文中加载本地构建，模拟设备、授权和服务状态。它覆盖审批续接、收藏、断线恢复、后台服务停机、旧版兼容和本地更新验签。实际硬件支持情况见[候选包验收记录](../../docs/verification/desktop-1.0.md)。
+
+文档截图使用模拟设备和示例地址，截图前遮盖电脑指纹。不要从真实会话复制配对码、邀请或中继密钥。当前示例可在[双机图解](../../docs/ui/quickstart-flow.md)查看。
 
 ## 代码入口
-
-[1.0 更新检查](../../docs/api/desktop-1.0.md)延续本机下载目录的只读流程。Rust 核对安装包、发布公钥和说明签名。界面只在摘要匹配且发布签名有效时显示更新说明。开发候选版默认不包含正式公钥。
-
-[0.9 后台系统服务和 CLI](../../docs/api/desktop-0.9.md)共用 Rust Agent。`src/services/desktopV9.ts` 与 `src/components/ServicePanel.tsx` 负责本机服务管理。服务状态独立读取，桌面退出不停止独立服务。下述托盘退出行为只适用于桌面模式。
-
-Windows 0.4.3 的[重新接入](../../docs/api/desktop-0.4.md#主动断开后重新接入)由 `src/services/reconnect.ts` 根据成功接入和主动断开的端口回读生成。快捷项只在本窗口内保留，不能从 `deviceMemory.ts` 还原。刷新页面数据不会主动发起接入。
-
-Windows 0.4.2 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts 调用常驻 Agent，按本机返回的截止时间展示倒计时。配对后查找设备不申请授权。双方使用 0.4.1 或更新版本时，desktopAgent.ts 在接入获批后用原申请继续一次。旧版可被发现，无法建立安全连接时不会自动退回原生直连。退出托盘会断开加密隧道。升级共享电脑时请勾选[共享组件](../../docs/integration/windows-secure-install.md)。
-
-[0.3.0 的常驻 Agent](../../docs/api/desktop-0.3.md)复用本地 IPC v1，兼容 [0.2.0 的发现与诊断](../../docs/api/desktop-0.2.md)。主窗口在找到共享工具时启动 UDP 43240 发现应答。自动刷新、查找设备与运行诊断都不会接入或断开设备。Windows 关闭窗口后留在托盘，右键退出会结束本次监控。安装更新前请先退出旧版。
 
 | 路径 | 职责 |
 | --- | --- |
@@ -81,11 +78,9 @@ Windows 0.4.2 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts �
 | `src-tauri/src/lib.rs` | 主窗口网关、并发控制及子进程入口 |
 | `src-tauri/src/agent/` | 请求校验、USB/IP 发现、系统命令、身份核对和状态回读 |
 | `src-tauri/tests/agent_stdio.rs` | 使用实际可执行文件验证 IPC 边界 |
+| `src/components/ServicePanel.tsx`、`src/services/desktopV9.ts` | 服务状态、启停及无人值守规则 |
+| `src/components/About.tsx`、`src-tauri/src/update.rs` | 下载目录查找、SHA-256 比对和发布签名验证 |
+| `src-tauri/src/agent/service.rs`、`src-tauri/src/agent/cli.rs` | 本机服务通信、管理操作和 CLI 参数 |
+| `src-tauri/src/agent/secure/` | 可信电脑、设备权限、TLS 通道、中继与自动接入 |
 
-生产入口不导入 `createMockAgentClient`。旧工作台及 fixture 仅保留为原型和协议测试材料。当前本地接口仅覆盖原生 USB/IP，未实现跨 Agent 的认证、租约或接口级隔离。完整参数、权限、错误和只读验证示例见[本地 Agent 契约](../../docs/api/desktop-agent.md)。
-
-## Windows 0.5.0
-
-[设备中心](../../docs/api/desktop-0.5.md)由常驻 Agent 提供。已接入页按地址、接口、端口匹配实时会话。收藏由 Agent 保存，托盘选择交由前端核对，设备接入仍走配对与授权。自动恢复仅针对用户开启的合资格设备，关闭窗口后由常驻进程继续监视，完全退出则结束本次监视。诊断页导出脱敏 JSON（`LendUSB-diagnostics-*.json`）到系统下载目录。
-
-`node tests/desktop-live.cjs` 使用受控的桌面 IPC。验证方法与真实硬件边界见[双机验收](../../docs/verification/windows-0.5.md)。
+生产入口不依赖 `createMockAgentClient`。请根据场景查阅[设备中心和自动接入](../../docs/api/desktop-0.8.md)、[自建中继](../../docs/api/desktop-0.7.md)、[服务与命令行](../../docs/api/desktop-0.9.md)及[更新签名](../../docs/api/desktop-1.0.md)。

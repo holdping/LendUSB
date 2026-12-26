@@ -4,7 +4,7 @@ tags: [LendUSB, Linux, USB-IP, macOS, Rust]
 project: LendUSB
 category: sdk
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -14,12 +14,12 @@ source_repo: USB-IP
 
 ## 运行示例
 
-先用桌面应用完成两台电脑的配对，在共享端共享一个专用测试设备。退出接入端托盘，让出当前用户的身份锁。共享端保持运行。以下命令从仓库根目录运行，需要桌面构建环境。请将示例地址替换为已配对主机的私网地址。第一次只列出设备，第二次将最后一个参数换为列表末尾的完整设备 ID。
+先用桌面应用完成两台电脑的配对，在共享端共享一个专用测试设备。退出接入端托盘，并停止占用同一身份库的后台服务，让出当前用户的身份锁。共享端保持运行。以下命令从仓库根目录运行，需要桌面构建环境。请将示例地址替换为已配对主机的私网地址。第一次只列出设备，第二次将命令中的“设备ID”换为列表末尾的完整设备 ID。
 
 ```bash
 cd apps/portbridge-web/src-tauri
-cargo run --example usb_descriptor -- 192.168.88.21
-cargo run --example usb_descriptor -- 192.168.88.21 <设备ID>
+cargo run --example usb_descriptor -- 10.80.0.11
+cargo run --example usb_descriptor -- 10.80.0.11 "设备ID"
 ```
 
 示例只申请所选设备的使用权，发出一次标准 GET_DESCRIPTOR，打印实际回读字节后关闭通道。SDK 没有独立添加信任的接口。每个进程在普通同步线程持有一个 Client，异步宿主应把整个生命周期放在专用阻塞线程中，避免嵌套 Tokio 运行时。

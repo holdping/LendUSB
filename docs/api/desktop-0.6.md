@@ -4,7 +4,7 @@ tags: [LendUSB, Linux, USB-IP, macOS]
 project: LendUSB
 category: api
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -12,7 +12,7 @@ source_repo: USB-IP
 
 ## 接口基线 v1
 
-基线 `c4049eb`。单一工作区内按接口分阶段交接，不建额外工作树。桌面线程负责 `apps/portbridge-web/src/` 下界面和 TypeScript 类型、单元测试以及 `tests/desktop-live.cjs`。主线程负责 Rust、版本、Linux 集成、SDK、CI 及文档。UX 完成独立只读复核。排除真实驱动变更、自动提权、生产凭据、明文回退和 macOS 透明挂载。
+基于 `cdccfac` 的 0.5 接口扩展平台识别与 Linux 角色配置。macOS 仅提供 SDK 模式，用户必须明确授权驱动配置。
 
 - `STATUS {}` 延续 0.5 字段，增加 `arch:string`（x86_64、aarch64 等）、`osVersion:string`（数字版本或空串）、`secureAgent:boolean`（支持配对与加密）、`sdkOnly:boolean`（仅 macOS 为 true）、`roleSetup:boolean`（仅安装了 Linux 角色管理组件才为 true）。旧端可缺省。平台沿用 WINDOWS / LINUX / MACOS。hostTool、clientTool 是本机角色可用性，不能替代安全状态。
 - `DISCOVER_HOSTS {}` 的每个 LanHost 增加可选 `platform`、`arch`、`osVersion`，旧报文无架构或系统版本时隐藏缺失信息。未认证的发现应答不能作为信任依据。系统版本只显示数字，不发送主机名。配对状态以 SECURITY_STATUS 返回为准。旧 Linux 0.5 及以前未实现加密互通，提示升级。

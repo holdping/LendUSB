@@ -4,7 +4,7 @@ tags: [LendUSB, Linux, Ubuntu, USB-IP]
 project: LendUSB
 category: integration
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -12,13 +12,16 @@ source_repo: USB-IP
 
 ## 首选安装方式
 
-在 Ubuntu 24.04 电脑上，只需复制 `LendUSB-Setup-0.6.0-2-amd64.run`（arm64 架构对应 `LendUSB-Setup-0.6.0-2-arm64.run`）。先断开设备并退出旧版托盘。在下载目录以普通账号执行下方命令，按系统提示输入一次管理员密码。已用旧版 `dpkg -i` 安装失败的电脑也使用相同命令。
+以下步骤针对 Ubuntu 24.04 amd64。使用可信的本地构建，或在[RC1 构建记录](https://github.com/holdping/LendUSB/actions/runs/51965095818)中找到 `lendusb-ubuntu-24.04`，解压后进入安装器所在目录。ARM64 的 Debian 包校验仍待复验，详见[平台验收记录](../verification/desktop-1.0.md)。
+
+先释放设备并退出托盘。若在使用独立服务，请先停用对应实例。以普通账号运行以下命令，第一条只做检查，第二条按需请求系统授权。
 
 ```bash
-python3 -I ./LendUSB-Setup-0.6.0-2-amd64.run --role both
+python3 -I ./LendUSB-Setup-1.0.0~rc.1-2-amd64.run --check
+python3 -I ./LendUSB-Setup-1.0.0~rc.1-2-amd64.run --role both
 ```
 
-看到“安装完成”后从应用菜单打开 LendUSB，查看诊断页。双角色可用后仍需用户手动选择具体 USB 设备共享，并与接入电脑配对。安装不会自动接入、断开或共享任何 USB 设备。没有签名的本地文件仅从可信来源取得，可先与发布端提供的 SHA-256 比对。
+看到“安装完成”后从应用菜单打开 LendUSB，查看「运行状态」。双角色可用后仍需用户手动选择具体 USB 设备共享，并与接入电脑配对。安装不会自动接入、断开或共享任何 USB 设备。没有签名的本地文件仅从可信来源取得，可先与发布端提供的 SHA-256 比对。
 
 ### 其他选择
 
@@ -56,19 +59,21 @@ flowchart TD
 
 ## 仅使用 DEB
 
-直接安装 DEB 时，请在应用诊断页手动选择角色。DEB 与单文件安装器任选其一（arm64 对应 `lendusb_0.6.0-2_arm64.deb`；内部包名兼容保留 `portbridge`）。
+桌面包和无桌面包二选一。以下命令安装桌面包（内部包名 `portbridge`），安装后请在「运行状态」配置角色。
 
 ```bash
-sudo apt-get --no-remove --fix-broken install ./lendusb_0.6.0-2_amd64.deb
+sudo apt-get --no-remove --fix-broken install ./lendusb_1.0.0~rc.1-2_amd64.deb
 ```
+
+服务器或 NAS 可选 `lendusb-server_1.0.0~rc.1-2_amd64.deb`。无桌面包不安装图形界面。请按[后台服务部署指南](../api/desktop-0.9.md#ubuntu-serverdebian-和-nas)为指定用户配置角色和 systemd 服务。切换包类型前先确认系统没有活动会话，核对包管理器拟移除的软件。
 
 ## 构建
 
-从仓库根目录在 Ubuntu 24.04 原生构建环境执行。准备桌面发布程序后运行 `bash packaging/linux/build.sh` 和 `bash packaging/linux/verify.sh`。构建与核对脚本依赖 **Python 3.11+**，产物会随包写入 `/usr/share/doc/portbridge/copyright`、`/usr/share/doc/portbridge/NOTICES.txt` 与 `/usr/share/doc/portbridge/usbip/`，许可声明生成与归档核对见[许可证清单与源码交付检查](../verification/licenses.md)与[第三方组件与许可证声明](../../THIRD_PARTY_LICENSES.md)。源码和工具版本取自当前 APT 索引，构建端需要约 350 MiB 的下载量。可通过 `PORTBRIDGE_DEB_CACHE` 指向已下载的同版 Ubuntu `linux-source-6.8.0` 和 `linux-tools-6.8.0-<ABI>` 原始 DEB 目录。即使使用缓存，构建器仍会核对本机 APT 索引中的 SHA-256。输出目录为 `build/linux/`。
+从仓库根目录在 Ubuntu 24.04 原生构建环境执行。按[桌面构建步骤](../../apps/portbridge-web/README.md#开发与构建)生成 `portbridge` 和 `lendusb` 两个程序后，回到仓库根目录运行 `bash packaging/linux/build.sh` 和 `bash packaging/linux/verify.sh`。构建与核对脚本依赖 **Python 3.11+**，产物会随包写入 `/usr/share/doc/portbridge/copyright`、`/usr/share/doc/portbridge/NOTICES.txt` 与 `/usr/share/doc/portbridge/usbip/`，许可声明生成与归档核对见[许可证清单与源码交付检查](../verification/licenses.md)与[第三方组件与许可证声明](../../THIRD_PARTY_LICENSES.md)。源码和工具版本取自当前 APT 索引，构建端需要约 350 MiB 的下载量。可通过 `PORTBRIDGE_DEB_CACHE` 指向已下载的同版 Ubuntu `linux-source-6.8.0` 和 `linux-tools-6.8.0-<ABI>` 原始 DEB 目录。即使使用缓存，构建器仍会核对本机 APT 索引中的 SHA-256。输出目录为 `build/linux/`。
 
-## 安装约定 v1
+## 安装约定
 
-适用于 Ubuntu 24.04 桌面。应用版本 0.6.0，当前更名后 Debian 修订号为 2（内部包名仍兼容保留 `portbridge`，允许直接覆盖旧版未配置包与 `0.6.0-1`）。以 `c4049eb` 及 0.6.0 联调工作区为基线，不自动开通设备共享权限。
+应用版本为 `1.0.0-rc.1`。Debian 包版本使用 `1.0.0~rc.1-2`，以便从旧版升级后仍能安装同号正式版。安装包不会自动开通具体设备的共享权限。
 
 - DEB 必须内置同一 Ubuntu 源代码版本、当前架构的 usbip 与 usbipd、对应源码和许可。驱动代理只使用安装包的固定私有路径。依赖表不要求系统安装 usbip 或 linux-tools-generic。
 - 单文件安装器以普通用户启动，支持 `--role share|connect|both|app` 和 `--check`。由用户明确选择最终角色，授权一次即可安装、检查内核、按需补装匹配的模块并配置所选角色。app 只安装程序，保留原角色。无法识别用户、工具缺失或角色未确认时不能报告配置成功。

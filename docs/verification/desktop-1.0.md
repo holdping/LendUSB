@@ -11,7 +11,19 @@ source_repo: USB-IP
 # LendUSB 1.0 发布候选验收
 
 > [!IMPORTANT]
-> `1.0.0-rc.1` 基于本地提交 `8abd44b` 的 0.9.0 开发。当前范围是本地候选包和验签演练。Windows 主程序、CLI 和安装器均未使用正式证书，更新公钥未配置，离线完整版只供本地验收。没有创建正式标签或对外发布。
+> `1.0.0-rc.1` 的[源码基线](https://github.com/holdping/LendUSB/commit/bd5b980353b77f79f4d652589721c8e1b8a7ae42)可从 GitHub 获取。Windows 主程序、CLI 和安装器未使用正式证书，更新公钥未配置。当前只有候选构建和签名演练，离线完整版只供本地验收。
+
+## GitHub Actions 首次运行
+
+[运行 51965095818](https://github.com/holdping/LendUSB/actions/runs/51965095818) 对应 `bd5b980`，总体结果为失败。下列结果仅针对这次提交。[后续运行](https://github.com/holdping/LendUSB/actions/workflows/ci.yml)单独查看。
+
+| 检查 | 通过 | 未通过或未完成 |
+| --- | --- | --- |
+| 桌面构建与测试 | Windows x64、Ubuntu 24.04 amd64 | [Ubuntu 24.04 ARM64](https://github.com/holdping/LendUSB/actions/runs/51965095818/job/160667059010) 在 `Verify Debian archive without installing` 步骤失败。macOS 任务被取消 |
+| Protobuf 与原生编解码 | Windows、Ubuntu | macOS 任务被取消 |
+| 桌面依赖许可、源码及签名工具测试 | Ubuntu | 未验证正式证书或分发授权 |
+
+该次运行生成了 `lendusb-ubuntu-24.04` 和 `lendusb-licenses` 两份测试产物。构建产物有保留期限。Windows 工作流运行构建与测试，安装器请按[Windows 打包说明](../integration/windows-installer.md#构建和只读验证)在本机构建。ARM64 失败原因仍需结合详细日志确认。
 
 ## 候选包和升级顺序
 
@@ -53,7 +65,7 @@ Windows 文件名和服务握手保留完整候选标识。Ubuntu 实测 `dpkg` 
 | 1.0.0-rc.1 | 0.9.0 | 双向通过 | 双向通过 |
 | 0.9.0 | 1.0.0-rc.1 | 双向通过 | 双向通过 |
 
-首轮旧客户端中继探针在 `sdk/interop.rs` 把远端版本与本地版本比较，收到 `1.0.0` 时预期 `0.9.0`，在读取描述符之前失败。未据此变更产品的配对或授权逻辑。复测时按 `8abd44b` 提取旧版源码，在隔离目录仅将旧客户端测试断言的期望值设为对端 `1.0.0`。新版测试程序支持通过 `LENDUSB_TEST_PEER_VERSION` 指定对端三段数字，未指定时仍严格比较同版本。
+首轮旧客户端中继探针在 `sdk/interop.rs` 把远端版本与本地版本比较，收到 `1.0.0` 时预期 `0.9.0`，在读取描述符之前失败。未据此变更产品的配对或授权逻辑。复测使用 0.9.0 源码（[公开历史中的对应版本](https://github.com/holdping/LendUSB/commit/574a518be30caa08c399e4e0d8c8c296c6aee262)），在隔离目录仅将旧客户端测试断言的期望值设为对端 `1.0.0`。新版测试程序支持通过 `LENDUSB_TEST_PEER_VERSION` 指定对端三段数字，未指定时仍严格比较同版本。
 
 复现时在两端运行 `cargo test --lib --locked --no-run`，使用输出的测试程序执行 `--exact agent::secure::sdk::interop::desktop_interop --nocapture`。主机设 `PORTBRIDGE_TEST_ROLE=host`，客户端按主机输出的 `PB_TEST_READY` 端口设 `PORTBRIDGE_TEST_ROLE=client:端口号`。中继场景在双方设置相同的环回端口 `LENDUSB_TEST_RELAY` 和一次性测试密钥 `LENDUSB_TEST_KEY`。不要使用生产中继或生产身份。
 
@@ -61,4 +73,4 @@ Windows 文件名和服务握手保留完整候选标识。Ubuntu 实测 `dpkg` 
 
 - 前端 189 项、Windows Rust 103 项、Ubuntu Rust 100 项、Python 54 项、发行与签名检查 25 项、Linux 打包测试 15 项。类型、构建、格式、Clippy 和 [0.9 验证流程](desktop-0.9.md)中的发行检查通过。仅测试入口增加跨版本对端版本参数，不影响候选程序。
 - 正式发布前仍需确定发布身份和更新公钥，重建并检查正式签名，独立完成安全审计和离线分发授权。
-- 独立硬件、Windows 服务无人登录、真实 NAS 启停、驱动升级及卸载、实物拔插和断网各 30 轮、72 小时持续运行仍待实测。macOS、ARM64 和远程 CI 本轮没有新增实测结论。
+- 独立硬件、Windows 服务无人登录、真实 NAS 启停、驱动升级及卸载、实物拔插和断网各 30 轮、72 小时持续运行仍待实测。macOS 和 ARM64 尚未通过本轮完整验证。

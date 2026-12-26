@@ -4,7 +4,7 @@ tags: [Windows, LendUSB, USB]
 project: LendUSB
 category: api
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -12,7 +12,7 @@ source_repo: USB-IP
 
 ## 验收约定 v1
 
-基线为 `dbae3bb`。沿用 [0.4 的安全共享](desktop-0.4.md) 和本机管道。只改动 Windows 加密链路、桌面应用与验证材料。保留 0.4 手动接入和非 Windows 入口。禁止自动审批、自动配对、重放 USB 写请求和明文回退。测试采用本机回环及受控 IPC，真实设备单独记录。
+基线为 `ce6a502`。沿用 [0.4 的安全共享](desktop-0.4.md) 和本机管道。只改动 Windows 加密链路、桌面应用与验证材料。保留 0.4 手动接入和非 Windows 入口。禁止自动审批、自动配对、重放 USB 写请求和明文回退。测试采用本机回环及受控 IPC，真实设备单独记录。
 
 | 负责范围 | 文件 | 必须通过的验证 |
 |---|---|---|

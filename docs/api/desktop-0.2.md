@@ -4,7 +4,7 @@ tags: [USB, LendUSB, IPC]
 project: LendUSB
 category: api
 created: 2026-12-24
-updated: 2026-12-25
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
@@ -12,7 +12,7 @@ source_repo: USB-IP
 
 ## 接口约定与验收
 
-基于 `a0b8e0d` 的[本机 Agent](desktop-agent.md)，保留 IPC v1、所有既有请求和权限。本次只扩展本地读操作。已有共享与接入仍逐台人工确认。自动发现不建立 USB 会话，不实施远程授权、加密隧道或自动重连。
+基于 `6c95d7f` 的[本机 Agent](desktop-agent.md)，保留 IPC v1、所有既有请求和权限。本次只扩展本地读操作。已有共享与接入仍逐台人工确认。自动发现不建立 USB 会话，不实施远程授权、加密隧道或自动重连。
 
 | 命令 | 参数 | 成功结果 |
 | --- | --- | --- |

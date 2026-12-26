@@ -84,7 +84,7 @@ python -B ci/source_audit.py windows build/windows/cache
 powershell.exe -NoProfile -File packaging/windows/Verify.ps1
 ```
 
-- **构建机**用原厂文件验证 SHA-256 和签名。标准版仅允许应用、两份隔离脚本、MIT 与 NOTICES 进入 Inno 文件列表。审核用的 MSI、EXE 和三个工程 ZIP 留在缓存中，禁止将缓存一起发布。上游主工程归档包含预编译驱动，WSL 归档又省略了子模块。参考归档校验只能确认来源和锁定版本。
+- **构建机**用原厂文件验证 SHA-256 和签名。标准版仅允许桌面应用、CLI、两份隔离脚本、MIT 与 NOTICES 进入 Inno 文件列表。审核用的 MSI、EXE 和三个工程 ZIP 留在缓存中，禁止将缓存一起发布。上游主工程归档包含预编译驱动，WSL 归档又省略了子模块。参考归档校验只能确认来源和锁定版本。
 - **安装机**复用现有组件，仅在交互安装时按所选角色从上游获取缺少的文件。下载完成后校验锁定摘要，任何失败都会在执行系统安装命令之前中止。接入端上游安装器包含 VC++ 运行库。只读预检逐项核对 `PB:EXTERNAL:` 和内嵌声明摘要，不能出现 `PB:DOWNLOAD:` 或 `PB:EXEC:`。
 - **交付**时选用本次构建的 `LendUSB-Setup-x64.exe` 或其版本副本。仅分发便携版时，程序旁必须包含当前 MIT 和 `NOTICES.txt`。完整安装流程、外层签名与校验见 [Windows 安装说明](../integration/windows-installer.md)。
 
@@ -137,7 +137,7 @@ bash packaging/linux/verify.sh
 ```bash
 set -eu
 work=$(mktemp -d)
-dpkg-deb -x build/linux/lendusb_0.6.0-2_amd64.deb "$work"
+dpkg-deb -x build/linux/lendusb_1.0.0~rc.1-2_amd64.deb "$work"
 cd "$work"
 tar -xzf usr/share/doc/portbridge/usbip/source.tar.gz
 test -s linux-source-6.8.0/LICENSES/exceptions/Linux-syscall-note
