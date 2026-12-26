@@ -20,8 +20,11 @@ import {
   validateRelayKey
 } from "../utils/relayUx";
 import { resolveDeadlineRemaining } from "../utils/securityUx";
+import type { RelayTrafficSummary } from "../utils/automationUx";
+import { formatBps, formatBytes, formatRttMs, formatUsbP95 } from "../utils/deviceCenterUx";
 import { CheckIcon, CopyIcon } from "./Icons";
 import "../styles/relay.css";
+import "../styles/automation.css";
 
 /** 「我的电脑」列表组件属性。 */
 export interface MyComputersSectionProps {
@@ -291,6 +294,13 @@ export interface RelaySettingsPanelProps {
   onCreateInvite: () => void;
   onCancelInvite: () => void;
   onCopyInvite: (invite: string) => void;
+  /** 0.8.0 可选独立中继连通性测试与分离流量/延迟统计。 */
+  relayTestSupported?: boolean;
+  relayTesting?: boolean;
+  relayTestLatencyMs?: number | null;
+  relayTestError?: string;
+  relayTraffic?: RelayTrafficSummary;
+  onTestRelay?: () => void;
 }
 
 /**
@@ -311,7 +321,13 @@ export function RelaySettingsPanel({
   onDisable,
   onCreateInvite,
   onCancelInvite,
-  onCopyInvite
+  onCopyInvite,
+  relayTestSupported = false,
+  relayTesting = false,
+  relayTestLatencyMs = null,
+  relayTestError = "",
+  relayTraffic,
+  onTestRelay
 }: RelaySettingsPanelProps) {
   const [endpointDraft, setEndpointDraft] = useState(status?.endpoint ?? "");
   const [keyDraft, setKeyDraft] = useState("");
@@ -381,20 +397,78 @@ export function RelaySettingsPanel({
           </span>
         </div>
         {status?.endpoint && (
-          <button
-            type="button"
-            className="pbr7-danger-btn"
-            disabled={busy || disabled}
-            onClick={() => {
-              setKeyDraft("");
-              setLocalError("");
-              onDisable();
-            }}
-          >
-            停用中继
-          </button>
+          <div className="pbr7-row-actions">
+            {relayTestSupported && onTestRelay && (
+              <button
+                type="button"
+                className="btn btn-secondary pbr7-btn-compact"
+                disabled={busy || disabled || relayTesting}
+                onClick={onTestRelay}
+              >
+                {relayTesting ? "测试中…" : "测试连通性"}
+              </button>
+            )}
+            <button
+              type="button"
+              className="pbr7-danger-btn"
+              disabled={busy || disabled}
+              onClick={() => {
+                setKeyDraft("");
+                setLocalError("");
+                onDisable();
+              }}
+            >
+              停用中继
+            </button>
+          </div>
         )}
       </div>
+
+      {relayTestLatencyMs !== null && !relayTestError && (
+        <p className="pbr7-feedback-ok" role="status">
+          中继认证握手成功，耗时 {relayTestLatencyMs} ms（未生成邀请）。
+        </p>
+      )}
+      {relayTestError && (
+        <p className="pbr7-feedback-error" role="alert">
+          {relayTestError}
+        </p>
+      )}
+
+      {relayTraffic && (relayTraffic.relayCount > 0 || relayTraffic.directCount > 0) && (
+        <div className="pba-relay-metrics" role="region" aria-label="中继与直连流量延迟对照">
+          <div className="pba-metric">
+            <span className="pba-metric-label">中继实时速率</span>
+            <span className="pba-metric-value">
+              ↑ {formatBps(relayTraffic.relayUpBps)} · ↓ {formatBps(relayTraffic.relayDownBps)}
+            </span>
+          </div>
+          <div className="pba-metric">
+            <span className="pba-metric-label">中继累计流量</span>
+            <span className="pba-metric-value">
+              ↑ {formatBytes(relayTraffic.relayUpBytes)} · ↓ {formatBytes(relayTraffic.relayDownBytes)}
+            </span>
+          </div>
+          <div className="pba-metric">
+            <span className="pba-metric-label">活动路径</span>
+            <span className="pba-metric-value">
+              中继 {relayTraffic.relayCount} · 直连 {relayTraffic.directCount}
+            </span>
+          </div>
+          <div className="pba-metric">
+            <span className="pba-metric-label">直连 RTT</span>
+            <span className="pba-metric-value">{formatRttMs(relayTraffic.directRttUs)}</span>
+          </div>
+          <div className="pba-metric">
+            <span className="pba-metric-label">到中继 RTT</span>
+            <span className="pba-metric-value">{formatRttMs(relayTraffic.relayRttUs)}</span>
+          </div>
+          <div className="pba-metric">
+            <span className="pba-metric-label">USB P95</span>
+            <span className="pba-metric-value">{formatUsbP95(relayTraffic.usbP95Us)}</span>
+          </div>
+        </div>
+      )}
 
       <form className="pbr7-form" onSubmit={(event) => void handleSubmitConfig(event)}>
         <div className="pbr7-field-grid">

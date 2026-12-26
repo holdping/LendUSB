@@ -9,6 +9,7 @@ mod agent;
 /** 开发者使用的同步用户态接口，不注册 WebView 命令。 */
 pub use agent::sdk;
 mod tray;
+mod update;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::Manager;
@@ -169,6 +170,31 @@ async fn agent_control_call(
 ) -> Result<serde_json::Value, IpcErrorPayload> {
     if window.label() != "main" {
         return Err(agent::fail("PERMISSION_DENIED", "请使用主窗口。"));
+    }
+    /* 下载目录由系统决定。校验大文件时不占用 USB 事务锁和窗口事件线程。 */
+    if command == "CHECK_UPDATE" {
+        if payload != serde_json::json!({}) {
+            return Err(agent::fail(
+                "INVALID_ARGUMENT",
+                "检查更新不接受路径或参数。",
+            ));
+        }
+        let dir = window
+            .path()
+            .download_dir()
+            .map_err(|_| agent::fail("PERMISSION_DENIED", "无法定位下载目录。"))?;
+        return tauri::async_runtime::spawn_blocking(move || {
+            update::scan(
+                &dir,
+                std::env::consts::OS,
+                std::env::consts::ARCH,
+                env!("CARGO_PKG_VERSION"),
+            )
+        })
+        .await
+        .ok()
+        .and_then(std::result::Result::ok)
+        .ok_or_else(|| agent::fail("TRANSFER_FAILED", "无法读取下载目录。"));
     }
     if command == "EXPORT_DIAGNOSTICS" {
         let dir = window

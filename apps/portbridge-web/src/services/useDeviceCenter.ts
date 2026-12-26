@@ -5,11 +5,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { desktopV5, type DeviceCenter } from "./desktopV5";
+import { desktopV8, type FavoriteAutomationPrefs } from "./desktopV8";
+import { describeV8Error } from "../utils/automationUx";
 import { describeV5Error } from "../utils/deviceCenterUx";
 import type { ErrorGuidance } from "../utils/liveUx";
 
-const FAST_POLL_MS = 2000;
-const SLOW_POLL_MS = 6000;
+const FAST_POLL_MS = 1000;
+const SLOW_POLL_MS = 3000;
 
 export interface UseDeviceCenterOptions {
   enabled: boolean;
@@ -27,6 +29,8 @@ export function useDeviceCenter({
 }: UseDeviceCenterOptions) {
   const active = enabled && connected;
   const [center, setCenter] = useState<DeviceCenter | null>(null);
+  const [snapshotAtMs, setSnapshotAtMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [pollError, setPollError] = useState<ErrorGuidance | null>(null);
   const [actionError, setActionError] = useState<ErrorGuidance | null>(null);
   const [saving, setSaving] = useState(false);
@@ -51,6 +55,9 @@ export function useDeviceCenter({
     try {
       const next = await desktopV5.center();
       if (reqSession === sessionRef.current && reqToken === sequenceRef.current) {
+        const ts = Date.now();
+        setSnapshotAtMs(ts);
+        setNowMs(ts);
         setCenter(next);
         setPollError(null);
       }
@@ -83,6 +90,9 @@ export function useDeviceCenter({
       try {
         const next = await desktopV5.save(key, enabledFlag, autoRecover);
         if (reqSession === sessionRef.current && reqToken === sequenceRef.current) {
+          const ts = Date.now();
+          setSnapshotAtMs(ts);
+          setNowMs(ts);
           setCenter(next);
           setPollError(null);
         }
@@ -101,6 +111,69 @@ export function useDeviceCenter({
     },
     []
   );
+
+  /** 0.8.0 显式更新四个独立自动接入开关，递增序列号防旧轮询覆盖刚提交的偏好。 */
+  const setAutomation = useCallback(
+    async (prefs: FavoriteAutomationPrefs): Promise<DeviceCenter | null> => {
+      if (!activeRef.current) return null;
+      const reqSession = sessionRef.current;
+      const reqToken = ++sequenceRef.current;
+      setSaving(true);
+      setActionError(null);
+      try {
+        const next = await desktopV8.setAutomation(prefs);
+        if (reqSession === sessionRef.current && reqToken === sequenceRef.current) {
+          const ts = Date.now();
+          setSnapshotAtMs(ts);
+          setNowMs(ts);
+          setCenter(next);
+          setPollError(null);
+        }
+        return next;
+      } catch (reason) {
+        if (reqSession === sessionRef.current && reqToken === sequenceRef.current) {
+          setActionError(describeV8Error(reason, "automation"));
+        }
+        return null;
+      } finally {
+        if (reqSession === sessionRef.current) {
+          inFlightRef.current = false;
+          setSaving(false);
+        }
+      }
+    },
+    []
+  );
+
+  /** 0.8.0 停止指定收藏设备的当前自动尝试（保留收藏与偏好，不断开已连接设备）。 */
+  const cancelAutomation = useCallback(async (key: string): Promise<DeviceCenter | null> => {
+    if (!activeRef.current) return null;
+    const reqSession = sessionRef.current;
+    const reqToken = ++sequenceRef.current;
+    setSaving(true);
+    setActionError(null);
+    try {
+      const next = await desktopV8.cancelAutomation(key);
+      if (reqSession === sessionRef.current && reqToken === sequenceRef.current) {
+        const ts = Date.now();
+        setSnapshotAtMs(ts);
+        setNowMs(ts);
+        setCenter(next);
+        setPollError(null);
+      }
+      return next;
+    } catch (reason) {
+      if (reqSession === sessionRef.current && reqToken === sequenceRef.current) {
+        setActionError(describeV8Error(reason, "cancel"));
+      }
+      return null;
+    } finally {
+      if (reqSession === sessionRef.current) {
+        inFlightRef.current = false;
+        setSaving(false);
+      }
+    }
+  }, []);
 
   /** 清空上一次收藏操作错误提示。 */
   const clearActionError = useCallback(() => {
@@ -155,13 +228,29 @@ export function useDeviceCenter({
     };
   }, [active, fetchOnce, fastPoll]);
 
+  /** 存在任意重试倒计时时每秒刷新本机时钟，在两次轮询间平滑递减。 */
+  const hasRetryCountdown = Boolean(
+    center?.favorites.some(
+      (fav) => typeof fav.retryInMs === "number" && Number.isFinite(fav.retryInMs)
+    )
+  );
+  useEffect(() => {
+    if (!active || !hasRetryCountdown) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active, hasRetryCountdown]);
+
   return {
     center,
+    snapshotAtMs,
+    nowMs,
     pollError,
     actionError,
     saving,
     refresh,
     saveFavorite,
+    setAutomation,
+    cancelAutomation,
     clearActionError
   };
 }

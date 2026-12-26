@@ -16,6 +16,8 @@ LendUSB（原名 PortBridge，目录 `apps/portbridge-web` 按兼容约束保留
 
 LendUSB 通过本机 Agent 读取设备、逐台共享 USB 设备、查找远端设备并管理虚拟端口。0.1.2 起不再按厂商、型号或接口类型筛选。Windows 与 Linux 需要对应的 USB/IP 工具、服务和驱动。使用前请阅读[双机快速开始](../../docs/ui/quickstart-flow.md)。
 
+在“已接入设备”中切换到“统一设备中心”，可查看本机、已选远端、收藏和活动会话。收藏卡片提供独立的接入条件与路径设置。开发和验证时请区分前端受控 IPC、真实 Agent 只读检查、双机驱动接入三个层级，详见[自动接入与诊断接口](../../docs/api/desktop-0.8.md)。
+
 ## 开发与构建
 
 在本目录运行以下命令。使用项目锁文件安装前端依赖。Windows 构建需要 Node.js、Rust、Visual Studio C++ 生成工具及 WebView2。

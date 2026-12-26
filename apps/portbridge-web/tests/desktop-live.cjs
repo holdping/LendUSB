@@ -2255,5 +2255,476 @@ const assert = require("node:assert/strict");
     assert.deepEqual(v7LegacyErrors, []);
     await v7LegacyPage.close();
     console.log("PASS v0.7.0 relay settings, invite countdown, join, my computers, probe, RTT path & legacy fallback");
+
+    /* =====================================================================
+     * 0.8.0 智能自动接入、统一设备中心、逐项批量操作、通知中心、2s 热插拔、
+     * 中继测试/流量与关于页本地更新检查无头回归（纯模拟 IPC，绝不访问外网或真实驱动）
+     * ===================================================================== */
+    const v8Page = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v8Errors = [];
+    v8Page.setDefaultTimeout(9000);
+    v8Page.on("pageerror", e => { v8Errors.push(e.message); console.log(e.message); });
+    await v8Page.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v8Page.addInitScript(() => {
+      const KEY_SER = "a".repeat(64);
+      const KEY_DISK = "b".repeat(64);
+      const KEY_LIVE = "d".repeat(64);
+      const PEER_HOME = "c".repeat(64);
+      const RELAY_REF = "240.0.1.9";
+      const LAN_IP = "192.168.88.21";
+      const retryDeadline = Date.now() + 9000;
+      const state = {
+        retryDeadline,
+        localDevices: [
+          { id: "loc-1", busid: "1-2", vidPid: "1a86:7523", name: "USB Serial CH340", allowed: true, forced: false, state: "available", client: null }
+        ],
+        remoteDevices: [
+          { id: "rem-live-1", busid: "6-1", vidPid: "045e:028e", name: "Xbox 360 Wireless Receiver", allowed: true, forced: false, state: "remote", client: null }
+        ],
+        localPolls: 0,
+        remotePolls: 0,
+        ports: [
+          { port: 1, host: RELAY_REF, busid: "7-2" }
+        ],
+        favorites: [
+          {
+            key: KEY_SER, host: LAN_IP, busid: "3-1", name: "ESP32-S3 Serial", vidPid: "303a:1001",
+            autoRecover: true, autoEligible: true, state: "saved",
+            onStartup: true, onOnline: true, allowRelay: false,
+            automation: "waiting", reason: "目标电脑暂未开启共享，等待复查", retryInMs: 9000
+          },
+          {
+            key: KEY_DISK, host: LAN_IP, busid: "4-1", name: "SanDisk USB 大容量存储", vidPid: "0781:5581",
+            autoRecover: false, autoEligible: false, state: "manual",
+            onStartup: false, onOnline: false, allowRelay: false,
+            automation: "manual", reason: "存储设备需手动确认", retryInMs: null
+          }
+        ],
+        sessions: [
+          {
+            key: KEY_LIVE, host: RELAY_REF, busid: "7-2", port: 1,
+            name: "USB-Enhanced-SERIAL CH343", vidPid: "1a86:55d3",
+            elapsedMs: 55_000, upBytes: 8192, downBytes: 16384,
+            upBps: 512, downBps: 1024, rttUs: 26_000, usbP95Us: null,
+            interruptions: 0, encrypted: true, autoEligible: true, path: "relay"
+          }
+        ]
+      };
+      window.v8State = state;
+      window.v8Calls = [];
+      const mkCenter = () => ({
+        favorites: state.favorites.map(f => ({
+          ...f,
+          retryInMs:
+            f.automation === "waiting" && f.retryInMs !== null
+              ? Math.max(0, state.retryDeadline - Date.now())
+              : f.retryInMs
+        })),
+        sessions: state.sessions.map(s => ({ ...s }))
+      });
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.8.0",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v8-mock"
+          };
+        }
+        const { command, payload } = args;
+        window.v8Calls.push({ command, payload });
+        const mkErr = (code, message) => ({ code, message, retryable: false, detailId: "v8-mock" });
+        switch (command) {
+          case "DEVICE_LIST":
+            state.localPolls += 1;
+            return state.localDevices.map(d => ({ ...d }));
+          case "REMOTE_LIST":
+            if (payload.host === LAN_IP) {
+              state.remotePolls += 1;
+              return state.remoteDevices.map(d => ({ ...d }));
+            }
+            return [];
+          case "PEER_VERSION":
+            return "0.8.0";
+          case "PORT_LIST": return state.ports.map(p => ({ ...p }));
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER": return mkCenter();
+          case "FAVORITE_AUTOMATION":
+            state.favorites = state.favorites.map(f =>
+              f.key === payload.key
+                ? {
+                    ...f,
+                    onStartup: payload.onStartup,
+                    onOnline: payload.onOnline,
+                    autoRecover: payload.autoRecover,
+                    allowRelay: payload.allowRelay
+                  }
+                : f
+            );
+            return mkCenter();
+          case "CANCEL_AUTOMATION":
+            state.favorites = state.favorites.map(f =>
+              f.key === payload.key
+                ? { ...f, automation: "stopped", reason: "用户已停止本轮自动尝试", retryInMs: null }
+                : f
+            );
+            return mkCenter();
+          case "FAVORITE_RESOLVE": {
+            const fav = state.favorites.find(f => f.key === payload.key);
+            if (!fav) throw mkErr("DEVICE_GONE", "missing favorite");
+            return {
+              host: fav.host,
+              device: {
+                id: "dev-" + fav.key.slice(0, 6),
+                busid: fav.busid, vidPid: fav.vidPid, name: fav.name,
+                allowed: true, forced: false, state: "remote", client: null
+              }
+            };
+          }
+          case "CLAIM":
+            state.ports.push({ port: 2, host: LAN_IP, busid: "3-1" });
+            return state.ports.map(p => ({ ...p }));
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [{ peer: PEER_HOME, host: RELAY_REF, policies: {} }],
+              pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return {
+              endpoint: "relay.example.com:43242",
+              registered: true,
+              inviteExpiresAtMs: null,
+              computers: [{ peer: PEER_HOME, host: RELAY_REF, alias: "家中工作站", favorite: true, relay: true }]
+            };
+          case "RELAY_TEST":
+            return { latencyMs: 37 };
+          case "CHECK_UPDATE":
+            return {
+              version: "0.8.1",
+              filename: "LendUSB-0.8.1-setup.exe",
+              verified: true,
+              notes: "优化热插拔与中继重连提示"
+            };
+          case "DIAGNOSE":
+            return [{ id: "network", label: "局域网", state: "ok", detail: "检测到 1 个私网 IPv4 地址。" }];
+          default:
+            throw mkErr("UNSUPPORTED", "unexpected v8 command " + command);
+        }
+      }};
+    });
+    const snapV8 = async (name) => {
+      if (!process.env.PB_SCREENSHOTS) return;
+      await v8Page.waitForTimeout(220);
+      await v8Page.screenshot({ path: path.join(process.env.PB_SCREENSHOTS, `qa-v80-${name}.png`), fullPage: true });
+    };
+
+    await v8Page.goto("http://portbridge.test/");
+    await v8Page.locator(".nav-item").nth(2).click();
+    await v8Page.locator(".pba-auto-box").first().waitFor();
+
+    /* 四开关、原因、重试倒计时递减与停止自动；不支持自动接入的存储设备必须禁用全部四项（含允许使用中继） */
+    const diskAutoBox = v8Page.locator(".pba-auto-box").nth(1);
+    assert.equal(await diskAutoBox.getByLabel("允许使用中继").isDisabled(), true);
+    assert.equal(await diskAutoBox.locator('input[type="checkbox"]:disabled').count(), 4);
+    const autoText1 = await v8Page.locator(".pba-auto-box").first().innerText();
+    assert.match(autoText1, /等待重试/);
+    assert.match(autoText1, /目标电脑暂未开启共享/);
+    const r1 = parseInt((autoText1.match(/(\d+)\s*秒后重试/) || [])[1], 10);
+    await v8Page.waitForTimeout(1300);
+    const autoText2 = await v8Page.locator(".pba-auto-box").first().innerText();
+    const r2 = parseInt((autoText2.match(/(\d+)\s*秒后重试/) || [])[1], 10);
+    assert(r2 < r1, `retry countdown should decrement: ${r1} -> ${r2}`);
+    await snapV8("favorites-automation");
+
+    await v8Page.locator(".pba-auto-box").first().getByLabel("上线后接入").click();
+    await v8Page.waitForFunction(() => window.v8Calls.some(c => c.command === "FAVORITE_AUTOMATION"));
+    const favAutoCall = await v8Page.evaluate(() => window.v8Calls.find(c => c.command === "FAVORITE_AUTOMATION"));
+    assert.deepEqual(Object.keys(favAutoCall.payload).sort(), ["allowRelay", "autoRecover", "key", "onOnline", "onStartup"]);
+    assert.equal(favAutoCall.payload.onOnline, false);
+
+    await v8Page.getByRole("button", { name: "停止自动" }).click();
+    await v8Page.waitForFunction(() => window.v8Calls.some(c => c.command === "CANCEL_AUTOMATION"));
+    assert.match(await v8Page.locator(".pba-auto-box").first().innerText(), /本轮已停止/);
+
+    /* 切换统一设备中心：分组、置顶、别名、搜索与 240.x 隔离 */
+    await v8Page.getByRole("button", { name: "统一设备中心" }).click();
+    await v8Page.getByRole("heading", { name: "统一设备中心" }).waitFor();
+    assert.doesNotMatch(await v8Page.locator("body").innerText(), /240\.0\.1\.9/);
+    assert.match(await v8Page.locator(".pba-group-title").first().innerText(), /本机/);
+    await v8Page.locator(".pba-row").first().getByRole("button", { name: "置顶" }).click();
+    await v8Page.locator(".pba-row").first().getByRole("button", { name: "别名" }).click();
+    await v8Page.locator(".pba-rename-input").fill("调试串口板");
+    await v8Page.locator(".pba-rename-form").getByRole("button", { name: "保存" }).click();
+    await v8Page.waitForFunction(() => document.body.innerText.includes("调试串口板"));
+    await snapV8("center");
+
+    /* 逐项批量接入：第 1 项确认接入，第 2 项存储设备弹出风险提示后取消跳过 */
+    await v8Page.getByLabel(/勾选 ESP32-S3 Serial 用于批量操作/).check();
+    await v8Page.getByLabel(/勾选 SanDisk USB 大容量存储 用于批量操作/).check();
+    await v8Page.getByRole("button", { name: /批量接入 \(2\)/ }).click();
+    await v8Page.locator("dialog[open]").waitFor();
+    assert.match(await v8Page.locator("dialog[open]").innerText(), /第 1\/2 项/);
+    await v8Page.locator("dialog[open]").getByRole("button", { name: /接入到本机/ }).click();
+    await v8Page.locator("dialog[open]").waitFor();
+    const batchDialog2 = await v8Page.locator("dialog[open]").innerText();
+    assert.match(batchDialog2, /第 2\/2 项/);
+    assert.match(batchDialog2, /存储设备/);
+    await v8Page.locator("dialog[open]").getByRole("button", { name: "取消", exact: true }).click();
+    await v8Page.locator(".pba-batch-results").waitFor();
+    const batchSummary = await v8Page.locator(".pba-batch-results").innerText();
+    assert.match(batchSummary, /ESP32-S3 Serial.*已完成/);
+    assert.match(batchSummary, /SanDisk USB 大容量存储.*已跳过/);
+
+    /* 消息通知中心：验证数字键 2 与 F5 不穿透切页或触发后台 DISCOVER_HOSTS */
+    await v8Page.locator(".topbar-right").getByRole("button", { name: /打开消息通知/ }).click();
+    await v8Page.locator(".pba-notif-dialog").waitFor();
+    const discBeforeNotif = await v8Page.evaluate(() => window.v8Calls.filter(c => c.command === "DISCOVER_HOSTS").length);
+    await v8Page.keyboard.press("2");
+    await v8Page.keyboard.press("F5");
+    await v8Page.waitForTimeout(200);
+    assert.match(await v8Page.locator(".page-title").innerText(), /已接入设备/);
+    assert.equal(await v8Page.evaluate(() => window.v8Calls.filter(c => c.command === "DISCOVER_HOSTS").length), discBeforeNotif);
+    assert.match(await v8Page.locator(".pba-notif-dialog").innerText(), /批量接入/);
+    await snapV8("notifications");
+    await v8Page.keyboard.press("Escape");
+    await v8Page.locator(".pba-notif-dialog").waitFor({ state: "hidden" });
+
+    /* 中继连通性测试与直连/中继/USB P95 分离展示 */
+    await v8Page.locator(".nav-item").nth(3).click();
+    const pollsBeforeSec = await v8Page.evaluate(() => window.v8State.localPolls);
+    await v8Page.waitForTimeout(2400);
+    const pollsAfterSec = await v8Page.evaluate(() => window.v8State.localPolls);
+    assert(pollsAfterSec > pollsBeforeSec, `security page should poll local DEVICE_LIST every 2s: ${pollsBeforeSec} -> ${pollsAfterSec}`);
+
+    await v8Page.getByRole("button", { name: "设置", exact: true }).click();
+    await v8Page.getByRole("button", { name: "测试连通性" }).click();
+    await v8Page.waitForFunction(() => document.querySelector(".pbr7-settings-card")?.innerText.includes("37 ms"));
+    const relayMetricsText = await v8Page.locator(".pba-relay-metrics").innerText();
+    assert.match(relayMetricsText, /直连 RTT/);
+    assert.match(relayMetricsText, /到中继 RTT/);
+    assert.match(relayMetricsText, /26 ms/);
+    assert.match(relayMetricsText, /USB P95/);
+    assert.match(relayMetricsText, /未测/);
+    await snapV8("relay-test");
+
+    /* 关于页本地更新检查（摘要校验非签名，不承诺联网更新） */
+    await v8Page.getByRole("button", { name: "关于 LendUSB" }).click();
+    await v8Page.getByRole("button", { name: "检查本地更新" }).click();
+    await v8Page.waitForFunction(() => document.querySelector(".pba-update-box")?.innerText.includes("0.8.1"));
+    const updateText = await v8Page.locator(".pba-update-box").innerText();
+    assert.match(updateText, /LendUSB-0\.8\.1-setup\.exe/);
+    assert.match(updateText, /非发布签名/);
+    assert.match(updateText, /不联网下载/);
+    await snapV8("about-update");
+    await v8Page.keyboard.press("Escape");
+
+    /* 验证先在接入页明确选择主机后，切回统一设备中心按 1000ms 真实轮询本机与该远程主机（绝不扫未知主机） */
+    await v8Page.locator(".nav-item").nth(1).click();
+    await v8Page.getByLabel("共享电脑的局域网 IPv4 地址").fill("192.168.88.21");
+    await v8Page.getByRole("button", { name: "查找设备", exact: true }).first().click();
+    await v8Page.locator(".live-row").first().waitFor();
+    await v8Page.locator(".nav-item").nth(2).click();
+    await v8Page.getByRole("button", { name: "统一设备中心" }).click();
+    await v8Page.getByRole("heading", { name: "统一设备中心" }).waitFor();
+    const lp1 = await v8Page.evaluate(() => window.v8State.localPolls);
+    const rp1 = await v8Page.evaluate(() => window.v8State.remotePolls);
+    await v8Page.evaluate(() => {
+      window.v8State.localDevices.push({
+        id: "loc-2", busid: "1-5", vidPid: "303a:1001", name: "新插入 ESP32-C3",
+        allowed: true, forced: false, state: "available", client: null
+      });
+      window.v8State.remoteDevices.push({
+        id: "rem-live-2", busid: "6-2", vidPid: "1a86:7523", name: "远端新插入串口",
+        allowed: true, forced: false, state: "remote", client: null
+      });
+    });
+    await v8Page.waitForFunction(
+      () => document.body.innerText.includes("新插入 ESP32-C3") && document.body.innerText.includes("远端新插入串口"),
+      { timeout: 2200 }
+    );
+    const lp2 = await v8Page.evaluate(() => window.v8State.localPolls);
+    const rp2 = await v8Page.evaluate(() => window.v8State.remotePolls);
+    assert(lp2 > lp1 && rp2 > rp1, `unified center should actively poll local & explicit remote within <2s: local ${lp1}->${lp2}, remote ${rp1}->${rp2}`);
+    await snapV8("center");
+
+    /* 恢复视图清理，再检查已停用前切换离开时不再无谓刷远端 */
+    await v8Page.evaluate(() => {
+      window.v8State.localDevices.pop();
+      window.v8State.remoteDevices.pop();
+    });
+    await v8Page.waitForFunction(() => !document.body.innerText.includes("新插入 ESP32-C3"), { timeout: 2200 });
+    /* 900x620、390x844 与深色主题零横向溢出 */
+    for (const [width, height] of [[900, 620], [390, 844]]) {
+      await v8Page.setViewportSize({ width, height });
+      await v8Page.waitForTimeout(220);
+      assert(await v8Page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await snapV8(String(width));
+    }
+    await v8Page.setViewportSize({ width: 1220, height: 760 });
+    await v8Page.locator(".topbar-right button").filter({ hasText: /深色|浅色/ }).click();
+    await v8Page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    assert.equal(await v8Page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+    await snapV8("dark");
+    assert.deepEqual(v8Errors, []);
+    await v8Page.close();
+
+    /* 0.8.0 对 0.7.1 老端兼容回退：缺新字段隐藏 0.8 选项，RELAY_TEST UNSUPPORTED 静默隐藏 */
+    const v8LegacyPage = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v8LegacyErrors = [];
+    v8LegacyPage.setDefaultTimeout(8500);
+    v8LegacyPage.on("pageerror", e => { v8LegacyErrors.push(e.message); console.log(e.message); });
+    await v8LegacyPage.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v8LegacyPage.addInitScript(() => {
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.7.1",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v71-mock"
+          };
+        }
+        const { command } = args;
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER":
+            return {
+              favorites: [{
+                key: "e".repeat(64), host: "192.168.88.21", busid: "2-1",
+                name: "Xbox 360 Controller", vidPid: "045e:028e",
+                autoRecover: false, autoEligible: true, state: "saved"
+              }],
+              sessions: []
+            };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: "relay.example.com:43242", registered: true, inviteExpiresAtMs: null, computers: [] };
+          case "RELAY_TEST":
+            throw { code: "UNSUPPORTED", message: "unknown command RELAY_TEST", retryable: false, detailId: "old-v71" };
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "old-v71" };
+        }
+      }};
+    });
+    await v8LegacyPage.goto("http://portbridge.test/");
+    await v8LegacyPage.locator(".nav-item").nth(2).click();
+    await v8LegacyPage.locator(".pbc-favorites-section").waitFor();
+    const legFavText = await v8LegacyPage.locator(".pbc-favorites-section").innerText();
+    assert.doesNotMatch(legFavText, /启动后接入|上线后接入|允许使用中继|停止自动/);
+    assert.match(legFavText, /自动恢复/);
+    await v8LegacyPage.locator(".nav-item").nth(3).click();
+    await v8LegacyPage.getByRole("button", { name: "设置", exact: true }).click();
+    await v8LegacyPage.getByRole("button", { name: "测试连通性" }).click();
+    await v8LegacyPage.getByRole("button", { name: "测试连通性" }).waitFor({ state: "hidden" });
+    assert.deepEqual(v8LegacyErrors, []);
+    await v8LegacyPage.close();
+    console.log("PASS v0.8.0 automation 4-switches, unified center, batch confirm, notifications, 2s hotplug, relay test & update check");
+
+    /* 0.8.0 Ubuntu 无 USB 总线环境回归：Agent 保持已连接、只读报错不误导为写入不确定、统一设备中心仍显示其他健康来源 */
+    const v8NoBusPage = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v8NoBusErrors = [];
+    v8NoBusPage.setDefaultTimeout(8500);
+    v8NoBusPage.on("pageerror", e => { v8NoBusErrors.push(e.message); console.log(e.message); });
+    await v8NoBusPage.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v8NoBusPage.addInitScript(() => {
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.8.0",
+            arch: "x86_64", osVersion: "24.04", secureAgent: true, sdkOnly: false, roleSetup: true,
+            resident: true, trayActive: true, platform: "LINUX",
+            addresses: ["192.168.88.20"], hostTool: false, clientTool: true,
+            endpoint: "unix:///run/user/1000/lendusb.sock"
+          };
+        }
+        const { command } = args;
+        switch (command) {
+          case "DEVICE_LIST":
+            throw { code: "TRANSPORT_UNAVAILABLE", message: "无法读取 Linux USB 总线。", retryable: true, detailId: "tauri-agent-3459f661" };
+          case "PORT_LIST":
+            return [];
+          case "RECOVERY_LIST":
+            return [];
+          case "DISCOVER_HOSTS":
+            return [];
+          case "DEVICE_CENTER":
+            return {
+              favorites: [{
+                key: "f".repeat(64), host: "192.168.88.21", busid: "2-1",
+                name: "ESP32-S3 Serial", vidPid: "303a:1001",
+                autoRecover: false, autoEligible: true, state: "saved",
+                onStartup: false, onOnline: false, allowRelay: false,
+                automation: "off", reason: "", retryInMs: null
+              }],
+              sessions: []
+            };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: null, registered: false, inviteExpiresAtMs: null, computers: [] };
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "nobus" };
+        }
+      }};
+    });
+    await v8NoBusPage.goto("http://portbridge.test/");
+    await v8NoBusPage.locator(".error-banner").waitFor();
+    /* 1. 侧栏必须保持「本地 Agent 已连接」，不得因 USB 总线枚举失败误报断连 */
+    assert.match(await v8NoBusPage.locator(".sidebar-footer").innerText(), /本地 Agent 已连接/);
+    assert.doesNotMatch(await v8NoBusPage.locator(".sidebar-footer").innerText(), /未连接 Agent/);
+    /* 2. 只读错误不得误导为「系统命令可能已经生效…不要直接重试写入」 */
+    const busErrText = await v8NoBusPage.locator(".error-banner").innerText();
+    assert.match(busErrText, /无法读取 Linux USB 总线/);
+    assert.match(busErrText, /USB 总线/);
+    assert.match(busErrText, /运行状态/);
+    assert.doesNotMatch(busErrText, /系统命令可能已经生效/);
+    assert.doesNotMatch(busErrText, /不要直接重试写入/);
+    if (process.env.PB_SCREENSHOTS) {
+      await v8NoBusPage.waitForTimeout(200);
+      await v8NoBusPage.screenshot({ path: path.join(process.env.PB_SCREENSHOTS, "qa-v80-linux-nobus-share.png"), fullPage: true });
+    }
+    /* 3. 统一设备中心本机列表失败时仍展示收藏等健康来源并说明失败来源 */
+    await v8NoBusPage.locator(".nav-item").nth(2).click();
+    await v8NoBusPage.getByRole("button", { name: "统一设备中心" }).click();
+    await v8NoBusPage.getByLabel("部分设备来源读取失败").waitFor();
+    const centerNoBusText = await v8NoBusPage.locator(".pba-stack").innerText();
+    assert.match(centerNoBusText, /无法读取本机 USB 设备列表/);
+    assert.match(centerNoBusText, /ESP32-S3 Serial/);
+    if (process.env.PB_SCREENSHOTS) {
+      await v8NoBusPage.waitForTimeout(200);
+      await v8NoBusPage.screenshot({ path: path.join(process.env.PB_SCREENSHOTS, "qa-v80-linux-nobus-center.png"), fullPage: true });
+    }
+    assert.deepEqual(v8NoBusErrors, []);
+    await v8NoBusPage.close();
+    console.log("PASS v0.8.0 Linux no-USB-bus regression: Agent connected, read-only hint, center keeps healthy sources");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

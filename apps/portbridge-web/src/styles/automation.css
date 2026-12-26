@@ -1,0 +1,504 @@
+/* =====================================================================
+ * LendUSB 0.8.0 统一设备中心、四开关自动接入、消息通知与中继流量独立样式
+ * 全部类名使用 pba- 前缀，复用 tokens.css 变量，严格三档字号 (16/14/13px)，
+ * 无嵌套卡片笼、无装饰胶囊、显式过渡属性，满足浅深色 >= 4.5:1 对比度与窄屏零溢出。
+ * ===================================================================== */
+
+.pba-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.pba-center-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+}
+
+.pba-center-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pba-title {
+  margin: 0;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.pba-sub {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.pba-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+
+.pba-search-input {
+  flex: 1 1 220px;
+  min-width: 180px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-size: var(--text-body);
+  line-height: 1.4;
+}
+
+.pba-search-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pba-batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--accent-surface);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.pba-batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pba-batch-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+  font-size: var(--text-sm);
+}
+
+.pba-batch-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pba-batch-result-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pba-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pba-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+}
+
+.pba-group-title {
+  margin: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.pba-group-meta {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.pba-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-hairline);
+  min-width: 0;
+}
+
+.pba-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.pba-row-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.pba-row-check {
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.pba-pin-btn {
+  padding: 2px 7px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pba-pin-btn.is-pinned {
+  color: var(--accent-text);
+  border-color: var(--accent);
+  background-color: var(--accent-surface);
+}
+
+.pba-pin-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pba-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.pba-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+}
+
+.pba-device-name {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.pba-meta {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.pba-reason {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--state-warn);
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.pba-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.pba-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.pba-rename-input {
+  flex: 1;
+  min-width: 160px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+/* 收藏行内四开关自动接入区块 */
+.pba-auto-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+.pba-auto-head {
+  display: flex;
+  align-items: center;
+  gap: 6px 10px;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.pba-auto-switches {
+  display: flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+
+.pba-switch-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.pba-switch-item.is-disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.pba-switch-item input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+/* 中继流量与延迟分离网格 */
+.pba-relay-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+  font-variant-numeric: tabular-nums;
+}
+
+.pba-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pba-metric-label {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.pba-metric-value {
+  font-size: var(--text-body);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* 消息通知弹窗 */
+.pba-notif-dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(76vh, 640px);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface-solid);
+  color: var(--text-primary);
+  box-shadow: var(--card-shadow);
+}
+
+.pba-notif-dialog::backdrop {
+  background-color: rgba(15, 23, 42, 0.36);
+}
+
+.pba-notif-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.pba-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pba-notif-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pba-notif-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 420px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.pba-notif-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.pba-notif-row.is-unread {
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+}
+
+.pba-notif-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+/* 关于页下载目录更新检查块 */
+.pba-update-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background-color: var(--bg-inset);
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.pba-update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+.pba-update-ok {
+  color: var(--state-ok);
+  font-weight: 500;
+}
+
+.pba-update-warn {
+  color: var(--state-warn);
+  font-weight: 500;
+}
+
+.pba-update-danger {
+  color: var(--state-danger);
+  font-weight: 600;
+}
+
+.pba-btn-compact {
+  padding: 5px 10px;
+  font-size: var(--text-sm);
+}
+
+.pba-view-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 720px) {
+  .pba-relay-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .pba-center-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pba-center-title-wrap {
+    flex: none;
+    width: 100%;
+  }
+
+  .pba-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pba-row-left {
+    flex: none;
+    width: 100%;
+  }
+
+  .pba-row-actions {
+    justify-content: flex-start;
+  }
+
+  .pba-notif-row {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pba-pin-btn {
+    transition-duration: 0.01ms !important;
+  }
+}

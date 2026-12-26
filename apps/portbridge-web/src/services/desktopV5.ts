@@ -12,6 +12,13 @@ export interface SavedDevice {
   autoRecover: boolean;
   autoEligible: boolean;
   state: "saved" | "connected" | "recovering" | "manual";
+  /** 0.8.0 可选自动接入偏好与运行时状态；旧版 Agent 缺省时隐藏新开关。 */
+  onStartup?: boolean;
+  onOnline?: boolean;
+  allowRelay?: boolean;
+  automation?: "off" | "watching" | "checking" | "waiting" | "connected" | "stopped" | "manual";
+  reason?: string;
+  retryInMs?: number | null;
 }
 
 /** 接入端视角的累计计数。rttUs 来自 TCP，USB 请求延迟没有可靠测量值时保持未知。 */

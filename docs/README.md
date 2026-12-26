@@ -39,6 +39,7 @@ flowchart LR
 
 | 文档 | 内容摘要 |
 | --- | --- |
+| [LendUSB 版本计划](architecture/version-roadmap.md) | 0.8.0 智能连接与 UX 实机验收、0.9.0 无人值守与 NAS 部署、后续版本和待排期事项 |
 | [跨平台架构设计](architecture/usb-bridge-design.md) | Host / Client / Relay 角色定义、透明模式与 SDK 双路径、进程与安全边界 |
 | [架构可视化图（HTML）](architecture/usb-bridge-architecture.html) | 交互式组件关系与数据流架构图 |
 | [实施路线与仓库结构](architecture/implementation-roadmap.md) | 阶段里程碑规划与多语言模块组织 |
@@ -76,6 +77,7 @@ flowchart LR
 | `0.5.0` | [Windows 0.5.0 桌面接口](api/desktop-0.5.md) | 跨重启收藏、托盘菜单、传输监控、断网自动恢复与脱敏诊断导出 |
 | `0.6.0` | [跨平台桌面接口](api/desktop-0.6.md) | PB-LAN3 发现、平台/架构识别、Linux `CONFIGURE_ROLES` 与 macOS SDK 模式 |
 | `0.7.0` | [远程电脑与自建中继](api/desktop-0.7.md) | 远程邀请、连接路径、设备授权与中继部署 |
+| `0.8.0` | [设备自动接入与诊断](api/desktop-0.8.md) | 收藏触发条件、取消尝试、路径选择、中继测试与本地更新检查 |
 
 ### 控制面协议与底层适配器
 
@@ -110,6 +112,7 @@ flowchart LR
 
 | 文档 | 内容摘要 |
 | --- | --- |
+| [LendUSB 0.8.0 候选包验收](verification/desktop-0.8.md) | 自动接入、Windows Agent、Ubuntu 实际窗口、故障回归和待验收范围 |
 | [LendUSB 0.6.0 桌面验收记录](verification/desktop-0.6.md) | Windows/Ubuntu 模拟互通、包校验摘要、复现命令与实机放行清单 |
 | [LendUSB 许可证清单与源码交付检查](verification/licenses.md) | 离线许可清单生成/检查/导出、MPL-2.0 与上游补齐依据、外部源码归档审计与边界 |
 | [PortBridge 0.5.0 双机验收与性能记录（历史）](verification/windows-0.5.md) | 两台 Windows 实机测试结果、收藏/恢复边界与性能实测记录 |

@@ -173,7 +173,7 @@ pub(super) async fn proxy(
 
 /** 只启动一次 usbip-win2，禁用驱动自动重试。端口回读必须匹配活跃隧道及原远端接口。 */
 pub(in crate::agent) fn connect(host: Ipv4Addr, id: String, ticket: Option<&str>) -> Result<Value> {
-    attach(host, id, ticket, false)
+    attach(host, id, ticket, None)
 }
 
 /** 执行接入前再次校验主机和设备。仅后台断线监控能选择恢复模式。 */
@@ -181,7 +181,7 @@ pub(super) fn attach(
     host: Ipv4Addr,
     id: String,
     ticket: Option<&str>,
-    restore: bool,
+    automatic: Option<(&center::Target, bool)>,
 ) -> Result<Value> {
     let svc = service()?;
     if !digest(&id) {
@@ -189,9 +189,9 @@ pub(super) fn attach(
     }
     let before = ports(&Native)?;
     /* 待批准时立即归还常驻管道和硬件锁，不创建本地代理或启动接入工具。 */
-    let result = if restore {
-        svc.runtime.block_on(network::request_mode(
-            &svc.hub, host, &id, &before, None, true,
+    let result = if let Some((target, restore)) = automatic {
+        svc.runtime.block_on(network::automatic_request(
+            &svc.hub, host, &id, &before, target, restore,
         ))
     } else {
         svc.runtime

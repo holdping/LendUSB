@@ -5,16 +5,33 @@
 use super::super::{diagnostics, discovery};
 use super::*;
 use std::sync::atomic::Ordering;
+mod automation;
+pub(in crate::agent) use automation::poll_automation;
+pub(super) use automation::{cancel, configure, startup, stop_jobs};
+
+/** 只允许联调过的串口及游戏手柄使用无人点击的导入路径。 */
+pub(super) fn eligible(product: &str) -> bool {
+    matches!(
+        product,
+        "1a86:55d3" | "1a86:7523" | "1a86:5523" | "10c4:ea60" | "0403:6001" | "045e:028e"
+    )
+}
 
 /** 设备身份绑定到证书和共享端原生摘要。地址变化不产生新的授权。 */
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Target {
     pub peer: String,
-    id: String,
-    busid: String,
-    product: String,
-    name: String,
+    pub(super) id: String,
+    pub(super) busid: String,
+    pub(super) product: String,
+    pub(super) name: String,
     auto: bool,
+    #[serde(default)]
+    on_startup: bool,
+    #[serde(default)]
+    on_online: bool,
+    #[serde(default)]
+    pub(super) allow_relay: bool,
 }
 
 impl Target {
@@ -27,6 +44,9 @@ impl Target {
             product: d.vid_pid.clone(),
             name: d.name.clone(),
             auto: false,
+            on_startup: false,
+            on_online: false,
+            allow_relay: false,
         }
     }
 
@@ -37,10 +57,7 @@ impl Target {
 
     /** 自动恢复只开放已明确识别的串口和手柄。其他类别仍可收藏、手工接入。 */
     fn eligible(&self) -> bool {
-        matches!(
-            self.product.as_str(),
-            "1a86:55d3" | "1a86:7523" | "1a86:5523" | "10c4:ea60" | "0403:6001" | "045e:028e"
-        )
+        eligible(&self.product)
     }
 
     /** 接入名称仅用于展示；重新定位必须比较原生摘要、接口及型号。 */
@@ -63,7 +80,7 @@ struct Watch {
 
 /** 记录数不超过监控器的 256 项限制，不随多次重接无限增长。 */
 #[derive(Default)]
-pub(super) struct History(BTreeMap<String, Watch>);
+pub(super) struct History(BTreeMap<String, Watch>, BTreeMap<String, automation::Job>);
 
 /** 共享端可能仍等待旧 TCP 会话结束。四次只读定位按首次丢失后的时间分布，不叠加驱动重试。 */
 const ATTEMPT_AT: [u64; 4] = [0, 15, 45, 90];
@@ -73,7 +90,9 @@ pub(super) fn revoke(hub: &Hub, peer: &str, tracker: Option<&recovery::Tracker>)
     if let Some(tracker) = tracker {
         tracker.forget_peer(peer);
     }
-    hub.history.lock().unwrap().0.retain(|_, w| w.peer != peer);
+    let mut h = hub.history.lock().unwrap();
+    h.0.retain(|_, w| w.peer != peer);
+    h.1.retain(|_, job| job.peer != peer);
 }
 
 /** 断线候选必须与原接口和型号匹配，取消偏好、资格耗尽或本机关闭后都不能继续。 */
@@ -132,6 +151,13 @@ fn bounded_loss_and_identity() {
     }
     assert!(lost(&hub, &d.id, 2).is_none());
     assert_eq!(snapshot(&hub)["favorites"][0]["state"], "manual");
+    /* 取消必须跨过后续的端口轮询，不能重新显示等待或将用户取消误报为恢复失败。 */
+    reset(true);
+    assert!(lost(&hub, &d.id, 2).is_some());
+    cancel(&hub, &key).unwrap();
+    assert!(lost(&hub, &d.id, 2).is_none());
+    assert_eq!(snapshot(&hub)["favorites"][0]["automation"], "stopped");
+    hub.history.lock().unwrap().1.remove(&key);
     reset(true);
     hub.lock().saved.favorites.get_mut(&key).unwrap().auto = false;
     assert!(lost(&hub, &d.id, 2).is_none());
@@ -186,6 +212,7 @@ pub(super) fn confirm(hub: &Hub, tcp: u16, port: u16, id: &str) -> bool {
     }
     let faults = history.0.get(&key).map_or(0, |w| w.faults);
     route.port = Some(port);
+    history.1.remove(&key);
     let armed = state
         .saved
         .favorites
@@ -245,9 +272,11 @@ pub(super) fn snapshot(hub: &Hub) -> Value {
         } else {
             "saved"
         };
+        let (status, reason, retry) = automation::display(&history, key, t, mode);
         favorites.push(
             json!({"key":key,"host":p.host,"busid":t.busid,"vidPid":t.product,"name":t.name,
-            "autoRecover":t.auto,"autoEligible":t.eligible(),"state":mode}),
+            "onStartup":t.on_startup,"onOnline":t.on_online,"allowRelay":t.allow_relay,
+            "automation":status,"reason":reason,"retryInMs":retry,"autoRecover":t.auto,"autoEligible":t.eligible(),"state":mode}),
         );
     }
     json!({"sessions":sessions,"favorites":favorites})
@@ -266,9 +295,7 @@ pub(super) fn save(hub: &Hub, key: &str, enabled: bool, auto: bool) -> Result<Va
     hub.edit(|state| {
         let favorites = &mut state.saved.favorites;
         if enabled {
-            let mut target = active
-                .or_else(|| favorites.get(key).cloned())
-                .ok_or_else(gone)?;
+            let mut target = favorites.get(key).cloned().or(active).ok_or_else(gone)?;
             if !state.saved.peers.contains_key(&target.peer) || target.key() != key {
                 return Err(unpaired());
             }
@@ -287,6 +314,9 @@ pub(super) fn save(hub: &Hub, key: &str, enabled: bool, auto: bool) -> Result<Va
     })?;
     if let Some(w) = hub.history.lock().unwrap().0.get_mut(key) {
         w.armed = connected && enabled && auto && w.lost_at.is_none();
+    }
+    if !enabled {
+        hub.history.lock().unwrap().1.remove(key);
     }
     Ok(snapshot(hub))
 }
@@ -318,10 +348,16 @@ pub(super) fn report(hub: &Hub) -> Value {
 }
 
 /** 对一个候选只读核验配对证书和原设备，未命中不能回退到同端口的其他设备。 */
-async fn probe(hub: &Hub, host: Ipv4Addr, t: &Target, cert: &[u8]) -> Result<network::Summary> {
+async fn probe(
+    hub: &Hub,
+    host: Ipv4Addr,
+    t: &Target,
+    cert: &[u8],
+    allow_relay: bool,
+) -> Result<network::Summary> {
     let entries = timeout(
         Duration::from_secs(4),
-        network::signed_list(hub, host, t.peer.clone(), cert.to_vec()),
+        network::scoped_list(hub, host, t.peer.clone(), cert.to_vec(), allow_relay),
     )
     .await
     .map_err(|_| offline())??;
@@ -337,7 +373,7 @@ async fn probe(hub: &Hub, host: Ipv4Addr, t: &Target, cert: &[u8]) -> Result<net
 }
 
 /** 先核验上次地址。不可达才考虑本地发现的候选，跳过本机和已关联其他电脑的地址。 */
-fn locate(svc: &Service, t: &Target) -> Result<(Ipv4Addr, Ipv4Addr, Device)> {
+fn locate(svc: &Service, t: &Target, allow_relay: bool) -> Result<(Ipv4Addr, Ipv4Addr, Device)> {
     let hub = &svc.hub;
     let (prior, cert, claimed) = {
         let s = hub.lock();
@@ -350,7 +386,8 @@ fn locate(svc: &Service, t: &Target) -> Result<(Ipv4Addr, Ipv4Addr, Device)> {
     };
     let local = inventory::addresses();
     let first = if super::super::security::target(prior) && !local.contains(&prior) {
-        svc.runtime.block_on(probe(hub, prior, t, &cert))
+        svc.runtime
+            .block_on(probe(hub, prior, t, &cert, allow_relay))
     } else {
         Err(offline())
     };
@@ -366,7 +403,10 @@ fn locate(svc: &Service, t: &Target) -> Result<(Ipv4Addr, Ipv4Addr, Device)> {
                 })
                 .take(6)
             {
-                if let Ok(d) = svc.runtime.block_on(probe(hub, c.host, t, &cert)) {
+                if let Ok(d) = svc
+                    .runtime
+                    .block_on(probe(hub, c.host, t, &cert, allow_relay))
+                {
                     found = Some((c.host, d));
                     break;
                 }
@@ -411,7 +451,7 @@ pub(super) fn resolve(svc: &Service, key: &str) -> Result<Value> {
         .get(key)
         .cloned()
         .ok_or_else(gone)?;
-    let (prior, host, device) = locate(svc, &target).map_err(|e| {
+    let (prior, host, device) = locate(svc, &target, true).map_err(|e| {
         if e.code == "ALREADY_CLAIMED" {
             gone()
         } else {
@@ -427,10 +467,14 @@ fn lost(hub: &Hub, id: &str, port: u16) -> Option<(String, Target)> {
     let s = hub.lock();
     let routes = hub.routes.lock().unwrap();
     let mut history = hub.history.lock().unwrap();
-    let (key, w) = history
-        .0
+    let History(watches, jobs) = &mut *history;
+    let (key, w) = watches
         .iter_mut()
         .find(|(_, w)| w.id == id && w.port == port)?;
+    /* 已经取消或重新配置的收藏有独立的任务状态。旧端口监视不能覆盖新任务或重复计数。 */
+    if !w.armed && jobs.contains_key(key) {
+        return None;
+    }
     /* 驱动回读有时早于代理收尾。任务完成后再读故障标志，不把尚未写入的默认值当成用户释放。 */
     if routes
         .values()
@@ -507,7 +551,7 @@ pub(in crate::agent) fn recover(
             .values()
             .any(|w| w.id == id && w.port == port && w.armed);
     };
-    let location = locate(svc, &t);
+    let location = locate(svc, &t, t.allow_relay);
     let Ok(_guard) = tracker.1.lock() else {
         return false;
     };
@@ -550,7 +594,7 @@ pub(in crate::agent) fn recover(
     }
     if let Ok((prior, addr, device)) = location {
         if remember(&svc.hub, &t, prior, addr).is_ok()
-            && bridge::attach(addr, device.id, None, true).is_ok()
+            && bridge::attach(addr, device.id, None, Some((&t, true))).is_ok()
             && addr != host
         {
             tracker.forget(host, bus, port, true);

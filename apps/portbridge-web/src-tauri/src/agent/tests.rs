@@ -584,6 +584,29 @@ fn incomplete_identity_is_read_only() {
     assert!(sys.calls.borrow().is_empty());
 }
 
+/** 自动化只允许引用已知收藏，禁止脚本追加地址、设备身份、授权或路径。 */
+#[test]
+fn automation_contract_ipc() {
+    let key = "ac".repeat(32);
+    let prefs =
+        json!({"key":key,"onStartup":true,"onOnline":false,"autoRecover":true,"allowRelay":false});
+    for (cmd, payload) in [
+        ("FAVORITE_AUTOMATION", prefs.clone()),
+        ("CANCEL_AUTOMATION", json!({"key":key})),
+        ("RELAY_TEST", json!({})),
+    ] {
+        assert!(parse(cmd, payload).is_ok(), "{cmd}");
+    }
+    for field in ["host", "peer", "id", "policy", "path"] {
+        let mut bad = prefs.clone();
+        bad[field] = json!("x");
+        assert!(parse("FAVORITE_AUTOMATION", bad).is_err());
+    }
+    assert!(parse("FAVORITE_AUTOMATION", json!({"key":key})).is_err());
+    assert!(parse("CANCEL_AUTOMATION", json!({"key":"all"})).is_err());
+    assert!(parse("RELAY_TEST", json!({"endpoint":"local"})).is_err());
+}
+
 /** 0.7 桌面契约。中继只接受固定配置，虚拟标识仅在受信设备流程使用。 */
 #[test]
 fn relay_contract_ipc() {

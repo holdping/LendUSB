@@ -35,12 +35,15 @@ import {
   RelayJoinPanel,
   RelaySettingsPanel
 } from "./components/RelayViews";
+import { UnifiedDeviceCenter } from "./components/UnifiedDeviceCenter";
+import { NotificationCenterPanel } from "./components/NotificationCenterPanel";
 import { APP_VERSION, desktopV3, type RecoveryItem } from "./services/desktopV3";
 import type { LanHost } from "./services/desktopV2";
 import type { DeviceAccess } from "./services/desktopV4";
 import { desktopV5, type SavedDevice, type TrayDeviceAction } from "./services/desktopV5";
 import { desktopV6 } from "./services/desktopV6";
 import type { Computer } from "./services/desktopV7";
+import { hasFavoriteAutomationFields, type FavoriteAutomationPrefs } from "./services/desktopV8";
 import { useRecovery } from "./services/useRecovery";
 import { useSecurity } from "./services/useSecurity";
 import { useApprovalWait } from "./services/useApprovalWait";
@@ -103,6 +106,18 @@ import {
   isRelayRefHost,
   maskRelayRefs
 } from "./utils/relayUx";
+import {
+  appendNotification,
+  buildUnifiedDevices,
+  formatAutomationLabel,
+  loadDeviceCenterPrefs,
+  saveDeviceCenterPrefs,
+  summarizeRelayTraffic,
+  type BatchOutcomeItem,
+  type NotificationEntry,
+  type UnifiedDeviceItem,
+  type UnifiedScope
+} from "./utils/automationUx";
 
 /** 正式桌面端核心导航页面定义，安全管理仅在 Windows 0.4 及以上版本可见。 */
 const pages = {
@@ -331,6 +346,26 @@ export function App({
   const [reconnectEntries, setReconnectEntries] = useState<ReconnectEntry[]>([]);
   const [expandedSessionKeys, setExpandedSessionKeys] = useState<string[]>([]);
   const [waitingFavKey, setWaitingFavKey] = useState("");
+  /* 0.8.0 统一设备中心视图切换、本地显示偏好、批量队列与消息通知状态。 */
+  const [portsViewMode, setPortsViewMode] = useState<"ports" | "center">("ports");
+  const [centerLocalDevices, setCenterLocalDevices] = useState<UsbDevice[]>([]);
+  const [centerSourceErrors, setCenterSourceErrors] = useState<{
+    local?: string;
+    remote?: string;
+    ports?: string;
+  }>({});
+  /* 仅保留用户已在「接入远程设备」中明确查找过的来源主机及其只读设备列表，后台绝不扫描未知电脑。 */
+  const [lastRemoteSnapshot, setLastRemoteSnapshot] = useState<{
+    host: string;
+    devices: UsbDevice[];
+  } | null>(null);
+  const [centerPrefs, setCenterPrefs] = useState(() => loadDeviceCenterPrefs());
+  const [centerQuery, setCenterQuery] = useState("");
+  const [centerScope, setCenterScope] = useState<UnifiedScope>("all");
+  const [selectedBatchUids, setSelectedBatchUids] = useState<string[]>([]);
+  const [batchResults, setBatchResults] = useState<BatchOutcomeItem[]>([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationEntry[]>([]);
   const [roleBusy, setRoleBusy] = useState(false);
   const [roleError, setRoleError] = useState("");
   const [roleNotice, setRoleNotice] = useState("");
@@ -351,6 +386,14 @@ export function App({
   const locked = useRef(false);
   const copyTimer = useRef<number | null>(null);
   const focusInputRef = useRef<HTMLInputElement | null>(null);
+  const lastReadErrorCtxRef = useRef<{ readOnly?: boolean; source?: "local" | "ports" | "remote" } | null>(null);
+  const batchQueueRef = useRef<Array<{ kind: "connect" | "disconnect"; item: UnifiedDeviceItem; index: number; total: number }>>([]);
+  const batchActiveRef = useRef(false);
+  const prevAutoStateRef = useRef<Record<string, string>>({});
+  const centerPollInFlightRef = useRef(false);
+  const pushNotification = useCallback((entry: Omit<NotificationEntry, "read">) => {
+    setNotifications((prev) => appendNotification(prev, { ...entry, read: false }));
+  }, []);
   const desktop = isTauriEnvironment();
   const appVersion = status?.appVersion ?? APP_VERSION;
   const securityEnabled = isSecurityEnabled(status, APP_VERSION);
@@ -457,30 +500,43 @@ export function App({
     setLastSyncedAt(formatSyncTime(new Date()));
   }, []);
 
-  /* 刷新只跟踪用户打开的列表。弹窗、等待授权、安全页或前台操作进行时旧结果立即失效。 */
+  /* 0.8.0 刷新覆盖当前页热插拔（目标 2s）：安全页同步本地清单但不干扰用户选择与轮询焦点。 */
   const canPoll = Boolean(desktop && status && !busy && !pending && !waitingApproval && !errorGuidance &&
-    page !== "security" &&
-    (page !== "share" || status.hostTool || status.platform === "LINUX") &&
-    (page !== "ports" || status.clientTool) && (page !== "connect" || isRelaySource || queryHost === address.trim()));
-  useLiveSnapshots(page === "security" ? "status" : page, queryHost, canPoll, snapshot => {
+    (page === "security"
+      ? (status.hostTool || status.platform === "LINUX")
+      : (page !== "share" || status.hostTool || status.platform === "LINUX") &&
+        (page !== "ports" || status.clientTool) &&
+        (page !== "connect" || isRelaySource || queryHost === address.trim())));
+  useLiveSnapshots(page, queryHost, canPoll, snapshot => {
     if (locked.current) return;
     let message = sync.stale ? "已恢复读取，列表已更新。" : "";
     if (snapshot.kind === "status") {
       setStatus(snapshot.info);
+    } else if (snapshot.kind === "security") {
+      setDevices(snapshot.list);
+      setSharedCount(snapshot.list.filter((d) => d.state === "shared" || d.state === "attached").length);
     } else if (snapshot.kind === "ports") {
       if (ports && ports.some(old => !snapshot.list.some(p =>
         p.port === old.port && p.host === old.host && p.busid === old.busid))) {
         message = "有设备已断开或端口归属已改变，请核对当前连接。";
       }
       updatePorts(snapshot.list);
+      setCenterSourceErrors((prev) => (prev.ports ? { ...prev, ports: undefined } : prev));
     } else {
       const id = keepSelection(selected, devices, snapshot.list);
       if (id !== selected) {
         setSelected("");
         message = "所选设备已移除或状态发生变化，请重新选择。";
       }
-      if (snapshot.kind === "share") updateLocalDevices(snapshot.list);
-      else setDevices(snapshot.list);
+      if (snapshot.kind === "share") {
+        updateLocalDevices(snapshot.list);
+        setCenterLocalDevices(snapshot.list);
+      } else {
+        setDevices(snapshot.list);
+        if (queryHost) {
+          setLastRemoteSnapshot({ host: queryHost, devices: snapshot.list });
+        }
+      }
     }
     setLastSyncedAt(formatSyncTime(new Date()));
     if (message) {
@@ -489,6 +545,16 @@ export function App({
     }
   }, reason => {
     if (locked.current) return;
+    if (page === "security") return;
+    const readSource = page === "share" ? "local" : page === "ports" ? "ports" : "remote";
+    const readGuidance = describeControlError(reason, { readOnly: true, source: readSource });
+    if (page === "ports" && portsViewMode === "center") {
+      setCenterSourceErrors((prev) => ({
+        ...prev,
+        ports: `无法读取已接入端口：${readGuidance.title}。${readGuidance.actionHint}`
+      }));
+      return;
+    }
     setSelected("");
     setDevices(null);
     setPorts(null);
@@ -497,7 +563,7 @@ export function App({
     if (page === "status") setStatus(info => info && {...info, connected: false});
     setNotice("");
     setLastSyncedAt("");
-    setSync({message: describeControlError(reason).title + " 正在重试读取。", stale: true});
+    setSync({message: readGuidance.title + " 正在重试读取。", stale: true});
   });
 
   /** 在 React 重渲染之前同步上锁，避免同一事件循环重复发送请求。 */
@@ -518,7 +584,13 @@ export function App({
       setNotice(await task());
       setSecurityActionHost("");
     } catch (reason) {
-      const secErr = describeSecurityError(reason, { remote: Boolean(hostHint) });
+      const readCtx = lastReadErrorCtxRef.current;
+      lastReadErrorCtxRef.current = null;
+      const secErr = describeSecurityError(reason, {
+        remote: Boolean(hostHint),
+        readOnly: readCtx?.readOnly,
+        source: readCtx?.source
+      });
       const keepList = Boolean(
         options?.preserveListOnApproval &&
           (secErr.kind === "APPROVAL_REQUIRED" ||
@@ -543,19 +615,22 @@ export function App({
       } else {
         setSecurityError(null);
         setSecurityActionHost("");
-        if (reason instanceof Error && reason.message === "Agent unavailable") {
+        if (isAgentGone) {
           setStatus(null);
         } else if (
+          !readCtx?.readOnly &&
           reason &&
           typeof reason === "object" &&
           "code" in reason &&
           (reason as { code?: unknown }).code === "TRANSPORT_UNAVAILABLE" &&
           hostHint === ""
         ) {
+          /* 仅在 Agent 状态探测或非只读链路故障时标记未连接，避免 USB 总线枚举失败误报断连。 */
           setStatus((prev) => (prev ? { ...prev, connected: false } : null));
         }
       }
     } finally {
+      lastReadErrorCtxRef.current = null;
       locked.current = false;
       setBusy("");
     }
@@ -605,9 +680,36 @@ export function App({
         setPage(effectiveNext);
       }
       if (effectiveNext === "share" && (info.hostTool || info.platform === "LINUX")) {
-        updateLocalDevices(await desktopAgent.local());
+        try {
+          const localList = await desktopAgent.local();
+          updateLocalDevices(localList);
+          setCenterLocalDevices(localList);
+          setCenterSourceErrors((prev) => (prev.local ? { ...prev, local: undefined } : prev));
+        } catch (err) {
+          lastReadErrorCtxRef.current = { readOnly: true, source: "local" };
+          throw err;
+        }
       } else if (effectiveNext === "ports" && info.clientTool) {
-        updatePorts(await desktopAgent.ports());
+        try {
+          updatePorts(await desktopAgent.ports());
+          setCenterSourceErrors((prev) => (prev.ports ? { ...prev, ports: undefined } : prev));
+        } catch (err) {
+          lastReadErrorCtxRef.current = { readOnly: true, source: "ports" };
+          throw err;
+        }
+        if (info.hostTool || info.platform === "LINUX") {
+          void desktopAgent.local().then((list) => {
+            setCenterLocalDevices(list);
+            setCenterSourceErrors((prev) => (prev.local ? { ...prev, local: undefined } : prev));
+          }).catch((err) => {
+            const guidance = describeControlError(err, { readOnly: true, source: "local" });
+            setCenterLocalDevices([]);
+            setCenterSourceErrors((prev) => ({
+              ...prev,
+              local: `无法读取本机 USB 设备列表：${guidance.title} ${guidance.actionHint}`
+            }));
+          });
+        }
         if (isDeviceCenterEnabled(info, APP_VERSION)) {
           await deviceCenter.refresh();
         }
@@ -620,10 +722,16 @@ export function App({
       } else if (effectiveNext === "connect" && host) {
         if (isRelayRefHost(host)) {
           /* 240.x.y.z 内部引用严禁传给 PEER_VERSION 或持久化到 recentHosts。 */
-          const remoteList = await desktopAgent.remote(host);
-          setPeerVersion(null);
-          setDevices(remoteList);
-          setLastSyncedAt(formatSyncTime(new Date()));
+          try {
+            const remoteList = await desktopAgent.remote(host);
+            setPeerVersion(null);
+            setDevices(remoteList);
+            setLastRemoteSnapshot({ host, devices: remoteList });
+            setLastSyncedAt(formatSyncTime(new Date()));
+          } catch (err) {
+            lastReadErrorCtxRef.current = { readOnly: true, source: "remote" };
+            throw err;
+          }
         } else {
           /* 版本探测独立失败时继续显示 USB/IP 列表或安全配对提示。 */
           const [remoteRes, versionRes] = await Promise.allSettled([
@@ -633,9 +741,11 @@ export function App({
           const version = versionRes.status === "fulfilled" ? versionRes.value : null;
           setPeerVersion(version);
           if (remoteRes.status === "rejected") {
+            lastReadErrorCtxRef.current = { readOnly: true, source: "remote" };
             throw remoteRes.reason;
           }
           setDevices(remoteRes.value);
+          setLastRemoteSnapshot({ host, devices: remoteRes.value });
           setRecentHosts(saveRecentHost(host));
           setLastSyncedAt(formatSyncTime(new Date()));
         }
@@ -662,7 +772,7 @@ export function App({
   useEffect(() => {
     if (!desktop) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (pending || waitingApproval) return;
+      if (pending || waitingApproval || notifOpen || document.querySelector("dialog[open]")) return;
       const target = event.target as HTMLElement | null;
       const inEditable = Boolean(
         target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)
@@ -694,7 +804,7 @@ export function App({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [desktop, pending, waitingApproval, page, queryHost, peerPlatform, visiblePages, load]);
+  }, [desktop, pending, waitingApproval, notifOpen, page, queryHost, peerPlatform, visiblePages, load]);
 
   /** 根据当前页面解析设备对应的本地展示别名（仅用于辨认，不替代真实设备身份）。 */
   function resolveDeviceAlias(device: UsbDevice): string {
@@ -1311,6 +1421,7 @@ export function App({
     setDevices(null);
     setQueryHost("");
     setSelectedComputerRef(null);
+    setLastRemoteSnapshot(null);
     setPeerVersion(null);
     setPeerPlatform(undefined);
     setSelected("");
@@ -1348,6 +1459,7 @@ export function App({
       setDevices(null);
       setSelected("");
     }
+    setLastRemoteSnapshot((prev) => (prev && isRelayRefHost(prev.host) ? null : prev));
     if (status?.clientTool) {
       try {
         updatePorts(await desktopAgent.ports());
@@ -1461,6 +1573,9 @@ export function App({
             setQueryHost("");
             setDevices(null);
             setSelected("");
+            setLastRemoteSnapshot((prev) =>
+              prev && prev.host === selectedComputerRef.host ? null : prev
+            );
           }
         }
         return "";
@@ -1818,6 +1933,394 @@ export function App({
       onRefresh={() => load(page, queryHost, page === "connect" ? peerPlatform : undefined)} />
   ));
 
+  /** 监听待审批请求、断连恢复项与 0.8 自动化状态变化，汇总到内存消息通知中心。 */
+  useEffect(() => {
+    if (!security.status) return;
+    for (const host of getActivePairingHosts(security.status, security.openCodes, security.nowMs)) {
+      pushNotification({
+        id: `pair:${host}`,
+        timeMs: Date.now(),
+        kind: "approval",
+        title: "待处理配对申请",
+        detail: `${formatHostLabel(host)} 正在请求配对，请核对后操作。`,
+        targetPage: "security",
+        targetHost: host
+      });
+    }
+    for (const item of getActivePendingItems(security.status, security.nowMs)) {
+      pushNotification({
+        id: `pending:${item.peer}:${item.id}`,
+        timeMs: Date.now(),
+        kind: "approval",
+        title: "待处理设备接入审批",
+        detail: `${formatHostLabel(item.host)} 请求接入 ${item.name || item.busid}`,
+        targetPage: "security",
+        targetHost: item.host
+      });
+    }
+  }, [security.status, security.openCodes, security.nowMs, formatHostLabel, pushNotification]);
+
+  useEffect(() => {
+    for (const item of recovery.items) {
+      pushNotification({
+        id: `recovery:${item.host}:${item.busid}:${item.port}:${item.state}`,
+        timeMs: Date.now(),
+        kind: "disconnect",
+        title: "连接中断待核对",
+        detail: `${formatHostLabel(item.host)} · 接口 ${item.busid} · 端口 ${item.port}`,
+        targetPage: "ports",
+        targetHost: item.host
+      });
+    }
+  }, [recovery.items, formatHostLabel, pushNotification]);
+
+  useEffect(() => {
+    const list = deviceCenter.center?.favorites ?? [];
+    for (const fav of list) {
+      if (!hasFavoriteAutomationFields(fav)) continue;
+      const sig = `${fav.automation}|${fav.reason ?? ""}`;
+      if (prevAutoStateRef.current[fav.key] === sig) continue;
+      const hadPrev = fav.key in prevAutoStateRef.current;
+      prevAutoStateRef.current[fav.key] = sig;
+      if (!hadPrev && fav.automation === "off") continue;
+      if (fav.automation === "off") continue;
+      pushNotification({
+        id: `auto:${fav.key}:${fav.automation}:${fav.reason ?? ""}`,
+        timeMs: Date.now(),
+        kind: fav.automation === "connected" ? "online" : "automation",
+        title: `自动接入：${formatAutomationLabel(fav.automation)}`,
+        detail: `${fav.name}${fav.reason ? ` · ${fav.reason}` : ""}`,
+        targetPage: "ports",
+        targetKey: fav.key
+      });
+    }
+  }, [deviceCenter.center, pushNotification]);
+
+  /** 推进逐项批量队列：每项都复用真实确认弹窗与风险提示，绝不跳过授权或盲目并发。 */
+  const advanceBatchQueue = useCallback(() => {
+    const nextEntry = batchQueueRef.current.shift();
+    if (!nextEntry) {
+      batchActiveRef.current = false;
+      return;
+    }
+    batchActiveRef.current = true;
+    const { kind, item, index, total } = nextEntry;
+    const progressText = `（第 ${index + 1}/${total} 项）`;
+    const recordOutcome = (statusKind: BatchOutcomeItem["status"], detail: string) => {
+      const outcome: BatchOutcomeItem = {
+        uid: item.uid,
+        label: item.displayName,
+        status: statusKind,
+        detail
+      };
+      setBatchResults((prev) => [outcome, ...prev.filter((row) => row.uid !== item.uid)]);
+      pushNotification({
+        id: `batch:${item.uid}:${Date.now()}`,
+        timeMs: Date.now(),
+        kind: "batch",
+        title: `批量${kind === "connect" ? "接入" : "断开"}：${item.displayName}`,
+        detail,
+        targetPage: "ports"
+      });
+    };
+
+    if (kind === "disconnect" && item.connectedPort) {
+      const port = item.connectedPort;
+      const displayHost = formatHostLabel(port.host);
+      setPending({
+        label: `断开连接 ${progressText}`,
+        tone: "danger",
+        meta: [
+          { label: "设备名称", value: item.displayName },
+          { label: "共享来源主机", value: displayHost, mono: !isRelayRefHost(port.host) },
+          { label: "接口与端口", value: `${port.busid} · 端口 ${port.port}`, mono: true }
+        ],
+        riskHints: [],
+        preservePortsOnFailure: true,
+        warning: "断开前请确认已关闭占用程序并安全卸载存储卷；取消将跳过本项并继续下一项。",
+        execute: async () => {
+          try {
+            const nextPorts = await desktopAgent.disconnect(port);
+            updatePorts(nextPorts);
+            if (deviceCenterEnabledRef.current) void deviceCenter.refresh();
+            recordOutcome("ok", "已断开并回读端口");
+          } catch (reason) {
+            recordOutcome("failed", describeControlError(reason).title);
+          } finally {
+            window.setTimeout(advanceBatchQueue, 0);
+          }
+          return "";
+        }
+      });
+      return;
+    }
+
+    if (kind === "connect") {
+      void (async () => {
+        let targetHost = item.host;
+        let device = item.remoteDevice;
+        if (item.favorite) {
+          try {
+            const resolved = await desktopV5.resolve(item.favorite.key);
+            targetHost = resolved.host;
+            device = resolved.device;
+          } catch (reason) {
+            recordOutcome("failed", describeV5Error(reason, { remote: true, context: "resolve" }).title);
+            advanceBatchQueue();
+            return;
+          }
+        }
+        if (!targetHost || !device || device.state !== "remote" || !device.allowed || device.forced) {
+          recordOutcome("skipped", "当前设备不可接入或身份状态已变化");
+          advanceBatchQueue();
+          return;
+        }
+        const displayHost = formatHostLabel(targetHost);
+        setPending({
+          label: `接入到本机 ${progressText}`,
+          tone: "primary",
+          meta: [
+            { label: "设备名称", value: item.displayName },
+            { label: "共享来源主机", value: displayHost, mono: !isRelayRefHost(targetHost) },
+            { label: "接口与型号", value: `${device.busid || "未知"} · ${device.vidPid || "未知"}`, mono: true }
+          ],
+          riskHints: getDeviceRiskHints(device, "connect"),
+          preservePortsOnFailure: true,
+          hostHint: targetHost,
+          warning: "批量接入仍逐项核对风险与授权；取消将跳过本项并继续下一项。",
+          execute: async () => {
+            try {
+              const result = await desktopAgent.connect(targetHost, device!.id);
+              if (Array.isArray(result)) {
+                updatePorts(result);
+                if (deviceCenterEnabledRef.current) void deviceCenter.refresh();
+                recordOutcome("ok", "已接入并回读端口");
+              } else if (isClaimTicket(result)) {
+                recordOutcome("pending_approval", "已发送接入申请，等待对方在安全管理同意");
+              } else {
+                recordOutcome("failed", "未收到有效的接入响应");
+              }
+            } catch (reason) {
+              recordOutcome("failed", describeSecurityError(reason, { remote: true }).title);
+            } finally {
+              window.setTimeout(advanceBatchQueue, 0);
+            }
+            return "";
+          }
+        });
+      })();
+    } else {
+      recordOutcome("skipped", "不支持的批量操作项");
+      advanceBatchQueue();
+    }
+  }, [formatHostLabel, updatePorts, deviceCenter.refresh, pushNotification]);
+
+  /** 启动逐项批量接入或断开流程。 */
+  function startBatchOperation(kind: "connect" | "disconnect", items: UnifiedDeviceItem[]) {
+    if (disabled || batchActiveRef.current || items.length === 0) return;
+    setSelectedBatchUids([]);
+    setBatchResults([]);
+    batchQueueRef.current = items.map((item, index) => ({
+      kind,
+      item,
+      index,
+      total: items.length
+    }));
+    advanceBatchQueue();
+  }
+
+  /** 更新统一设备中心本地置顶或别名偏好（绝不存 240.x.y.z）。 */
+  function updateCenterPrefs(next: typeof centerPrefs) {
+    setCenterPrefs(next);
+    saveDeviceCenterPrefs(next);
+  }
+
+  /** 在统一设备中心中触发本机设备共享或停止共享，复用现有风险确认弹窗。 */
+  function requestCenterShareAction(device: UsbDevice) {
+    if (!status?.hostTool || device.forced) return;
+    const isStop = device.state === "shared" || device.state === "offline";
+    if (!isStop && shareGuardedBlocked) return;
+    setPending({
+      label: device.state === "offline" ? "取消离线共享" : isStop ? "停止共享" : "开始共享",
+      tone: isStop ? "danger" : "primary",
+      meta: [
+        { label: "设备名称", value: device.name },
+        { label: "型号 (VID:PID)", value: device.vidPid || "未知型号", mono: true },
+        { label: "接口编号", value: device.busid || "离线登记", mono: true }
+      ],
+      riskHints: isStop ? [] : getDeviceRiskHints(device, "share"),
+      preservePortsOnFailure: true,
+      warning: isStop
+        ? "将停止共享并移除共享登记，请确认对方已停止使用。"
+        : "共享按整台设备进行，远端接入后本机将暂时无法使用。",
+      execute: async () => {
+        const list = isStop ? await desktopAgent.stop(device.id) : await desktopAgent.share(device.id);
+        setCenterLocalDevices(list);
+        setSharedCount(list.filter((d) => d.state === "shared" || d.state === "attached").length);
+        return isStop ? "已停止共享。" : "已开始共享。";
+      }
+    });
+  }
+
+  /** 从消息通知定位到对应页面与目标主机。 */
+  function locateNotification(item: NotificationEntry) {
+    setNotifOpen(false);
+    setNotifications((prev) => prev.map((n) => (n.id === item.id ? { ...n, read: true } : n)));
+    if (item.targetPage === "ports") {
+      load("ports");
+      return;
+    }
+    if (item.targetPage === "security") {
+      openSecurityCenter("peers");
+      return;
+    }
+    if (item.targetPage === "connect" && item.targetHost) {
+      retryLookupHost(item.targetHost);
+      return;
+    }
+    load(item.targetPage);
+  }
+
+  /** 统一设备中心打开时独立按 1000ms 单飞只读轮询本机与已明确选中的远程主机（离开/隐藏/弹窗即停）。 */
+  const explicitRemoteHost = lastRemoteSnapshot?.host ?? "";
+  useEffect(() => {
+    const activeCenterPoll = Boolean(
+      desktop &&
+        status?.connected &&
+        deviceCenterEnabled &&
+        page === "ports" &&
+        portsViewMode === "center" &&
+        !busy &&
+        !pending &&
+        !waitingApproval &&
+        !errorGuidance
+    );
+    if (!activeCenterPoll) {
+      centerPollInFlightRef.current = false;
+      return;
+    }
+    let alive = true;
+    let timer: number | undefined;
+    const canLocal = Boolean(status?.hostTool || status?.platform === "LINUX");
+
+    async function pollCenterLists() {
+      if (!alive || document.hidden || locked.current || centerPollInFlightRef.current) return;
+      centerPollInFlightRef.current = true;
+      try {
+        const tasks: Promise<void>[] = [];
+        if (canLocal) {
+          tasks.push(
+            desktopAgent.local().then((list) => {
+              if (alive && !locked.current) {
+                setCenterLocalDevices(list);
+                setSharedCount(
+                  list.filter((d) => d.state === "shared" || d.state === "attached").length
+                );
+                setCenterSourceErrors((prev) => (prev.local ? { ...prev, local: undefined } : prev));
+              }
+            }).catch((reason) => {
+              if (alive && !locked.current) {
+                const guidance = describeControlError(reason, { readOnly: true, source: "local" });
+                setCenterLocalDevices([]);
+                setCenterSourceErrors((prev) => ({
+                  ...prev,
+                  local: `无法读取本机 USB 设备列表：${guidance.title} ${guidance.actionHint}`
+                }));
+              }
+            })
+          );
+        }
+        if (explicitRemoteHost) {
+          tasks.push(
+            desktopAgent.remote(explicitRemoteHost).then((list) => {
+              if (alive && !locked.current) {
+                setLastRemoteSnapshot((prev) =>
+                  prev && prev.host === explicitRemoteHost ? { host: explicitRemoteHost, devices: list } : prev
+                );
+                setCenterSourceErrors((prev) => (prev.remote ? { ...prev, remote: undefined } : prev));
+              }
+            }).catch((reason) => {
+              const secErr = describeSecurityError(reason, {
+                remote: true,
+                readOnly: true,
+                source: "remote"
+              });
+              if (alive && !locked.current) {
+                const label = formatHostLabel(explicitRemoteHost);
+                setCenterSourceErrors((prev) => ({
+                  ...prev,
+                  remote: `无法读取远程主机「${label}」：${secErr.title}`
+                }));
+              }
+              if (
+                alive &&
+                (secErr.kind === "PAIR_REQUIRED" || secErr.kind === "ACCESS_DENIED")
+              ) {
+                setLastRemoteSnapshot((prev) =>
+                  prev && prev.host === explicitRemoteHost ? null : prev
+                );
+              }
+            })
+          );
+        }
+        await Promise.all(tasks);
+      } finally {
+        centerPollInFlightRef.current = false;
+        if (alive && !document.hidden) {
+          timer = window.setTimeout(() => void pollCenterLists(), 1000);
+        }
+      }
+    }
+
+    function resume() {
+      window.clearTimeout(timer);
+      if (alive && !document.hidden) {
+        void pollCenterLists();
+      }
+    }
+
+    resume();
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      alive = false;
+      centerPollInFlightRef.current = false;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [
+    desktop,
+    status?.connected,
+    status?.hostTool,
+    status?.platform,
+    deviceCenterEnabled,
+    page,
+    portsViewMode,
+    busy,
+    pending,
+    waitingApproval,
+    errorGuidance,
+    explicitRemoteHost
+  ]);
+
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+  const relayTrafficSummary = summarizeRelayTraffic(sessions);
+  const unifiedGroups = deviceCenterEnabled
+    ? buildUnifiedDevices({
+        localDevices: centerLocalDevices,
+        remoteSource: source || (isRelaySource ? queryHost : explicitRemoteHost),
+        remoteDevices: page === "connect" && devices ? devices : lastRemoteSnapshot?.devices ?? [],
+        favorites,
+        sessions,
+        ports: ports ?? [],
+        computers: relay.computers,
+        prefs: centerPrefs,
+        query: centerQuery,
+        scope: centerScope,
+        snapshotAtMs: deviceCenter.snapshotAtMs,
+        nowMs: deviceCenter.nowMs
+      })
+    : [];
+
   return (
     <div className="app-shell live-app">
       <aside className="sidebar" aria-label="主导航">
@@ -1916,6 +2419,16 @@ export function App({
               <RefreshIcon />
               <span>刷新</span>
             </button>
+            {(deviceCenterEnabled || securityEnabled) && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                aria-label={`打开消息通知（${unreadNotifCount} 条未读）`}
+                onClick={() => setNotifOpen(true)}
+              >
+                <span>{unreadNotifCount > 0 ? `通知 (${unreadNotifCount})` : "通知"}</span>
+              </button>
+            )}
             <About />
           </div>
         </header>
@@ -2156,6 +2669,12 @@ export function App({
                     onCreateInvite={() => void relay.createInvite()}
                     onCancelInvite={() => void relay.cancelInvite()}
                     onCopyInvite={(invite) => handleCopyText(invite, "relay-invite")}
+                    relayTestSupported={relay.relayTestSupported}
+                    relayTesting={relay.relayTesting}
+                    relayTestLatencyMs={relay.relayTestLatencyMs}
+                    relayTestError={relay.relayTestError}
+                    relayTraffic={relayTrafficSummary}
+                    onTestRelay={() => void relay.testRelay()}
                   />
                 ) : undefined
               }
@@ -2163,6 +2682,112 @@ export function App({
           )}
 
           {page === "ports" && status && (
+            <>
+              {deviceCenterEnabled && (
+                <div className="pba-view-toggle">
+                  <div className="segmented" role="group" aria-label="已接入设备视图切换">
+                    <button
+                      type="button"
+                      className="seg-option"
+                      aria-pressed={portsViewMode === "ports"}
+                      onClick={() => setPortsViewMode("ports")}
+                    >
+                      已接入与收藏
+                    </button>
+                    <button
+                      type="button"
+                      className="seg-option"
+                      aria-pressed={portsViewMode === "center"}
+                      onClick={() => {
+                        setPortsViewMode("center");
+                      }}
+                    >
+                      统一设备中心
+                    </button>
+                  </div>
+                </div>
+              )}
+              {deviceCenterEnabled && portsViewMode === "center" ? (
+                <UnifiedDeviceCenter
+                  groups={unifiedGroups}
+                  sourceWarnings={Object.values(centerSourceErrors).filter((v): v is string => Boolean(v))}
+                  query={centerQuery}
+                  scope={centerScope}
+                  selectedBatchUids={selectedBatchUids}
+                  batchResults={batchResults}
+                  disabled={disabled || deviceCenter.saving}
+                  clientToolReady={Boolean(status.clientTool)}
+                  hostToolReady={Boolean(status.hostTool)}
+                  unreadCount={unreadNotifCount}
+                  showNotificationsButton={false}
+                  onQueryChange={setCenterQuery}
+                  onScopeChange={setCenterScope}
+                  onTogglePin={(aliasKey) => {
+                    const exists = centerPrefs.pinnedKeys.includes(aliasKey);
+                    updateCenterPrefs({
+                      ...centerPrefs,
+                      pinnedKeys: exists
+                        ? centerPrefs.pinnedKeys.filter((k) => k !== aliasKey)
+                        : [aliasKey, ...centerPrefs.pinnedKeys]
+                    });
+                  }}
+                  onRename={(aliasKey, alias) => {
+                    const nextAliases = { ...centerPrefs.aliases };
+                    if (alias) nextAliases[aliasKey] = alias;
+                    else delete nextAliases[aliasKey];
+                    updateCenterPrefs({ ...centerPrefs, aliases: nextAliases });
+                  }}
+                  onToggleBatchSelect={(uid) => {
+                    setSelectedBatchUids((prev) =>
+                      prev.includes(uid) ? prev.filter((item) => item !== uid) : [...prev, uid]
+                    );
+                  }}
+                  onBatchConnect={() => {
+                    const items = unifiedGroups
+                      .flatMap((g) => g.items)
+                      .filter((i) => selectedBatchUids.includes(i.uid) && i.canBatchConnect);
+                    startBatchOperation("connect", items);
+                  }}
+                  onBatchDisconnect={() => {
+                    const items = unifiedGroups
+                      .flatMap((g) => g.items)
+                      .filter((i) => selectedBatchUids.includes(i.uid) && i.canBatchDisconnect);
+                    startBatchOperation("disconnect", items);
+                  }}
+                  onOpenNotifications={() => setNotifOpen(true)}
+                  onShareAction={requestCenterShareAction}
+                  onConnectFavorite={(fav) => void requestFavoriteConnect(fav)}
+                  onConnectRemote={(host, device) => {
+                    const displayHost = formatHostLabel(host);
+                    setPending({
+                      label: "接入到本机",
+                      tone: "primary",
+                      meta: [
+                        { label: "设备名称", value: device.name },
+                        { label: "共享来源主机", value: displayHost, mono: !isRelayRefHost(host) },
+                        { label: "接口编号", value: device.busid || "未知", mono: true }
+                      ],
+                      riskHints: getDeviceRiskHints(device, "connect"),
+                      preservePortsOnFailure: true,
+                      hostHint: host,
+                      warning: "请仅接入来源可信的设备；接入后将通过加密隧道独占使用。",
+                      execute: () => executeClaim(host, device, device.name)
+                    });
+                  }}
+                  onDisconnectPort={requestDisconnect}
+                  onCancelAutomation={(fav) => {
+                    void deviceCenter.cancelAutomation(fav.key).then((next) => {
+                      if (next) setNotice(`已停止 ${fav.name} 的本轮自动尝试，保留收藏与偏好。`);
+                    });
+                  }}
+                  onOpenSecurity={() => openSecurityCenter("peers")}
+                  onOpenLookup={(host) => {
+                    if (host) retryLookupHost(host);
+                    else load("connect");
+                  }}
+                  onClearBatchResults={() => setBatchResults([])}
+                />
+              ) : (
             <>
               <section className="surface-section">
                 <div className="section-head">
@@ -2306,6 +2931,20 @@ export function App({
                         : `已关闭 ${fav.name} 的断网自动恢复。`
                     )
                   }
+                  snapshotAtMs={deviceCenter.snapshotAtMs}
+                  nowMs={deviceCenter.nowMs}
+                  onUpdateAutomation={(prefs: FavoriteAutomationPrefs, fav) => {
+                    void deviceCenter.setAutomation(prefs).then((next) => {
+                      if (next) {
+                        setNotice(`已保存 ${fav.name} 的自动接入设置（保存本身不会发起接入）。`);
+                      }
+                    });
+                  }}
+                  onCancelAutomation={(fav) => {
+                    void deviceCenter.cancelAutomation(fav.key).then((next) => {
+                      if (next) setNotice(`已停止 ${fav.name} 的本轮自动尝试，保留收藏与偏好。`);
+                    });
+                  }}
                   onRemove={requestRemoveFavorite}
                 />
               )}
@@ -2376,6 +3015,8 @@ export function App({
                     })}
                   </div>
                 </section>
+              )}
+            </>
               )}
             </>
           )}
@@ -2566,10 +3207,42 @@ export function App({
                   preservePortsOnFailure: current.preservePortsOnFailure
                 }
               );
+            } else if (batchActiveRef.current) {
+              const skippedEntry = current.label.includes("（第 ");
+              if (skippedEntry) {
+                const skipLabel = current.meta.find((m) => m.label === "设备名称")?.value ?? current.label;
+                setBatchResults((prev) => [
+                  {
+                    uid: `skip-${Date.now()}-${prev.length}`,
+                    label: skipLabel,
+                    status: "skipped",
+                    detail: "用户已取消本项"
+                  },
+                  ...prev
+                ]);
+                pushNotification({
+                  id: `batch-skip:${skipLabel}:${Date.now()}`,
+                  timeMs: Date.now(),
+                  kind: "batch",
+                  title: `批量操作已跳过：${skipLabel}`,
+                  detail: "用户已取消本项",
+                  targetPage: "ports"
+                });
+                window.setTimeout(advanceBatchQueue, 0);
+              }
             }
           }}
         />
       )}
+
+      <NotificationCenterPanel
+        open={notifOpen}
+        items={notifications}
+        onClose={() => setNotifOpen(false)}
+        onLocate={locateNotification}
+        onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))}
+        onClear={() => setNotifications([])}
+      />
     </div>
   );
 }

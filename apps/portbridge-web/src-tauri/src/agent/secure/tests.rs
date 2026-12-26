@@ -46,7 +46,7 @@ async fn measure_stream(
 }
 
 /** 真实双向 TLS 和 USB/IP 导入帧，模拟物理设备和驱动。在原生套接字仍在线时中止代理。 */
-async fn encrypted_stream(name: &str, manual: bool) {
+async fn encrypted_stream(name: &str, manual: bool, automatic: bool) {
     let ip = Ipv4Addr::LOCALHOST;
     let native = TcpListener::bind((ip, 0)).await.unwrap();
     let server = TcpListener::bind((ip, 0)).await.unwrap();
@@ -60,7 +60,21 @@ async fn encrypted_stream(name: &str, manual: bool) {
         .set(&peer, &"a".repeat(64), Policy::Always)
         .unwrap();
     let selection = network::list(&client, ip).await.unwrap().remove(0).id;
-    let request = |restore| network::request_mode(&client, ip, &selection, &[], None, restore);
+    let target = center::Target::from_device(
+        &fingerprint(&host.me.cert()),
+        &(host.driver.devices)(false).unwrap()[0],
+    );
+    /* 复用相同 USB/IP 数据、计量和恢复断言，分别覆盖原来的手动入口及 0.8 自动入口。 */
+    let request = |restore| {
+        let (client, selection, target) = (&client, &selection, &target);
+        async move {
+            if automatic {
+                network::automatic_request(client, ip, selection, &[], target, restore).await
+            } else {
+                network::request_mode(client, ip, selection, &[], None, restore).await
+            }
+        }
+    };
     let network::Import::Ready(ready) = request(false).await.unwrap() else {
         panic!("已授权设备未就绪")
     };
@@ -138,10 +152,21 @@ async fn parallel_transfer_and_restore() {
         let (device, _) = driver.accept().await.unwrap();
         drop(measure_stream("local TCP", usb, device).await);
         tokio::join!(
-            encrypted_stream("TLS A", true),
-            encrypted_stream("TLS B", false)
+            encrypted_stream("TLS A", true, false),
+            encrypted_stream("TLS B", false, false)
         );
     })
+    .await
+    .unwrap();
+}
+
+/** 自动接入完成原生导入后发生异常断线，凭原授权恢复一次，不申请、不重放导入。 */
+#[tokio::test]
+async fn automation_stream_and_restore() {
+    timeout(
+        Duration::from_secs(25),
+        encrypted_stream("TLS Auto", false, true),
+    )
     .await
     .unwrap();
 }
@@ -263,6 +288,7 @@ pub(super) fn fixture(port: u16, usb: u16) -> Arc<Hub> {
                     "1a86:55d3".into(),
                     "串口".into(),
                 );
+                d.identifiable = true;
                 d.state = if attached { "attached" } else { "shared" };
                 Ok(vec![d])
             },
@@ -307,6 +333,22 @@ async fn favorite_persistence_and_redaction() {
     assert_eq!(fresh["favorites"][0]["key"], key);
     assert_eq!(fresh["favorites"][0]["state"], "saved");
     assert_eq!(fresh["favorites"][0]["autoRecover"], true);
+    /* 既有收藏不能隐式获得应用启动或上线接入权限。 */
+    assert_eq!(fresh["favorites"][0]["onStartup"], false);
+    assert_eq!(fresh["favorites"][0]["onOnline"], false);
+    assert_eq!(fresh["favorites"][0]["allowRelay"], false);
+    /* 还原旧版磁盘结构，确保不是仅验证新版写回的默认值。 */
+    let mut previous: Value = serde_json::from_slice(&saved).unwrap();
+    for field in ["on_startup", "on_online", "allow_relay"] {
+        assert!(previous["favorites"][key]
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .is_some());
+    }
+    restored.lock().saved = serde_json::from_value(previous).unwrap();
+    center::startup(&restored);
+    assert_eq!(fresh, center::snapshot(&restored));
     let report = center::report(&hub);
     assert_eq!(report["platform"], crate::contract_platform_name());
     assert_eq!(report["sessionCount"], 1);
@@ -878,6 +920,14 @@ async fn relay_pair_approve_import_revoke() {
         while status()["registered"] != true {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        /* 诊断只登记随机路由，不消耗原邀请或改变正常登记。 */
+        let probe = host.clone();
+        let result = tokio::task::spawn_blocking(move || relay::run(probe, Action::RelayTest {}))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(result["latencyMs"].is_u64());
+        assert_eq!(status()["registered"], true);
         let invite = || {
             relay::run(host.clone(), Action::RelayInvite {}).unwrap()["invite"]
                 .as_str()
@@ -904,6 +954,12 @@ async fn relay_pair_approve_import_revoke() {
         /* 枚举其它候选地址失败时不可借中继成功伪造该候选的直连证明。 */
         let other = Ipv4Addr::from(u32::from(ip) ^ 1);
         let (owner, cert) = guest.target(ip).unwrap();
+        /* 仅限局域网时即使中继可用，也不能用它获取设备清单。 */
+        assert!(
+            network::scoped_list(&guest, ip, owner.clone(), cert.clone(), false)
+                .await
+                .is_err()
+        );
         assert!(
             network::signed_list(&guest, other, owner, cert)
                 .await
@@ -1043,4 +1099,91 @@ fn relay_regression_switch_during_approval() {
     assert!(s.resume(&item, &id, &"a".repeat(64)).is_err());
     assert!(s.resume(&item, &id, &ticket).is_ok());
     assert!(s.resume(&item, &id, &ticket).is_err());
+}
+
+/** 真实 TLS 下，自动请求不产生审批、不借用单次许可，也不能用错误的设备信息接入。 */
+#[tokio::test]
+async fn automation_tls_requires_explicit_always() {
+    let ip = Ipv4Addr::LOCALHOST;
+    let server = TcpListener::bind((ip, 0)).await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let host = fixture(port, 0);
+    let client = fixture(port, 0);
+    let peer = host.lock().enroll(ip, client.me.cert()).unwrap();
+    client.lock().enroll(ip, host.me.cert()).unwrap();
+    let listener = tokio::spawn(network::listen(host.clone(), server));
+    let id = "a".repeat(64);
+    let ask = |bus: &'static str| {
+        let (client, host, id) = (&client, &host, &id);
+        async move {
+            let mut link = network::direct(client, ip, &host.me.cert()).await.unwrap();
+            network::send(
+                &mut link,
+                &json!({"Auto":{"id":id,"busid":bus,"product":"1a86:55d3"}}),
+            )
+            .await
+            .unwrap();
+            network::receive::<network::Reply>(&mut link).await.unwrap()
+        }
+    };
+    assert!(matches!(ask("7-2").await, network::Reply::Error(code) if code=="PERMISSION_DENIED"));
+    assert_eq!(host.lock().snapshot("a", false)["pending"], json!([]));
+    let item = Access {
+        peer: peer.clone(),
+        host: ip,
+        id: id.clone(),
+        busid: "7-2".into(),
+        name: "串口".into(),
+    };
+    assert!(host.lock().claim(&item).is_err());
+    host.lock().set(&peer, &id, Policy::Once).unwrap();
+    assert!(matches!(ask("7-2").await,network::Reply::Error(code) if code=="PERMISSION_DENIED"));
+    assert_eq!(
+        host.lock().snapshot("a", false)["peers"][0]["policies"][&id],
+        "once"
+    );
+    host.lock().set(&peer, &id, Policy::Always).unwrap();
+    assert!(matches!(ask("7-4").await, network::Reply::Error(_)));
+    assert!(matches!(ask("7-2").await, network::Reply::Ready));
+    listener.abort();
+}
+
+/** 同型号多台设备不能借另一台的授权自动导入，手动选择仍需能看到明确的接口。 */
+#[tokio::test]
+async fn automation_refuses_ambiguous_model() {
+    let ip = Ipv4Addr::LOCALHOST;
+    let server = TcpListener::bind((ip, 0)).await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let mut host = fixture(port, 0);
+    Arc::get_mut(&mut host).unwrap().driver.devices = |_| {
+        let mut a = inventory::secured(
+            "a".repeat(64),
+            "7-2".into(),
+            "1a86:55d3".into(),
+            "串口".into(),
+        );
+        let mut b = inventory::secured(
+            "b".repeat(64),
+            "7-3".into(),
+            "1a86:55d3".into(),
+            "串口".into(),
+        );
+        a.identifiable = true;
+        a.state = "shared";
+        b.state = "available";
+        Ok(vec![a, b])
+    };
+    let guest = fixture(port, 0);
+    let peer = host.lock().enroll(ip, guest.me.cert()).unwrap();
+    let owner = guest.lock().enroll(ip, host.me.cert()).unwrap();
+    host.lock()
+        .set(&peer, &"a".repeat(64), Policy::Always)
+        .unwrap();
+    let task = tokio::spawn(network::listen(host.clone(), server));
+    let id = network::list(&guest, ip).await.unwrap().remove(0).id;
+    let target = center::Target::from_device(&owner, &(host.driver.devices)(false).unwrap()[0]);
+    let result = network::automatic_request(&guest, ip, &id, &[], &target, false).await;
+    assert!(matches!(result,Err(e) if e.code=="DEVICE_GONE"));
+    assert_eq!(host.lock().snapshot("test", false)["active"], json!([]));
+    task.abort();
 }

@@ -250,10 +250,21 @@ export function getDeviceRiskHints(device: UsbDevice, role: "share" | "connect")
   return hints;
 }
 
+/** 描述本地 Agent 错误时的上下文（区分只读枚举与可能已生效的写入操作）。 */
+export interface ControlErrorOptions {
+  readOnly?: boolean;
+  source?: "local" | "ports" | "remote";
+}
+
 /**
  * 将本地 Agent 错误映射为可读标题与下一步可执行恢复建议（严格对齐 docs/api/desktop-agent.md）。
+ * 只读枚举遇到 TRANSPORT_UNAVAILABLE / TRANSFER_FAILED 时引导检查 USB 总线或运行状态，
+ * 写入操作仍保留「可能已生效、不要直接重试写入」的不确定性警示。
  */
-export function describeControlError(reason: unknown): ErrorGuidance {
+export function describeControlError(
+  reason: unknown,
+  options?: ControlErrorOptions
+): ErrorGuidance {
   if (reason instanceof ControlPlaneError) {
     let actionHint = "请先刷新核对当前状态，若持续失败请保留下方诊断编号用于排查。";
     switch (reason.code) {
@@ -273,7 +284,20 @@ export function describeControlError(reason: unknown): ErrorGuidance {
         break;
       case "TRANSFER_FAILED":
       case "TRANSPORT_UNAVAILABLE":
-        actionHint = "系统命令可能已经生效但未能完成状态回读。请先点击「立即刷新」核对实际状态，不要直接重试写入。";
+        if (options?.readOnly) {
+          if (options.source === "local" || reason.message.includes("USB 总线")) {
+            actionHint =
+              "未能读取本机 USB 总线（本次仅执行只读枚举，未改动任何设备）。请检查 USB 设备、系统总线与所需组件是否就绪，也可前往「运行状态」运行一键诊断排查；Linux 0.8.0 集成安装包请确认运行环境提供 USB 总线。";
+          } else if (options.source === "ports") {
+            actionHint =
+              "未能读取已接入端口（本次仅执行只读查询，未改动任何设备）。请前往「运行状态」检查驱动与服务后再点击「立即刷新」。";
+          } else {
+            actionHint =
+              "未能完成只读查询（未执行任何写入操作）。请检查网络连接与对端状态，或前往「运行状态」排查后再点击「立即刷新」。";
+          }
+        } else {
+          actionHint = "系统命令可能已经生效但未能完成状态回读。请先点击「立即刷新」核对实际状态，不要直接重试写入。";
+        }
         break;
       case "RESOURCE_EXHAUSTED":
       case "INTERNAL":

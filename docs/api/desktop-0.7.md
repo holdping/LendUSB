@@ -75,6 +75,20 @@ docker compose ps
 
 用本机编辑器读取 `.env` 中的值，分别交给两端。该文件不应上传。停止用 `docker compose down`。Compose 使用环境变量，能管理 Docker 的用户可读取它。需要文件注入时可单独运行二进制并使用下表的密钥文件选项。
 
+### 检查配置与升级
+
+在含有 `deploy.sh` 的 `relay/` 源码目录使用 Bash、Python 3、Docker Compose v2 和原有的 `.env`。保持原 Compose 项目名。先释放通过本中继接入的设备，再切换版本。替换容器会中断活动连接。
+
+```bash
+bash deploy.sh check
+bash deploy.sh apply
+bash deploy.sh status
+```
+
+默认操作 `check` 只检查配置，校验密钥格式及连接数、速率和空闲超时范围。`apply` 先构建，成功后只更新 relay 服务。`status` 列出服务状态。参数错误返回 2，配置无效、构建或启动失败返回非零。密钥保留在原配置中。若新容器无法启动，恢复上一版源码后使用相同配置重新执行 `apply`。
+
+在两端「安全管理」中核对登记状态并运行连通性测试。最后检查一次真实接入的路径和数据收发。容器运行或认证成功只能证明对应环节可用。
+
 ### 独立进程
 
 解压中继包即可使用 `linux-amd64/lendusb-relay` 或 `windows-x64/lendusb-relay.exe`。Linux 版本在 Ubuntu 24.04 构建，解压工具未保留执行权限时可运行 `chmod +x linux-amd64/lendusb-relay`。也可从源码运行 `cargo build --release --locked --manifest-path relay/Cargo.toml`，自行构建时将下例的程序路径替换为 `relay/target/release/lendusb-relay`，Windows 加 `.exe`。

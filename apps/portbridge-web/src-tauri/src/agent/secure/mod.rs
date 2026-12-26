@@ -211,6 +211,7 @@ impl Service {
         {
             let _entered = runtime.enter();
             relay::start(&hub);
+            center::startup(&hub);
         }
         let mut first = runtime
             .block_on(TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)))
@@ -335,7 +336,8 @@ pub(super) fn execute(action: Action) -> Result<Value> {
     let svc = service()?;
     let hub = &svc.hub;
     match action {
-        Action::RelayStatus {}
+        Action::RelayTest {}
+        | Action::RelayStatus {}
         | Action::RelayConfigure { .. }
         | Action::RelayDisable {}
         | Action::RelayInvite {}
@@ -346,6 +348,14 @@ pub(super) fn execute(action: Action) -> Result<Value> {
             let _entered = svc.runtime.enter();
             return relay::run(hub.clone(), action);
         }
+        Action::FavoriteAutomation {
+            key,
+            on_startup,
+            on_online,
+            auto_recover,
+            allow_relay,
+        } => return center::configure(hub, &key, on_startup, on_online, auto_recover, allow_relay),
+        Action::CancelAutomation { key } => return center::cancel(hub, &key),
         Action::DeviceCenter {} => return Ok(center::snapshot(hub)),
         Action::ExportDiagnostics {} => return Ok(center::report(hub)),
         Action::FavoriteSet {
@@ -392,10 +402,15 @@ pub(super) fn execute(action: Action) -> Result<Value> {
             svc.runtime.block_on(network::pair(hub, host, Some(code)))?
         }
         Action::PairRequest { host } => svc.runtime.block_on(network::pair(hub, host, None))?,
-        Action::PauseSharing { paused } => hub.edit(|s| {
-            s.pause(paused);
-            Ok(())
-        })?,
+        Action::PauseSharing { paused } => {
+            hub.edit(|s| {
+                s.pause(paused);
+                Ok(())
+            })?;
+            if paused {
+                center::stop_jobs(hub, false);
+            }
+        }
         Action::RevokePeer { peer } => {
             hub.edit(|s| s.revoke(&peer))?;
             let mut routes = hub.routes.lock().unwrap();
@@ -435,4 +450,4 @@ pub(super) fn list(host: Ipv4Addr) -> Result<Vec<Device>> {
     svc.runtime.block_on(network::list(&svc.hub, host))
 }
 pub(super) use bridge::connect;
-pub(super) use center::{cancel_recovery, recover};
+pub(super) use center::{cancel_recovery, poll_automation, recover};

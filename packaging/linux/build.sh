@@ -72,6 +72,10 @@ with Path(output).open("wb") as stream:
         bundle.writestr("portbridge.deb", data)
 PY
 chmod 0755 "$setup"
+# 安装器与本地更新检查使用相同的说明文件，禁止携带上一版说明。
+notes=packaging/desktop-notes.txt
+[[ "$(head -n 1 "$notes")" == "LendUSB $version "* && $(wc -c < "$notes") -le 8192 ]]
+cp "$notes" "$setup.notes.txt"
 for path in "$file" "$setup"; do
     name=$(basename "$path")
     (cd build/linux && sha256sum "$name" > "$name.sha256")

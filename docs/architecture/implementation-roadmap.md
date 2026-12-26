@@ -8,11 +8,13 @@ tags:
 project: LendUSB
 category: architecture
 created: 2026-12-20
-updated: 2026-12-20
+updated: 2026-12-26
 source_repo: USB-IP
 ---
 
 # LendUSB 实施路线与仓库结构（原 USB Bridge）
+
+本页按技术阶段组织。桌面版功能优先级、UX 实机验收和后续发布方向见 [LendUSB 版本计划](version-roadmap.md)。
 
 ## 1. 推荐仓库结构
 

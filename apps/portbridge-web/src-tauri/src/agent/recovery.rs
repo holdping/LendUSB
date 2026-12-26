@@ -31,6 +31,11 @@ pub(super) static SESSION: OnceLock<Tracker> = OnceLock::new();
 /** 仅管道常驻入口生成后台线程，输入关闭时随父会话结束。 */
 pub(super) fn start() {
     let tracker = SESSION.get_or_init(Tracker::default);
+    /* 只读定位可能等待网络超时，不能拖慢已连接端口的独立监视。 */
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(1));
+        super::secure::poll_automation(tracker);
+    });
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(5));
         tracker.tick(&Native);

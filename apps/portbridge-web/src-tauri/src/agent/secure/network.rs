@@ -25,6 +25,12 @@ fn setup_socket(tcp: &TcpStream) -> Result<()> {
 pub(super) enum Query {
     Info,
     List,
+    /** 自动请求与手动申请分开。旧版无法识别时由客户端停止，不降级重试。 */
+    Auto {
+        id: String,
+        busid: String,
+        product: String,
+    },
     Restore {
         id: String,
     },
@@ -274,7 +280,7 @@ async fn query(
     req: Query,
 ) -> Result<(String, Tunnel, Reply, Option<u64>, Duration)> {
     let (peer, cert) = hub.target(host)?;
-    verified_query(hub, host, peer, cert, req).await
+    verified_query(hub, host, peer, cert, req, true).await
 }
 
 /** 发现结果仅用于提供候选地址，必须仍用原配对证书完成握手。 */
@@ -284,6 +290,7 @@ async fn verified_query(
     peer: String,
     cert: Vec<u8>,
     req: Query,
+    allow_relay: bool,
 ) -> Result<(String, Tunnel, Reply, Option<u64>, Duration)> {
     timeout(Duration::from_secs(22), async {
         /* 只在发送请求之前选择路径。审批、导入和 USB 操作绝不跨路径重放。 */
@@ -303,6 +310,9 @@ async fn verified_query(
                 {
                     (tls, None)
                 } else {
+                    if !allow_relay {
+                        return Err(e);
+                    }
                     let (sock, generation) = relay::dial(hub, &peer).await?;
                     (authenticate(hub, sock, &cert).await?, Some(generation))
                 }
@@ -347,8 +357,19 @@ pub(super) async fn signed_list(
     peer: String,
     cert: Vec<u8>,
 ) -> Result<Vec<Summary>> {
+    scoped_list(hub, host, peer, cert, true).await
+}
+
+/** 仅限局域网时，枚举和实际导入都不得经中继回退。 */
+pub(super) async fn scoped_list(
+    hub: &Hub,
+    host: Ipv4Addr,
+    peer: String,
+    cert: Vec<u8>,
+    allow_relay: bool,
+) -> Result<Vec<Summary>> {
     let (_, _, Reply::Devices(items), _, _) =
-        verified_query(hub, host, peer, cert, Query::List).await?
+        verified_query(hub, host, peer, cert, Query::List, allow_relay).await?
     else {
         return Err(offline());
     };
@@ -474,8 +495,50 @@ pub(super) async fn request_mode(
     }
 }
 
+/** 自动任务只使用已经定位的收藏。网络切换时再次核对证书和地址，拒绝模糊的本地端口。 */
+pub(super) async fn automatic_request(
+    hub: &Hub,
+    host: Ipv4Addr,
+    id: &str,
+    ports: &[inventory::Port],
+    t: &center::Target,
+    restore: bool,
+) -> Result<Import> {
+    let (peer, cert) = hub.target(host)?;
+    if peer != t.peer || remote_id(host, &peer, &t.id) != id || !center::eligible(&t.product) {
+        return Err(unpaired());
+    }
+    if ports
+        .iter()
+        .any(|p| p.busid == t.busid && (p.host == Some(host) || p.host.is_none()))
+    {
+        return Err(fail("ALREADY_CLAIMED", "设备已接入或端口归属不明。"));
+    }
+    let request = if restore {
+        Query::Restore { id: t.id.clone() }
+    } else {
+        Query::Auto {
+            id: t.id.clone(),
+            busid: t.busid.clone(),
+            product: t.product.clone(),
+        }
+    };
+    let (verified, tls, reply, epoch, _) =
+        verified_query(hub, host, peer, cert, request, t.allow_relay).await?;
+    if verified != t.peer || !matches!(reply, Reply::Ready) {
+        return Err(offline());
+    }
+    let device = inventory::secured(
+        t.id.clone(),
+        t.busid.clone(),
+        t.product.clone(),
+        t.name.clone(),
+    );
+    Ok(Import::Ready(Box::new((verified, tls, device, epoch))))
+}
+
 /** 原生驱动状态是设备身份来源。禁止仅根据远端提供的 BUSID 选择设备。 */
-async fn shared(hub: &Hub, peer: &str) -> Result<Vec<Summary>> {
+async fn shared(hub: &Hub, peer: &str, automatic_id: Option<&str>) -> Result<Vec<Summary>> {
     {
         let s = hub.lock();
         s.ready()?;
@@ -485,6 +548,18 @@ async fn shared(hub: &Hub, peer: &str) -> Result<Vec<Summary>> {
     let items = tokio::task::spawn_blocking(move || enumerate(false))
         .await
         .map_err(|_| offline())??;
+    /* 核对完整的本机清单，不能因另一台同型号设备未共享或不可见而误判为唯一。 */
+    if let Some(id) = automatic_id {
+        let target = items.iter().find(|d| d.id == id).ok_or_else(gone)?;
+        if !target.identifiable
+            || !center::eligible(&target.vid_pid)
+            || items.iter().any(|other| {
+                other.id != id && !other.busid.is_empty() && other.vid_pid == target.vid_pid
+            })
+        {
+            return Err(gone());
+        }
+    }
     let s = hub.lock();
     s.ready()?;
     s.peer(peer)?;
@@ -580,7 +655,12 @@ pub(super) async fn incoming(
     let setup = async {
         /* 查询和取消只访问内存。审批通过也不会在查询时分配租约或触发驱动。 */
         let restoring = matches!(query, Query::Restore { .. });
+        let mut automatic = None;
         let (id, selection, ticket) = match query {
+            Query::Auto { id, busid, product } if digest(&id) => {
+                automatic = Some((busid, product));
+                (id, None, None)
+            }
             Query::Restore { id } if digest(&id) => (id, None, None),
             Query::Info => {
                 let s = hub.lock();
@@ -595,7 +675,7 @@ pub(super) async fn incoming(
             }
             Query::List => {
                 return Ok::<_, crate::IpcErrorPayload>(Setup::Control(Reply::Devices(
-                    shared(hub, &peer).await?,
+                    shared(hub, &peer, None).await?,
                 )))
             }
             Query::Check { selection, ticket } => {
@@ -620,8 +700,19 @@ pub(super) async fn incoming(
             } if digest(&selection) && digest(&ticket) => (id, Some(selection), Some(ticket)),
             _ => return Err(policy::expired()),
         };
-        let items = shared(hub, &peer).await?;
+        let items = shared(
+            hub,
+            &peer,
+            (automatic.is_some() || restoring).then_some(id.as_str()),
+        )
+        .await?;
         let d = items.into_iter().find(|d| d.id == id).ok_or_else(gone)?;
+        /* 原生枚举是最终依据，自动请求不能靠伪造型号绕过设备范围。 */
+        if let Some((bus, product)) = &automatic {
+            if bus != &d.busid || product != &d.product || !center::eligible(product) {
+                return Err(gone());
+            }
+        }
         let isolated = tokio::task::spawn_blocking(hub.driver.isolated)
             .await
             .unwrap_or(false);
@@ -646,6 +737,7 @@ pub(super) async fn incoming(
                     }
                     result => result?,
                 },
+                (None, None) if automatic.is_some() => s.automatic(&item)?,
                 (None, None) if restoring => s.restore(&item)?,
                 (None, None) => s.claim(&item)?,
                 _ => return Err(policy::expired()),

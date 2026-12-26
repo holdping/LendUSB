@@ -126,6 +126,16 @@ describe("Live UX 辅助逻辑", () => {
     expect(transferErr.detailId).toBe("diag-101");
     expect(transferErr.actionHint).toContain("不要直接重试写入");
 
+    /* 只读枚举遇到 Linux USB 总线错误时不应误导为写入不确定 */
+    const readOnlyBusErr = describeControlError(
+      new ControlPlaneError("TRANSPORT_UNAVAILABLE", true, "tauri-agent-3459f661", "无法读取 Linux USB 总线。"),
+      { readOnly: true, source: "local" }
+    );
+    expect(readOnlyBusErr.actionHint).toContain("USB 总线");
+    expect(readOnlyBusErr.actionHint).toContain("运行状态");
+    expect(readOnlyBusErr.actionHint).not.toContain("系统命令可能已经生效");
+    expect(readOnlyBusErr.actionHint).not.toContain("不要直接重试写入");
+
     const permErr = describeControlError(
       new ControlPlaneError("PERMISSION_DENIED", false, "diag-102", "权限不足")
     );

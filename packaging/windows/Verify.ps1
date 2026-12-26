@@ -31,12 +31,18 @@ if ($full) {
 }
 if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "Missing installer: $setup" }
 <# 先比对构建产物和旁置摘要，防止意外运行已损坏或拿错的可执行文件。 #>
+<# 说明和摘要必须与本次构建一起生成，防止升级提示误读旧版内容。 #>
+$notes = Join-Path $root 'packaging\desktop-notes.txt'
+if ((Get-FileHash -LiteralPath "$setup.notes.txt").Hash -ne (Get-FileHash -LiteralPath $notes).Hash) {
+    throw 'Installer notes mismatch'
+}
 $expectedDigest = ((Get-Content -LiteralPath "$setup.sha256" -Raw) -split '\s+')[0]
 if ($expectedDigest -ne (Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash) { throw 'Installer digest mismatch' }
 $noticeHash = (Get-FileHash -LiteralPath (Join-Path $build 'NOTICES.txt') -Algorithm SHA256).Hash
 if (-not $full) {
     $release = Join-Path $build "LendUSB-Setup-$version-x64.exe"
-    if ((Get-FileHash -LiteralPath $release).Hash -ne $expectedDigest -or
+    if ((Get-FileHash -LiteralPath "$release.notes.txt").Hash -ne (Get-FileHash -LiteralPath $notes).Hash -or
+        (Get-FileHash -LiteralPath $release).Hash -ne $expectedDigest -or
         ((Get-Content -LiteralPath "$release.sha256" -Raw) -split '\s+')[0] -ne $expectedDigest) {
         throw 'Versioned online installer mismatch'
     }

@@ -378,7 +378,9 @@ export function QuickStartView({
               {status.platform === "WINDOWS"
                 ? "请安装 usbipd-win 并启动服务，然后刷新。"
                 : status.platform === "LINUX"
-                  ? "请安装 usbip 工具，加载 usbip-host 并启动 usbipd。当前只能查看设备。"
+                  ? status.roleSetup
+                    ? "请前往「运行状态」通过系统授权配置共享角色，并确认 USB 总线与 usbipd 服务就绪。当前只能查看状态。"
+                    : "请安装 usbip 工具，加载 usbip-host 并启动 usbipd。当前只能查看设备。"
                   : "当前系统暂不支持本机 USB 共享。"}
             </div>
           )}

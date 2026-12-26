@@ -339,6 +339,18 @@ impl State {
         Ok(permission)
     }
 
+    /** 自动接入只认当前持久授权，不创建审批，不消费手动请求的临时资格。 */
+    pub fn automatic(&mut self, item: &Access) -> Result<(u64, oneshot::Receiver<()>)> {
+        self.expire();
+        if self.preflight(item)? != Policy::Always {
+            return Err(fail(
+                "PERMISSION_DENIED",
+                "自动接入要求对该电脑和设备始终允许。",
+            ));
+        }
+        Ok(self.lease(item))
+    }
+
     /** 移除对应申请后分配独占序号。旧的关闭通知无法释放新租约。 */
     fn lease(&mut self, item: &Access) -> (u64, oneshot::Receiver<()>) {
         self.interrupted.retain(|(_, id), _| id != &item.id);

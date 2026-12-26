@@ -98,7 +98,12 @@ jobs:
         working-directory: relay
         run: |
           export LENDUSB_KEY="$(target/release/lendusb-relay keygen)"
-          docker compose config --quiet
+          # 与本地部署使用同一套只读检查。
+          # 密钥格式或限额错误应在构建镜像前失败。
+          bash -n deploy.sh
+          bash deploy.sh check
+          if LENDUSB_KEY=invalid bash deploy.sh check; then exit 1; fi
+          if LENDUSB_CONNECTIONS=2 bash deploy.sh check; then exit 1; fi
           docker compose build
           docker compose run --rm --no-deps relay keygen | grep -Eq '^[0-9a-f]{64}$'
       - name: Agent, encrypted sessions and USB SDK

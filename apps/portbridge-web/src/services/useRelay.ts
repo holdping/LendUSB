@@ -13,6 +13,8 @@ import {
   type RelayJoinResult,
   type RelayStatus
 } from "./desktopV7";
+import { desktopV8 } from "./desktopV8";
+import { describeV8Error } from "../utils/automationUx";
 import {
   describeRelayError,
   formatComputerDisplayName,
@@ -48,6 +50,10 @@ export function useRelay(enabled: boolean, connected: boolean) {
   const [joinNotice, setJoinNotice] = useState("");
   const [computersError, setComputersError] = useState("");
   const [computersNotice, setComputersNotice] = useState("");
+  const [relayTestSupported, setRelayTestSupported] = useState(true);
+  const [relayTesting, setRelayTesting] = useState(false);
+  const [relayTestLatencyMs, setRelayTestLatencyMs] = useState<number | null>(null);
+  const [relayTestError, setRelayTestError] = useState("");
 
   const sessionRef = useRef(0);
   const seqRef = useRef(0);
@@ -146,6 +152,10 @@ export function useRelay(enabled: boolean, connected: boolean) {
       setJoinNotice("");
       setComputersError("");
       setComputersNotice("");
+      setRelayTestSupported(true);
+      setRelayTesting(false);
+      setRelayTestLatencyMs(null);
+      setRelayTestError("");
       return;
     }
     const currentSession = sessionRef.current;
@@ -211,6 +221,8 @@ export function useRelay(enabled: boolean, connected: boolean) {
       setSettingsError("");
       setSettingsNotice("");
       setInviteExpired(false);
+      setRelayTestLatencyMs(null);
+      setRelayTestError("");
       try {
         await desktopV7.configure(epCheck.normalized, keyCheck.normalized);
         if (currentSession !== sessionRef.current) return false;
@@ -253,6 +265,8 @@ export function useRelay(enabled: boolean, connected: boolean) {
       hadActiveInviteRef.current = false;
       setActiveInvite(null);
       setInviteExpired(false);
+      setRelayTestLatencyMs(null);
+      setRelayTestError("");
       const token = ++seqRef.current;
       await fetchStatus(currentSession, token);
       setSettingsNotice("已停用中继并清除本机中继配置与未过期邀请。");
@@ -322,6 +336,8 @@ export function useRelay(enabled: boolean, connected: boolean) {
       hadActiveInviteRef.current = false;
       setActiveInvite(null);
       setInviteExpired(false);
+      setRelayTestLatencyMs(null);
+      setRelayTestError("");
       const token = ++seqRef.current;
       await fetchStatus(currentSession, token);
       setSettingsNotice("已取消当前跨网邀请。");
@@ -453,6 +469,35 @@ export function useRelay(enabled: boolean, connected: boolean) {
     }
   }, []);
 
+  /** 0.8.0 独立执行中继连通性与认证握手测试（不生成邀请，不泄露密钥）。 */
+  const testRelay = useCallback(async (): Promise<number | null> => {
+    if (!activeRef.current || relayTesting) return null;
+    const currentSession = sessionRef.current;
+    setRelayTesting(true);
+    setRelayTestError("");
+    setRelayTestLatencyMs(null);
+    try {
+      const res = await desktopV8.relayTest();
+      if (currentSession !== sessionRef.current) return null;
+      const ms = Math.max(0, Math.round(res.latencyMs));
+      setRelayTestLatencyMs(ms);
+      return ms;
+    } catch (reason) {
+      if (currentSession !== sessionRef.current) return null;
+      if (isRelayUnsupportedError(reason)) {
+        setRelayTestSupported(false);
+        return null;
+      }
+      const guidance = describeV8Error(reason, "relay_test");
+      setRelayTestError(`${guidance.title}：${guidance.actionHint}`);
+      return null;
+    } finally {
+      if (currentSession === sessionRef.current) {
+        setRelayTesting(false);
+      }
+    }
+  }, [relayTesting]);
+
   /** 清除瞬态反馈提示。 */
   const clearFeedback = useCallback(() => {
     setSettingsError("");
@@ -461,6 +506,7 @@ export function useRelay(enabled: boolean, connected: boolean) {
     setJoinNotice("");
     setComputersError("");
     setComputersNotice("");
+    setRelayTestError("");
   }, []);
 
   return {
@@ -478,6 +524,10 @@ export function useRelay(enabled: boolean, connected: boolean) {
     joinNotice: active ? joinNotice : "",
     computersError: active ? computersError : "",
     computersNotice: active ? computersNotice : "",
+    relayTestSupported: active ? relayTestSupported : false,
+    relayTesting: active ? relayTesting : false,
+    relayTestLatencyMs: active ? relayTestLatencyMs : null,
+    relayTestError: active ? relayTestError : "",
     refresh,
     configure,
     disable,
@@ -486,6 +536,7 @@ export function useRelay(enabled: boolean, connected: boolean) {
     join,
     updatePeer,
     probePeer,
+    testRelay,
     clearFeedback
   };
 }

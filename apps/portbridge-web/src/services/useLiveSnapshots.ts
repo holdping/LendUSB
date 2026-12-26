@@ -8,11 +8,16 @@ import { pollSnapshot } from "./liveSync";
 
 /** 按页面区分返回值，防止将同为空数组的设备列表与端口列表混淆。 */
 type Snapshot =
-  | { kind: "share" | "connect"; list: UsbDevice[] }
+  | { kind: "share" | "connect" | "security"; list: UsbDevice[] }
   | { kind: "ports"; list: PortRecord[] }
   | { kind: "status"; info: TauriAgentIpcStatus };
 
-/** 只开放只读分支。页面切换、确认对话框、隐藏窗口使当前轮次失效。 */
+/**
+ * 只开放只读分支。页面切换、确认对话框、隐藏窗口使当前轮次失效。
+ * 0.8.0 目标：正常局域网中从变化到界面更新控制在 2 秒内。
+ * 活跃页面按 1000ms 串行间隔轮询（完成后再排下一轮，绝不重叠请求，离页或隐藏立即停止），
+ * 且 connect 仅在已明确选中 source 时轮询该主机，绝不在后台扫描未知电脑或触发授权。
+ */
 export function useLiveSnapshots(
   page: Snapshot["kind"],
   source: string,
@@ -27,9 +32,13 @@ export function useLiveSnapshots(
     /** 只有明确选择或查找后才会收到非空的来源地址。 */
     async function read(): Promise<Snapshot> {
       switch (page) {
-        case "share": return { kind: page, list: await desktopAgent.local() };
-        case "connect": return { kind: page, list: await desktopAgent.remote(source) };
-        case "ports": return { kind: page, list: await desktopAgent.ports() };
+        case "share":
+        case "security":
+          return { kind: page, list: await desktopAgent.local() };
+        case "connect":
+          return { kind: page, list: await desktopAgent.remote(source) };
+        case "ports":
+          return { kind: page, list: await desktopAgent.ports() };
         case "status": {
           const info = await getTauriAgentStatus();
           if (!info?.connected || info.protocolVersion !== 1) throw new Error("Agent unavailable");
@@ -42,7 +51,8 @@ export function useLiveSnapshots(
     function resume() {
       stop?.();
       if (!document.hidden) {
-        stop = pollSnapshot(page === "connect" || page === "status" ? 5000 : 2000, read, onResult, onError);
+        const intervalMs = page === "status" ? 5000 : 1000;
+        stop = pollSnapshot(intervalMs, read, onResult, onError);
       }
     }
     resume();

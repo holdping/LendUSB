@@ -312,12 +312,40 @@ fn status(s: &mut State) -> Value {
 /** 本地命令在常驻运行时执行，临时邀请仅在创建响应中出现一次。 */
 pub(super) fn run(hub: Arc<Hub>, action: Action) -> Result<Value> {
     match action {
+        Action::RelayTest {} => {
+            /* 临时随机路由验证配置及服务端应答，不影响正常等待中的登记。 */
+            let (config, epoch) = {
+                let s = hub.lock();
+                (
+                    s.saved.relay.clone().ok_or_else(unavailable)?,
+                    s.remote.epoch,
+                )
+            };
+            let started = Instant::now();
+            let label = fingerprint(&wire::nonce().map_err(|_| unavailable())?);
+            let stream = tokio::runtime::Handle::current()
+                .block_on(async {
+                    timeout(
+                        Duration::from_secs(5),
+                        wire::dial(&config.endpoint, &config.key, &label, true),
+                    )
+                    .await
+                })
+                .map_err(|_| offline())?
+                .map_err(|_| offline())?;
+            drop(stream);
+            if !hub.lock().remote.current(epoch) {
+                return Err(unavailable());
+            }
+            return Ok(json!({"latencyMs":started.elapsed().as_millis() as u64}));
+        }
         Action::RelayStatus {} => return Ok(status(&mut hub.lock())),
         Action::RelayConfigure { endpoint, key } => {
             hub.edit(|s| {
                 s.saved.relay = Some(Config { endpoint, key });
                 Ok(())
             })?;
+            center::stop_jobs(&hub, true);
             start(&hub);
         }
         Action::RelayDisable {} => {
@@ -325,6 +353,7 @@ pub(super) fn run(hub: Arc<Hub>, action: Action) -> Result<Value> {
                 s.saved.relay = None;
                 Ok(())
             })?;
+            center::stop_jobs(&hub, true);
             start(&hub);
         }
         Action::RelayCancel {} => hub.lock().remote.invite = None,

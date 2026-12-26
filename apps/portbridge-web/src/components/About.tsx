@@ -1,7 +1,15 @@
 /** 许可查看器只加载随应用发布的本地资源，未连接 Agent 时也能阅读。 */
 import { useEffect, useRef, useState } from "react";
+import { desktopV8 } from "../services/desktopV8";
+import { isTauriEnvironment } from "../services/tauriClient";
+import {
+  buildLocalUpdateNotice,
+  describeV8Error,
+  type LocalUpdateNotice
+} from "../utils/automationUx";
 import { CloseIcon, CopyIcon } from "./Icons";
 import "../styles/about.css";
+import "../styles/automation.css";
 
 type Catalog = typeof import("../generated/licenses.json");
 type Entry = Catalog["components"][number];
@@ -113,6 +121,10 @@ export function About() {
   const [data, setData] = useState<Catalog>();
   const [failed, setFailed] = useState(false);
   const [active, setActive] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState<LocalUpdateNotice | null>(null);
+  const [updateMessage, setUpdateMessage] = useState("");
+  const desktop = isTauriEnvironment();
   /* 未打开时不保留隐藏的 dialog，以免与共享和接入确认窗口发生冲突。 */
   useEffect(() => {
     if (active) dialog.current?.showModal();
@@ -122,10 +134,33 @@ export function About() {
   async function show() {
     setActive(true);
     setFailed(false);
+    setUpdateNotice(null);
+    setUpdateMessage("");
     try {
       setData((await import("../generated/licenses.json")).default);
     } catch {
       setFailed(true);
+    }
+  }
+
+  /** 只读检查系统下载目录中的安装包与摘要校验结果，不联网下载也不执行安装。 */
+  async function checkLocalUpdate() {
+    if (!desktop || checkingUpdate) return;
+    setCheckingUpdate(true);
+    setUpdateNotice(null);
+    setUpdateMessage("");
+    try {
+      const result = await desktopV8.checkUpdate();
+      if (!result) {
+        setUpdateMessage("未在系统下载目录发现可用的更新安装包。仅作本地只读检查，不联网更新。");
+      } else {
+        setUpdateNotice(buildLocalUpdateNotice(result, data?.version ?? "0.0.0"));
+      }
+    } catch (reason) {
+      const guidance = describeV8Error(reason, "update");
+      setUpdateMessage(`${guidance.title}。${guidance.actionHint}`);
+    } finally {
+      setCheckingUpdate(false);
     }
   }
 
@@ -149,6 +184,40 @@ export function About() {
             <button className="btn-icon" type="button" aria-label="关闭关于窗口"
               onClick={() => dialog.current?.close()}><CloseIcon /></button>
           </div>
+          {desktop && (
+            <section className="pba-update-box" aria-label="本地下载目录更新检查">
+              <div className="pba-update-head">
+                <span>仅只读检查本机下载目录（不联网下载、不自动安装）</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary pba-btn-compact"
+                  disabled={checkingUpdate}
+                  onClick={() => void checkLocalUpdate()}
+                >
+                  {checkingUpdate ? "检查中…" : "检查本地更新"}
+                </button>
+              </div>
+              {updateMessage && <span role="status">{updateMessage}</span>}
+              {updateNotice && (
+                <div role="status">
+                  <strong
+                    className={
+                      updateNotice.tone === "danger"
+                        ? "pba-update-danger"
+                        : updateNotice.tone === "ok"
+                          ? "pba-update-ok"
+                          : "pba-update-warn"
+                    }
+                  >
+                    {updateNotice.hasNewer ? `发现较新安装包 v${updateNotice.version}` : `下载目录安装包 v${updateNotice.version}`}
+                  </strong>
+                  <span> · {updateNotice.filename}</span>
+                  <div>{updateNotice.integrityText}</div>
+                  {updateNotice.notes && <div>说明：{updateNotice.notes}</div>}
+                </div>
+              )}
+            </section>
+          )}
           {data ? <Notices data={data} /> :
             <p role="status">{failed ? "无法加载许可清单，请查看安装包中的 NOTICES.txt。" : "正在读取许可清单…"}</p>}
         </div>

@@ -185,7 +185,14 @@ if ($full) {
     Copy-Item -LiteralPath $setup -Destination $release
     $files += $release
 }
+<# 校验说明首行与桌面版本一致，再为标准入口及版本化安装器生成同名说明文件。 #>
+$notes = Join-Path $root 'packaging\desktop-notes.txt'
+if ((Get-Item -LiteralPath $notes).Length -gt 8192 -or
+    (Get-Content -LiteralPath $notes -Encoding UTF8 -TotalCount 1) -notlike "LendUSB $version *") {
+    throw 'Invalid desktop release notes'
+}
 foreach ($file in $files) {
+    Copy-Item -LiteralPath $notes -Destination "$file.notes.txt"
     $line = "$hash  " + [IO.Path]::GetFileName($file) + [Environment]::NewLine
     [IO.File]::WriteAllText("$file.sha256", $line, [Text.Encoding]::ASCII)
     Write-Output "$file $hash"

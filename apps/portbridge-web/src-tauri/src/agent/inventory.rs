@@ -43,6 +43,9 @@ pub(super) struct Device {
     pub state: &'static str,
     pub allowed: bool,
     pub forced: bool,
+    /** 仅供共享端核对，平台生成的拓扑名不足以识别重新插入的同型号实物。 */
+    #[serde(skip)]
+    pub identifiable: bool,
     client: Option<String>,
     #[serde(skip)]
     pub guid: Option<String>,
@@ -119,6 +122,7 @@ fn device(busid: &str, vid_pid: &str, identity: &[u8], name: &str, state: &'stat
         state,
         allowed: matches!(state, "available" | "remote") && valid_product(vid_pid),
         forced: false,
+        identifiable: false,
         client: None,
         guid: None,
     }
@@ -236,6 +240,11 @@ pub(super) fn local(sys: &impl Backend) -> Result<Vec<Device>> {
             item.description.as_deref().unwrap_or_default(),
             state,
         );
+        /* 带 & 的 Windows 位置实例不能证明 USB 设备具有独立的硬件序列。 */
+        d.identifiable = item
+            .instance_id
+            .rsplit_once('\\')
+            .is_some_and(|(_, serial)| !serial.trim().is_empty() && !serial.contains('&'));
         d.client = item.client;
         d.guid = guid;
         d.forced = item.is_forced;
@@ -291,20 +300,17 @@ fn linux_local() -> Result<Vec<Device>> {
         };
         let vid_pid = format!("{}:{}", read("idVendor"), read("idProduct"));
         let devnum = read("devnum");
-        let identity = format!("{}:{}:{}", path.display(), devnum, read("serial"));
+        let serial = read("serial");
+        let identity = format!("{}:{}:{}", path.display(), devnum, serial);
         let driver = path.join("driver").read_link().ok();
         let state = if devnum.parse::<u8>().is_ok_and(|n| n != 0) {
             linux_state(driver.as_deref(), &read("usbip_status"))
         } else {
             "unavailable"
         };
-        devices.push(device(
-            &bus,
-            &vid_pid,
-            identity.as_bytes(),
-            &read("product"),
-            state,
-        ));
+        let mut d = device(&bus, &vid_pid, identity.as_bytes(), &read("product"), state);
+        d.identifiable = !serial.trim().is_empty();
+        devices.push(d);
     }
     Ok(devices)
 }

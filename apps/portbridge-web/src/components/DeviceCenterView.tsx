@@ -4,6 +4,14 @@
  */
 import type { ReactNode } from "react";
 import type { SavedDevice, TransferSession } from "../services/desktopV5";
+import { hasFavoriteAutomationFields, type FavoriteAutomationPrefs } from "../services/desktopV8";
+import {
+  automationTone,
+  canCancelAutomation,
+  formatAutomationLabel,
+  formatRetryCountdown,
+  resolveLiveRetryInMs
+} from "../utils/automationUx";
 import { getDeviceRiskHints } from "../utils/liveUx";
 import {
   describeNetworkQuality,
@@ -168,11 +176,17 @@ export interface FavoritesSectionProps {
   onConnect: (fav: SavedDevice) => void;
   onToggleAutoRecover: (fav: SavedDevice, next: boolean) => void;
   onRemove: (fav: SavedDevice) => void;
+  /** 0.8.0 四开关自动接入更新与停止当前尝试回调（仅在快照携带新字段时启用）。 */
+  onUpdateAutomation?: (prefs: FavoriteAutomationPrefs, fav: SavedDevice) => void;
+  onCancelAutomation?: (fav: SavedDevice) => void;
+  /** 0.8.0 用于平滑插值重试剩余毫秒数的快照时间与当前时钟。 */
+  snapshotAtMs?: number;
+  nowMs?: number;
   /** 0.7.0 可选主机显示标签格式化器，防止裸露 240.x.y.z 内部引用。 */
   formatHostLabel?: (host: string) => string;
 }
 
-/** 渲染「收藏的设备」区块，支持原设备解析接入与受控断网自动恢复开关。 */
+/** 渲染「收藏的设备」区块，支持原设备解析接入与受控自动接入四开关（兼容旧版）。 */
 export function FavoritesSection({
   favorites,
   occupiedKeys,
@@ -187,16 +201,23 @@ export function FavoritesSection({
   onConnect,
   onToggleAutoRecover,
   onRemove,
+  onUpdateAutomation,
+  onCancelAutomation,
+  snapshotAtMs = 0,
+  nowMs = 0,
   formatHostLabel = (host) => host
 }: FavoritesSectionProps) {
   if (favorites.length === 0) return null;
+  const hasAnyV8 = favorites.some((fav) => hasFavoriteAutomationFields(fav));
 
   return (
     <section className="surface-section pbc-favorites-section" aria-label="收藏的设备">
       <div className="section-head">
         <h2>收藏的设备</h2>
         <p>
-          收藏跨重启保留；完全退出重启和主动断开不会自动接入。自动恢复首批限已识别的串口和 Xbox 360 手柄，且需双方 0.5、对端「始终允许」、本机开启并发生真实异常断线；请勿对键鼠、网卡或存储等高风险设备开启。
+          {hasAnyV8
+            ? "收藏跨重启保留。自动接入需双方升级并设为「始终允许」，且本机显式开启对应开关：启动后接入仅在下次桌面应用启动时触发；上线后接入需先观察设备不可用再上线；取消自动仅停止本轮尝试并保留开关；主动断开会停止本轮。自动仅限已识别且可区分的串口和手柄，同型号多台缺少独立标识或键鼠、网卡、存储等高风险设备请手动接入。"
+            : "收藏跨重启保留；完全退出重启和主动断开不会自动接入。自动恢复首批限已识别的串口和 Xbox 360 手柄，且需双方 0.5、对端「始终允许」、本机开启并发生真实异常断线；请勿对键鼠、网卡或存储等高风险设备开启。"}
         </p>
       </div>
 
@@ -237,8 +258,31 @@ export function FavoritesSection({
                 ? "取消中…"
                 : "等待同意"
             : "接入";
-          const showSwitch = fav.autoEligible || fav.autoRecover;
+          const hasV8 = hasFavoriteAutomationFields(fav);
+          const showSwitch = !hasV8 && (fav.autoEligible || fav.autoRecover);
           const tone = savedStateTone(fav.state);
+          const liveRetryMs =
+            hasV8 && snapshotAtMs > 0
+              ? resolveLiveRetryInMs(fav.retryInMs, snapshotAtMs, nowMs)
+              : hasV8
+                ? fav.retryInMs ?? null
+                : null;
+          const retryLabel = hasV8 ? formatRetryCountdown(liveRetryMs) : "";
+          const canStopAuto = hasV8 && canCancelAutomation(fav.automation) && Boolean(onCancelAutomation);
+          /** 构造四开关更新载荷，确保未修改开关保持 Agent 最新返回值。 */
+          const updateField = (patch: Partial<Omit<FavoriteAutomationPrefs, "key">>) => {
+            if (!hasV8 || !onUpdateAutomation) return;
+            onUpdateAutomation(
+              {
+                key: fav.key,
+                onStartup: patch.onStartup ?? fav.onStartup,
+                onOnline: patch.onOnline ?? fav.onOnline,
+                autoRecover: patch.autoRecover ?? fav.autoRecover,
+                allowRelay: patch.allowRelay ?? fav.allowRelay
+              },
+              fav
+            );
+          };
 
           return (
             <div className="policy-row" key={fav.key}>
@@ -263,8 +307,10 @@ export function FavoritesSection({
                 {!fav.autoEligible ? (
                   <p className="pbc-fav-note">
                     {isRisky
-                      ? "仅支持手动接入（当前设备类型不支持自动恢复，且存储/键鼠/网卡等高风险设备不适用），仍可收藏。"
-                      : "仅支持手动接入（首批自动恢复限已识别的串口和 Xbox 360 手柄），仍可收藏。"}
+                      ? "仅支持手动接入（当前设备类型不支持自动接入，且存储/键鼠/网卡等高风险设备不适用），仍可收藏。"
+                      : hasV8
+                        ? "仅支持手动接入（自动接入仅限已识别且可区分的串口和手柄，同型号多台缺少独立标识需手动核对），仍可收藏。"
+                        : "仅支持手动接入（首批自动恢复限已识别的串口和 Xbox 360 手柄），仍可收藏。"}
                   </p>
                 ) : (
                   isRisky && (
@@ -278,10 +324,70 @@ export function FavoritesSection({
                     同接口存在不同设备记录，请核对型号与物理设备后再接入。
                   </p>
                 )}
+                {hasV8 && (
+                  <div className="pba-auto-box" aria-label={`${fav.name} 自动接入设置`}>
+                    <div className="pba-auto-head">
+                      <span className={`status-cell status-${automationTone(fav.automation)}`}>
+                        自动：{formatAutomationLabel(fav.automation)}
+                      </span>
+                      {retryLabel && <span>{retryLabel}</span>}
+                      <span>{fav.allowRelay ? "允许使用中继" : "仅限局域网"}</span>
+                    </div>
+                    {fav.reason && <p className="pba-reason">{fav.reason}</p>}
+                    <div className="pba-auto-switches">
+                      <label className={`pba-switch-item${!fav.autoEligible && !fav.onStartup ? " is-disabled" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={fav.onStartup}
+                          disabled={disabled || !onUpdateAutomation || (!fav.autoEligible && !fav.onStartup)}
+                          onChange={(event) => updateField({ onStartup: event.currentTarget.checked })}
+                        />
+                        <span>启动后接入</span>
+                      </label>
+                      <label className={`pba-switch-item${!fav.autoEligible && !fav.onOnline ? " is-disabled" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={fav.onOnline}
+                          disabled={disabled || !onUpdateAutomation || (!fav.autoEligible && !fav.onOnline)}
+                          onChange={(event) => updateField({ onOnline: event.currentTarget.checked })}
+                        />
+                        <span>上线后接入</span>
+                      </label>
+                      <label className={`pba-switch-item${!fav.autoEligible && !fav.autoRecover ? " is-disabled" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={fav.autoRecover}
+                          disabled={disabled || !onUpdateAutomation || (!fav.autoEligible && !fav.autoRecover)}
+                          onChange={(event) => updateField({ autoRecover: event.currentTarget.checked })}
+                        />
+                        <span>断线后恢复</span>
+                      </label>
+                      <label className={`pba-switch-item${!fav.autoEligible && !fav.allowRelay ? " is-disabled" : ""}`}>
+                        <input
+                          type="checkbox"
+                          checked={fav.allowRelay}
+                          disabled={disabled || !onUpdateAutomation || (!fav.autoEligible && !fav.allowRelay)}
+                          onChange={(event) => updateField({ allowRelay: event.currentTarget.checked })}
+                        />
+                        <span>允许使用中继</span>
+                      </label>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="pbc-fav-controls">
-                {showSwitch ? (
+                {canStopAuto && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary pba-btn-compact"
+                    disabled={disabled}
+                    onClick={() => onCancelAutomation?.(fav)}
+                  >
+                    停止自动
+                  </button>
+                )}
+                {!hasV8 && (showSwitch ? (
                   <label
                     className="pbc-switch"
                     title={
@@ -301,7 +407,7 @@ export function FavoritesSection({
                   </label>
                 ) : (
                   <span className="pbc-readonly-hint">仅支持手动接入</span>
-                )}
+                ))}
                 {!isOccupied && (
                   <button
                     type="button"

@@ -371,7 +371,7 @@ export function extractSecurityErrorKind(
 /** 将 Agent 返回的安全错误转换为可读标题、可执行引导及流程标志。 */
 export function describeSecurityError(
   reason: unknown,
-  options?: { remote?: boolean }
+  options?: { remote?: boolean; readOnly?: boolean; source?: "local" | "ports" | "remote" }
 ): SecurityErrorInfo {
   const kind = extractSecurityErrorKind(reason, options);
   const rawObj =
@@ -501,7 +501,10 @@ export function describeSecurityError(
       };
     }
     case "OTHER": {
-      const fallback = describeControlError(reason);
+      const fallback = describeControlError(reason, {
+        readOnly: options?.readOnly,
+        source: options?.source
+      });
       return {
         kind,
         title: fallback.title,

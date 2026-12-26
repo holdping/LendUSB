@@ -10,6 +10,8 @@ arch=$(dpkg --print-architecture)
 name=lendusb_${revision}_${arch}.deb
 setup=LendUSB-Setup-${revision}-${arch}.run
 (cd build/linux && sha256sum -c "$name.sha256" "$setup.sha256")
+# 升级提示与安装包同名，必须和打包时使用的 UTF-8 说明一致。
+cmp packaging/desktop-notes.txt "build/linux/$setup.notes.txt"
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 app=./build/linux/$name

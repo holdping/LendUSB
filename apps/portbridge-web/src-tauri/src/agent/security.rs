@@ -35,6 +35,22 @@ pub(super) struct ApprovalRef {
 )]
 pub(super) enum Action {
     RelayStatus {},
+    RelayTest {},
+    /** 自动操作仅引用 Agent 已确认的收藏，全部偏好都须明确给出。 */
+    FavoriteAutomation {
+        key: String,
+        #[serde(rename = "onStartup")]
+        on_startup: bool,
+        #[serde(rename = "onOnline")]
+        on_online: bool,
+        #[serde(rename = "autoRecover")]
+        auto_recover: bool,
+        #[serde(rename = "allowRelay")]
+        allow_relay: bool,
+    },
+    CancelAutomation {
+        key: String,
+    },
     RelayConfigure {
         endpoint: String,
         key: String,
@@ -146,6 +162,9 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
     if !matches!(
         command,
         "RELAY_STATUS"
+            | "RELAY_TEST"
+            | "FAVORITE_AUTOMATION"
+            | "CANCEL_AUTOMATION"
             | "RELAY_CONFIGURE"
             | "RELAY_DISABLE"
             | "RELAY_INVITE"
@@ -186,7 +205,9 @@ pub(super) fn parse(command: &str, payload: &Value) -> Result<Option<Action>> {
         Action::PeerUpdate { peer, alias, .. } => {
             digest(peer) && alias.chars().count() <= 40 && !alias.chars().any(char::is_control)
         }
-        Action::FavoriteResolve { key } => digest(key),
+        Action::FavoriteResolve { key }
+        | Action::FavoriteAutomation { key, .. }
+        | Action::CancelAutomation { key } => digest(key),
         Action::FavoriteSet {
             key,
             enabled,
