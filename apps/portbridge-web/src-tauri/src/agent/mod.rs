@@ -2,10 +2,12 @@
  * 本地 USB/IP Agent。网页只提交设备摘要标识，操作目标与工具参数由最新枚举重建。
  * 不保存租约或伪造驱动状态，每个写操作最多执行一次，成功必须有独立回读。
  */
+pub(crate) mod cli;
 pub(crate) mod diagnostics;
 pub(crate) mod discovery;
 mod guard;
 mod identity;
+pub(crate) mod service;
 #[cfg(unix)]
 pub(crate) use identity::{desktop_dir, desktop_lock};
 mod inventory;
@@ -49,6 +51,10 @@ enum Request {
     #[serde(skip)]
     Security(security::Action),
     Status {},
+    SetUnattended {
+        id: String,
+        enabled: bool,
+    },
     ConfigureRoles {
         share: bool,
         connect: bool,
@@ -136,6 +142,7 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
     if !matches!(
         command,
         "STATUS"
+            | "SET_UNATTENDED"
             | "CONFIGURE_ROLES"
             | "PEER_VERSION"
             | "RECOVERY_LIST"
@@ -160,6 +167,7 @@ fn parse(command: &str, payload: Value) -> Result<Request> {
     let request: Request = serde_json::from_value(json!({"command":command,"payload":payload}))
         .map_err(|_| invalid())?;
     match &request {
+        Request::SetUnattended { id, .. } if !security::digest(id) => return Err(invalid()),
         Request::ConfigureRoles {
             share: false,
             connect: false,
@@ -402,7 +410,16 @@ fn dispatch(sys: &impl Backend, command: &str, payload: Value) -> Result<Value> 
         Request::RemoteList { host } => output(sys.discover(host)?),
         Request::PortList {} => output(ports(sys)?),
         Request::ExportDevice { id } => share(sys, id, true),
-        Request::UnexportDevice { id } => share(sys, id, false),
+        Request::UnexportDevice { id } => {
+            if service::serving() {
+                secure::unattended::forget(&id)?;
+            }
+            share(sys, id, false)
+        }
+        Request::SetUnattended { id, enabled } if service::serving() => {
+            secure::unattended::set(&id, enabled)
+        }
+        Request::SetUnattended { .. } => Err(fail("SERVICE_UNAVAILABLE", "请先启用后台系统服务。")),
         Request::Claim { host, id } => connect(sys, host, id),
         Request::Release { host, busid, port } => release(
             sys,

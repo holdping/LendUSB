@@ -18,7 +18,7 @@ pub(super) fn isolated() -> bool {
 
 /** 通过内核提供的系统目录定位 64 位系统工具，避免继承 PATH 或利用同名文件。 */
 #[cfg(windows)]
-fn system_directory() -> Option<std::path::PathBuf> {
+pub(super) fn system_directory() -> Option<std::path::PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     #[link(name = "kernel32")]
     extern "system" {

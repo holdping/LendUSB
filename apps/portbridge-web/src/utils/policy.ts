@@ -80,6 +80,8 @@ const ERROR_CODE_TEXT: Record<ControlErrorCode, string> = {
   DRIVER_BUSY: "本地驱动尚未释放设备",
   TRANSFER_FAILED: "单个 USB 传输请求失败",
   TRANSPORT_UNAVAILABLE: "当前网络传输路径不可用",
+  SERVICE_UNAVAILABLE: "后台系统服务暂未响应或无权访问",
+  VERSION_MISMATCH: "命令行、桌面与后台服务版本不一致",
   INTERNAL: "Agent 内部错误，请查看 detail_id"
 };
 

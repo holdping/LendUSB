@@ -251,6 +251,10 @@ pub(super) fn checks(sys: &impl Backend, host: Option<Ipv4Addr>) -> Vec<Value> {
 /** 只有桌面进程持有 UDP 服务，子进程单独执行诊断时不报告监听结论。 */
 pub(crate) fn append_discovery(result: &mut Value) {
     if let Some(rows) = result.as_array_mut() {
+        /* 服务已附上其自身监听结果，不能再追加未启动发现的桌面状态。 */
+        if rows.iter().any(|row| row["id"] == "discovery") {
+            return;
+        }
         rows.push(if discovery::listening() {
             row("discovery","局域网发现","ok","本机已监听 UDP 43240。若另一台电脑找不到本机，请检查专用网络权限，或手动输入地址。")
         } else {

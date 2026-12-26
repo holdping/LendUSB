@@ -75,6 +75,7 @@ Name: "connect"; Description: "接入另一台电脑的设备  ·  usbip-win2"; 
 Source: "Guard.ps1"; Flags: dontcopy
 Source: "InstallFirewall.ps1"; Flags: dontcopy
 Source: "{#AppFile}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#CliFile}"; DestDir: "{app}"; Flags: ignoreversion
 ; 所有角色均可离线查阅项目许可、完整依赖声明和源码获取方式。
 Source: "{#MitFile}"; DestDir: "{app}"; DestName: "LendUSB-MIT.txt"; Flags: ignoreversion
 Source: "{#NoticesFile}"; DestDir: "{app}"; Flags: ignoreversion
@@ -553,6 +554,7 @@ begin
   TempPath := ExpandConstant('{tmp}\');
   try
     VerifyFile('app', 'portbridge.exe', '{#AppHash}');
+    VerifyFile('cli', 'lendusb.exe', '{#CliHash}');
     { 自检与安装使用同一校验路径，组件选择不影响随包声明。 }
     VerifyFile('notices', 'NOTICES.txt', '{#NoticesHash}');
     if Checking then Log('PB:NOTICES:{#NoticesHash}');
@@ -614,6 +616,20 @@ begin
   end;
 end;
 
+{ 服务持有独立身份，卸载或覆盖前应显式移除登记，避免服务指向失效路径。 }
+function ServiceRegistered: Boolean;
+begin
+  Result := RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\LendUSB');
+end;
+
+{ 服务仍登记时阻止卸载，由管理员显式移除服务并保留授权库。 }
+function InitializeUninstall: Boolean;
+begin
+  Result := not ServiceRegistered;
+  if not Result then
+    SuppressibleMsgBox('请在管理员终端打开安装目录，运行 .\lendusb.exe service remove，再卸载。设备授权库将保留。', mbError, MB_OK, IDOK);
+end;
+
 { 失败和重试均回到安装向导，不留下覆盖错误提示的进度页。 }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
@@ -621,6 +637,10 @@ var
   RuntimeMissing: Boolean;
 begin
   if not Checking then begin
+    if ServiceRegistered then begin
+      Result := '请先在管理员终端的安装目录执行 .\lendusb.exe service remove，升级后可重新启用。';
+      Exit;
+    end;
     Result := RunningProblem(DesktopEvent);
     if Result <> '' then Exit;
   end;

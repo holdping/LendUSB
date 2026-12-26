@@ -19,6 +19,11 @@ export LC_ALL=C
 readelf -h "$bin" | grep -F "$machine" >/dev/null
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
+# 保持 CLI 与桌面版本一致。无头版本不得依赖 WebKit 或 GTK。
+cli="$(dirname "$bin")/lendusb"
+test "$("$cli" --version)" = "$version"
+install -Dm755 "$cli" "$stage/usr/bin/lendusb"
+strip --strip-unneeded "$stage/usr/bin/lendusb"
 install -Dm755 "$bin" "$stage/usr/bin/portbridge"
 strip --strip-unneeded "$stage/usr/bin/portbridge"
 install -Dm644 "$src/icons/128x128.png" "$stage/usr/share/icons/hicolor/128x128/apps/portbridge.png"
@@ -51,6 +56,14 @@ file=build/linux/lendusb_${revision}_${arch}.deb
 setup=build/linux/LendUSB-Setup-${revision}-${arch}.run
 dpkg-deb --root-owner-group --build "$stage" "$file"
 dpkg-deb --info "$file"
+# 无图形包沿用同一套限权代理、私有 USB/IP 工具和源代码声明。
+# 仅从打包暂存区移除桌面文件，不改动已生成的桌面 DEB。
+server=build/linux/lendusb-server_${revision}_${arch}.deb
+rm "$stage/usr/bin/portbridge" "$stage/usr/share/applications/portbridge.desktop" "$stage/usr/share/icons/hicolor/128x128/apps/portbridge.png"
+sed -i -e 's/^Package: portbridge$/Package: lendusb-server\nConflicts: portbridge/' \
+    -e 's/^Depends:.*/Depends: libc6 (>= 2.39), libudev1, python3 (>= 3.10), kmod, systemd/' \
+    -e 's/^Description:.*/Description: LendUSB headless service and command line/' "$stage/DEBIAN/control"
+dpkg-deb --root-owner-group --build "$stage" "$server"
 # 归档仅包含安装程序、完整 DEB 和内嵌校验信息。
 # 单独复制 .run 即可使用，无需并排存放其他文件。
 python3 -I - "$file" "$setup" "$arch" "$revision" <<'PY'
@@ -76,7 +89,7 @@ chmod 0755 "$setup"
 notes=packaging/desktop-notes.txt
 [[ "$(head -n 1 "$notes")" == "LendUSB $version "* && $(wc -c < "$notes") -le 8192 ]]
 cp "$notes" "$setup.notes.txt"
-for path in "$file" "$setup"; do
+for path in "$file" "$setup" "$server"; do
     name=$(basename "$path")
     (cd build/linux && sha256sum "$name" > "$name.sha256")
 done

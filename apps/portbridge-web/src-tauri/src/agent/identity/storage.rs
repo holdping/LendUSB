@@ -25,6 +25,12 @@ const MAX_SIZE: usize = 2 * 1024 * 1024;
 
 /** 不接受相对路径，拒绝因配置缺失而回落到当前程序目录。 */
 pub(super) fn directory() -> io::Result<PathBuf> {
+    /* SCM 不保证为服务设置用户环境变量，固定使用系统配置目录，避免继承交互账户路径。 */
+    if crate::agent::service::serving() {
+        return crate::agent::guard::system_directory()
+            .map(|system| system.join(r"config\systemprofile\AppData\Local\PortBridge\secure-v1"))
+            .ok_or_else(|| invalid(()));
+    }
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())

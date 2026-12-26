@@ -172,13 +172,7 @@ pub(in crate::agent::secure) fn configure(
         if t.key() != key || !s.saved.peers.contains_key(&t.peer) {
             return Err(unpaired());
         }
-        if !t.eligible() && (on_startup || on_online || auto || allow_relay) {
-            return Err(fail("UNSUPPORTED", "此设备请手动接入。"));
-        }
-        t.on_startup = on_startup;
-        t.on_online = on_online;
-        t.auto = auto;
-        t.allow_relay = allow_relay;
+        t.restore_preferences([on_startup, on_online, auto, allow_relay])?;
         Ok(())
     })?;
     {

@@ -126,15 +126,30 @@ describe("Live UX 辅助逻辑", () => {
     expect(transferErr.detailId).toBe("diag-101");
     expect(transferErr.actionHint).toContain("不要直接重试写入");
 
-    /* 只读枚举遇到 Linux USB 总线错误时不应误导为写入不确定 */
+    /* 只读枚举遇到 Linux USB 总线错误时不应误导为写入不确定，且不含 0.8.0 旧文案 */
     const readOnlyBusErr = describeControlError(
       new ControlPlaneError("TRANSPORT_UNAVAILABLE", true, "tauri-agent-3459f661", "无法读取 Linux USB 总线。"),
       { readOnly: true, source: "local" }
     );
     expect(readOnlyBusErr.actionHint).toContain("USB 总线");
     expect(readOnlyBusErr.actionHint).toContain("运行状态");
+    expect(readOnlyBusErr.actionHint).not.toContain("0.8.0");
     expect(readOnlyBusErr.actionHint).not.toContain("系统命令可能已经生效");
     expect(readOnlyBusErr.actionHint).not.toContain("不要直接重试写入");
+
+    const serviceDownErr = describeControlError(
+      new ControlPlaneError("SERVICE_UNAVAILABLE", true, "svc-1", "后台服务未响应"),
+      { readOnly: true, source: "local" }
+    );
+    expect(serviceDownErr.actionHint).toContain("运行状态");
+    expect(serviceDownErr.actionHint).toContain("权限");
+    expect(serviceDownErr.actionHint).not.toContain("系统命令可能已经生效");
+
+    const versionMismatchErr = describeControlError(
+      new ControlPlaneError("VERSION_MISMATCH", false, "svc-2", "版本不同")
+    );
+    expect(versionMismatchErr.actionHint).toContain("版本不一致");
+    expect(versionMismatchErr.actionHint).toContain("重启服务");
 
     const permErr = describeControlError(
       new ControlPlaneError("PERMISSION_DENIED", false, "diag-102", "权限不足")
@@ -314,5 +329,50 @@ describe("Live UX 辅助逻辑", () => {
 
     expect(staleShareHtml).toContain("正在重新读取设备状态");
     expect(staleShareHtml).not.toContain("没有检测到在线 USB 设备");
+  });
+
+  it("QuickStartView 共享提示根据服务模式退出策略同步文案，服务未确认运行不承诺退出语义", () => {
+    const runningHtml = renderToStaticMarkup(
+      createElement(QuickStartView, {
+        role: "share",
+        devices: [],
+        selectedId: "",
+        disabled: false,
+        status: BASE_STATUS,
+        address: "",
+        source: "",
+        noClient: "",
+        requireSecurity: true,
+        serviceExitPolicy: "service_running",
+        onSelect: vi.fn(),
+        onRequest: vi.fn(),
+        onAddress: vi.fn(),
+        onSearch: vi.fn()
+      })
+    );
+    expect(runningHtml).toContain("退出桌面不会中断共享");
+    expect(runningHtml).not.toContain("退出会结束加密隧道");
+
+    const indeterminateHtml = renderToStaticMarkup(
+      createElement(QuickStartView, {
+        role: "share",
+        devices: [],
+        selectedId: "",
+        disabled: false,
+        status: BASE_STATUS,
+        address: "",
+        source: "",
+        noClient: "",
+        requireSecurity: true,
+        serviceExitPolicy: "service_indeterminate",
+        onSelect: vi.fn(),
+        onRequest: vi.fn(),
+        onAddress: vi.fn(),
+        onSearch: vi.fn()
+      })
+    );
+    expect(indeterminateHtml).not.toContain("退出会结束加密隧道");
+    expect(indeterminateHtml).not.toContain("退出桌面不会中断共享");
+    expect(indeterminateHtml).toContain("以服务实际状态为准");
   });
 });

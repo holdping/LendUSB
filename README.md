@@ -6,7 +6,7 @@
     在局域网中直接连接，或通过自建中继借用异地 USB 设备。
   </p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.8.0--preview-2563eb?style=flat-square" alt="Version 0.8.0 Preview" />
+    <img src="https://img.shields.io/badge/version-0.9.0--preview-2563eb?style=flat-square" alt="Version 0.9.0 Preview" />
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0f766e?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/desktop-Tauri%202%20%2B%20Rust%20%2B%20React%2019-ea580c?style=flat-square" alt="Desktop Stack" />
     <img src="https://img.shields.io/badge/protocol-Protobuf%20v3%20%2B%20TLS%201.3-7c3aed?style=flat-square" alt="Protocol" />
@@ -35,7 +35,7 @@
 原生 USB/IP 协议默认通过明文 TCP 3240 暴露设备，缺少主机身份校验、设备级授权与端口隔离。LendUSB 在原生 USB/IP 驱动生态之上构建了**常驻安全 Agent、显式设备配对与审批流、TLS 1.3 加密隧道、用户态 Rust USB SDK 以及跨语言冻结控制面协议栈**，让你能够在两台局域网电脑之间更安全、可控地借用调试串口、开发板、手柄、打印机等 USB 设备。
 
 > [!NOTE]
-> **LendUSB 0.8.0 预览版**在「已接入设备」中提供统一设备中心。你可以按电脑查看设备，为收藏分别设置[启动接入、上线接入和断线恢复](docs/api/desktop-0.8.md)，也可以测试[自建中继](docs/api/desktop-0.7.md)。新增自动接入选项默认关闭。Windows 与 WSL Ubuntu 已双向验证直连和 Docker 中继下的模拟设备描述符读取。两地 NAT、物理 USB、独立 Linux 系统服务及 Apple Silicon 真机仍待验收。
+> **LendUSB 0.9.0 预览版**新增可选的[后台系统服务、命令行与无桌面部署](docs/api/desktop-0.9.md)。在「运行状态」查看服务并选择自动共享的设备。默认沿用桌面模式，[自动接入](docs/api/desktop-0.8.md)和设备授权单独设置。系统开机、硬件拔插及长时间稳定性仍需[实机验收](docs/verification/desktop-0.9.md)。
 
 ## 界面预览
 
@@ -142,25 +142,25 @@ flowchart LR
 
 在两台 Windows 电脑上以管理员身份运行安装器，按本机用途选择角色。两版沿用相同的升级和卸载记录。
 
-- **在线标准版** `LendUSB-Setup-0.8.0-x64.exe`（同内容入口 `LendUSB-Setup-x64.exe`）按需联网获取原厂组件。
-- **离线完整版** `LendUSB-Setup-0.8.0-x64-Offline.exe` 内置两端驱动安装程序与 WebView2 x64 完整运行时。目前仅供本地验收，授权和断网实装尚待核实。
+- **在线标准版** `LendUSB-Setup-0.9.0-x64.exe`（同内容入口 `LendUSB-Setup-x64.exe`）按需联网获取原厂组件。
+- **离线完整版** `LendUSB-Setup-0.9.0-x64-Offline.exe` 内置两端驱动安装程序与 WebView2 x64 完整运行时。目前仅供本地验收，授权和断网实装尚待核实。
 
 - 共享端自动安装 `usbipd-win` 并配置外部 TCP `3240` 端口隔离。
 - 接入端自动安装 `usbip-win2` 虚拟 USB 驱动及运行库。
 - 详细安装与升级说明参阅 [Windows 安装包](docs/integration/windows-installer.md) 与 [安全安装与端口隔离](docs/integration/windows-secure-install.md)。
 
 > [!IMPORTANT]
-> 升级已有 Windows 版本（含旧名 PortBridge）前，请先断开连接、停止共享并右键系统托盘选择「退出 LendUSB」（旧版为「退出 PortBridge」）。
+> 升级已有 Windows 版本（含旧名 PortBridge）前，请先断开连接、停止共享并右键系统托盘选择「退出 LendUSB」（旧版为「退出 PortBridge」）。 Windows 服务仅支持默认安装目录，启用后须重新配对。已启用该服务的电脑请在安装目录用管理员终端执行 `.\lendusb.exe service remove`，升级后再重新启用。
 
 #### Ubuntu 24.04（amd64 / arm64）
 
-下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令（arm64 替换为 `LendUSB-Setup-0.8.0-2-arm64.run`），授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
+下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令（arm64 替换为 `LendUSB-Setup-0.9.0-2-arm64.run`），授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
 
 ```bash
-python3 -I ./LendUSB-Setup-0.8.0-2-amd64.run --role both
+python3 -I ./LendUSB-Setup-0.9.0-2-amd64.run --role both
 ```
 
-安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB（`lendusb_0.8.0-2_amd64.deb` / `lendusb_0.8.0-2_arm64.deb`）时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
+安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB（`lendusb_0.9.0-2_amd64.deb` / `lendusb_0.9.0-2_arm64.deb`）时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
 
 ### 2. 双机配对与共享（4 步完成）
 

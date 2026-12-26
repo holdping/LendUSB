@@ -14,6 +14,7 @@ Set-StrictMode -Version Latest
 
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $web = Join-Path $root 'apps\portbridge-web'
+$cli = Join-Path $web 'src-tauri\target\release\lendusb.exe'
 $app = Join-Path $web 'src-tauri\target\release\portbridge.exe'
 $build = Join-Path $root 'build\windows'
 $full = $Edition -eq 'Offline'
@@ -78,9 +79,13 @@ if (-not $UseExistingApp) {
     try {
         npm.cmd run tauri:build -- --no-bundle
         if ($LASTEXITCODE -ne 0) { throw 'Tauri build failed' }
+        <# 独立生成 CLI。桌面构建器不保证构建附加二进制。 #>
+        cargo build --locked --release --features tauri/custom-protocol --manifest-path src-tauri/Cargo.toml --bin lendusb
+        if ($LASTEXITCODE -ne 0) { throw 'CLI build failed' }
     } finally { Pop-Location }
 }
 Assert-X64App $app
+Assert-X64App $cli
 $version = (Get-Item -LiteralPath $app).VersionInfo.FileVersion.Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid version: $version" }
 <# 在下载或执行原厂工具前验证发行边界。仅允许使用锁定地址，不接受镜像覆盖。 #>
@@ -146,6 +151,9 @@ Assert-Package $iscc ([pscustomobject]@{
   标准版只传固定下载地址。离线版只传三个已验签的文件路径，永不回退下载。
 #>
 $defines = @('/Qp',"/O$output","/DAppVersion=$version","/DAppFile=$app",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
+<# 安装前同时校验 CLI 版本和嵌入文件摘要。 #>
+if ((& $cli --version) -ne $version -or $LASTEXITCODE -ne 0) { throw 'CLI version mismatch' }
+$defines += @("/DCliFile=$cli",("/DCliHash=" + (Get-FileHash -LiteralPath $cli).Hash))
 $base = 'LendUSB-Setup-x64'
 if ($full) {
     $base = "LendUSB-Setup-$version-x64-Offline"

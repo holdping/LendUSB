@@ -43,7 +43,7 @@ def check_installer(script, specs):
     if (set(directives) - allowed or directives.count(include) != 1
             or f"#ifdef OfflineFull\n{include}\n#endif" not in script):
         raise ValueError("只允许构建命令指定版本，额外安装文件必须受离线编译条件限制")
-    allowed = {"Guard.ps1", "InstallFirewall.ps1", "{#AppFile}", "{#MitFile}", "{#NoticesFile}"}
+    allowed = {"Guard.ps1", "InstallFirewall.ps1", "{#AppFile}", "{#CliFile}", "{#MitFile}", "{#NoticesFile}"}
     sources = []
     section = ""
     for line in script.splitlines():

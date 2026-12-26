@@ -35,6 +35,19 @@ pub(super) struct Target {
 }
 
 impl Target {
+    /** 备份只携带显式开关，不含对端的连接信息。 */
+    pub(super) fn preferences(&self) -> [bool; 4] {
+        [self.on_startup, self.on_online, self.auto, self.allow_relay]
+    }
+
+    /** 配置恢复与交互式设置复用相同的类型限制。 */
+    pub(super) fn restore_preferences(&mut self, prefs: [bool; 4]) -> Result<()> {
+        if !self.eligible() && prefs.iter().any(|v| *v) {
+            return Err(fail("UNSUPPORTED", "此设备请手动接入。"));
+        }
+        [self.on_startup, self.on_online, self.auto, self.allow_relay] = prefs;
+        Ok(())
+    }
     /** 仅由认证和导入成功的原生条目构造，不接受前端提供的名字与硬件型号。 */
     pub fn from_device(peer: &str, d: &Device) -> Self {
         Self {

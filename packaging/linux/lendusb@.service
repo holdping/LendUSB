@@ -1,0 +1,26 @@
+# 实例参数为授权用户 UID，服务与桌面共享其私有身份目录。
+# 安装软件包时只注册模板，用户明确启用后才提供开机共享。
+[Unit]
+Description=LendUSB background agent for UID %i
+After=network.target portbridge-driver.socket portbridge-import.socket
+ConditionPathExists=/usr/bin/lendusb
+RequiresMountsFor=/home
+
+[Service]
+Type=simple
+User=%i
+ExecStart=/usr/bin/env /usr/bin/lendusb serve
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

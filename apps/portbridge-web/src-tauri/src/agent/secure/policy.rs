@@ -36,6 +36,9 @@ pub(super) struct Saved {
     /** 旧版状态不含收藏，默认空集合，受原有 DPAPI 保护。 */
     #[serde(default)]
     pub favorites: BTreeMap<String, center::Target>,
+    /** 旧版身份库升级默认没有无人值守规则。 */
+    #[serde(default)]
+    pub unattended: BTreeMap<String, super::unattended::Rule>,
     #[serde(default)]
     pub relay: Option<relay::Config>,
     pub peers: BTreeMap<String, Peer>,

@@ -406,6 +406,23 @@ fn write_covers_monitor_and_confirmation() {
 
 /** 无会话状态的读取使用独立阻塞线程，保留网关读锁、参数白名单和工具超时。 */
 pub(crate) fn call(command: String, payload: Value) -> Result<Value> {
+    if let Some(result) = super::service::route(&command, &payload) {
+        return result;
+    }
+    if super::service::managed() {
+        parse(&command, payload.clone())?;
+        if command == "CONFIGURE_ROLES" {
+            return dispatch(&Native, &command, payload);
+        }
+        if command == "SET_AUTOSTART" {
+            return super::secure::desktop_startup(payload["enabled"].as_bool());
+        }
+        let mut result = super::service::rpc(&command, payload)?;
+        if command == "SECURITY_STATUS" {
+            result["autostart"] = super::secure::desktop_startup(None).unwrap_or(false.into());
+        }
+        return Ok(result);
+    }
     let frame = Envelope { command, payload };
     let bytes = serde_json::to_vec(&frame).map_err(|_| failed())?;
     if bytes.len() > LIMIT {
@@ -446,12 +463,13 @@ fn driver_slot(lock: &Mutex<()>) -> Result<std::sync::MutexGuard<'_, ()>> {
 }
 
 /** 监控端口枚举与设备变更互斥，查询发现和渲染无需持有监控锁。 */
-fn handle(raw: &[u8]) -> Result<Value> {
+pub(super) fn handle(raw: &[u8]) -> Result<Value> {
     let req: Envelope = serde_json::from_slice(raw)
         .map_err(|_| fail("INVALID_ARGUMENT", "无法读取本地 IPC 请求。"))?;
     let _guard = if matches!(
         req.command.as_str(),
         "CLAIM"
+            | "SET_UNATTENDED"
             | "CONFIGURE_ROLES"
             | "RESUME_CLAIM"
             | "RELEASE"

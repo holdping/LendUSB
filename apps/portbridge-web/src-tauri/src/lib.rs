@@ -6,6 +6,10 @@
  * 3. 与 docs/api/control-plane-v0.md 对齐错误码与 detail_id 返回结构。
  */
 mod agent;
+/** 独立命令行入口，仅使用本机服务，无需创建 Tauri 窗口。 */
+pub fn cli() -> i32 {
+    agent::cli::main()
+}
 /** 开发者使用的同步用户态接口，不注册 WebView 命令。 */
 pub use agent::sdk;
 mod tray;
@@ -88,11 +92,10 @@ fn with_device_access<T>(
 ) -> Result<T, IpcErrorPayload> {
     let busy = || agent::fail("DRIVER_BUSY", "本地 Agent 正在执行其他操作，请稍后刷新。");
     let _slot = match command {
-        "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST" | "PEER_VERSION"
-        | "DEVICE_CENTER" | "FAVORITE_RESOLVE" | "RECOVERY_LIST" | "DISMISS_RECOVERY"
-        | "SECURITY_STATUS" | "RELAY_STATUS" | "PEER_PROBE" | "CHECK_APPROVAL" => {
-            READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok())
-        }
+        "SERVICE_STATUS" | "DEVICE_LIST" | "PORT_LIST" | "STATUS" | "REMOTE_LIST"
+        | "PEER_VERSION" | "DEVICE_CENTER" | "FAVORITE_RESOLVE" | "RECOVERY_LIST"
+        | "DISMISS_RECOVERY" | "SECURITY_STATUS" | "RELAY_STATUS" | "PEER_PROBE"
+        | "CHECK_APPROVAL" => READ_SLOTS.iter().find_map(|slot| slot.try_lock().ok()),
         "DISCOVER_HOSTS" => DISCOVERY_LOCK.try_lock().ok(),
         "DIAGNOSE" | "EXPORT_DIAGNOSTICS" => DIAGNOSTIC_LOCK.try_lock().ok(),
         _ => {
@@ -274,6 +277,11 @@ fn configure_native_vibrancy(window: &tauri::WebviewWindow) {
 /** 启动 Tauri v2 桌面应用运行时 */
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(windows)]
+    if std::env::args().nth(1).as_deref() == Some("--lendusb-service") {
+        agent::service::dispatcher();
+        return;
+    }
     /* 同一程序的私有管道入口必须先于 Tauri 初始化，避免弹出第二个窗口。 */
     if let Some(arg @ ("--usbbridge-agent" | "--usbbridge-agent-resident")) = std::env::args_os()
         .nth(1)
@@ -290,7 +298,9 @@ pub fn run() {
     }
     let builder = tauri::Builder::default()
         .setup(move |app| {
-            agent::discovery::start();
+            if !agent::service::managed() {
+                agent::discovery::start();
+            }
             /* 登录后隐藏的 WebView 不执行前台轮询。由原生端独立启动常驻服务和监听器。 */
             tauri::async_runtime::spawn_blocking(|| {
                 let _ = agent::call("SECURITY_STATUS".into(), serde_json::json!({}));

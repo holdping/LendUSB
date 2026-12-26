@@ -78,6 +78,7 @@ flowchart LR
 | `0.6.0` | [跨平台桌面接口](api/desktop-0.6.md) | PB-LAN3 发现、平台/架构识别、Linux `CONFIGURE_ROLES` 与 macOS SDK 模式 |
 | `0.7.0` | [远程电脑与自建中继](api/desktop-0.7.md) | 远程邀请、连接路径、设备授权与中继部署 |
 | `0.8.0` | [设备自动接入与诊断](api/desktop-0.8.md) | 收藏触发条件、取消尝试、路径选择、中继测试与本地更新检查 |
+| `0.9.0` | [后台服务与命令行](api/desktop-0.9.md) | 服务管理、自动共享、无桌面部署和退出码 |
 
 ### 控制面协议与底层适配器
 
@@ -112,6 +113,7 @@ flowchart LR
 
 | 文档 | 内容摘要 |
 | --- | --- |
+| [LendUSB 0.9.0 候选包验收](verification/desktop-0.9.md) | 无桌面实例、系统服务边界、隔离容器和真实窗口复测 |
 | [LendUSB 0.8.0 候选包验收](verification/desktop-0.8.md) | 自动接入、Windows Agent、Ubuntu 实际窗口、故障回归和待验收范围 |
 | [LendUSB 0.6.0 桌面验收记录](verification/desktop-0.6.md) | Windows/Ubuntu 模拟互通、包校验摘要、复现命令与实机放行清单 |
 | [LendUSB 许可证清单与源码交付检查](verification/licenses.md) | 离线许可清单生成/检查/导出、MPL-2.0 与上游补齐依据、外部源码归档审计与边界 |
@@ -124,6 +126,7 @@ flowchart LR
 
 | 文档 | 覆盖问题 |
 | --- | --- |
+| [后台服务运行模式与停机恢复排查](troubleshooting/service-0.9.md) | 独立服务、冷启动不可达、权限与真实发现状态 |
 | [中继续期和 USB 延迟采样](troubleshooting/relay-0.7.md) | 登记间歇超时、审批时切换路径、延迟偏高或缺失 |
 | [Linux 端口枚举与常驻窗口故障复现](troubleshooting/desktop-linux-0.6.md) | Linux 0.6 端口 0 归属、系统角色与常驻会话排障 |
 | [Windows 0.5 断开、重连与端口竞态](troubleshooting/windows-recovery-0.5.md) | 断网恢复、主动断开边界与虚拟端口状态竞态 |

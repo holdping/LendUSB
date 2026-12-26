@@ -253,6 +253,29 @@ describe("SecurityView 三个子视图", () => {
     expect(html).toContain("登录自启");
   });
 
+  it("设置视图退出说明随服务状态变化，服务未运行时不承诺退出语义", () => {
+    const runningHtml = renderToStaticMarkup(
+      createElement(SecurityView, {
+        ...baseProps,
+        section: "settings",
+        serviceExitPolicy: "service_running"
+      })
+    );
+    expect(runningHtml).toContain("退出桌面不会中断共享");
+    expect(runningHtml).not.toContain("退出会结束加密隧道");
+
+    const indeterminateHtml = renderToStaticMarkup(
+      createElement(SecurityView, {
+        ...baseProps,
+        section: "settings",
+        serviceExitPolicy: "service_indeterminate"
+      })
+    );
+    expect(indeterminateHtml).not.toContain("退出会结束加密隧道");
+    expect(indeterminateHtml).not.toContain("退出桌面不会中断共享");
+    expect(indeterminateHtml).toContain("以服务实际状态为准");
+  });
+
   it("仅 USB 接入审批时不显示配对码文案，并分别显示真实倒计时与批准后 60 秒期", () => {
     const now = 1_000_000;
     const onlyApprovalHtml = renderToStaticMarkup(

@@ -204,9 +204,8 @@ html.is-tauri-macos .sidebar {
   min-height: var(--toolbar-height);
   padding: 8px var(--page-gutter);
   border-bottom: 1px solid var(--border-hairline);
-  background-color: var(--bg-toolbar);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
-  backdrop-filter: blur(22px) saturate(150%);
+  /* 滚动顶栏使用实底背景，避免在 Linux WebKitGTK 下与正文文字叠加透底。 */
+  background-color: var(--bg-surface-solid);
   position: sticky;
   top: 0;
   z-index: 20;
@@ -1424,8 +1423,13 @@ table.data-table {
 }
 
 .live-app .policy-row > span {
+  min-width: 0;
+  max-width: 100%;
   text-align: right;
+  /* 覆盖 .mono 的 white-space: nowrap，确保状态页长端点在宽窄屏都可换行。 */
+  white-space: normal;
   overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .live-app .surface-section > p,
@@ -1896,7 +1900,7 @@ table.data-table {
 .v2-sync-slot {
   padding: 8px var(--page-gutter);
   border-bottom: 1px solid var(--border-hairline);
-  background-color: var(--bg-toolbar);
+  background-color: var(--bg-surface-solid);
 }
 
 .v2-slot-section {
@@ -2075,6 +2079,22 @@ table.data-table {
 
   .topbar {
     flex-wrap: wrap;
+  }
+
+  .live-app .policy-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .live-app .policy-row > span,
+  .live-app .policy-row .status-ip-list {
+    width: 100%;
+    max-width: 100%;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   .devices-layout,

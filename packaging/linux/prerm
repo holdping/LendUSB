@@ -3,6 +3,11 @@
 # 不卸载内核模块、不解绑设备、不停止其他 USB 服务。
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    # 仅移除本包注册的数字 UID 实例。用户身份和审批数据库保留。
+    for file in /etc/systemd/system/multi-user.target.wants/lendusb@*.service; do
+        if [ -L "$file" ]; then systemctl disable --now "${file##*/}"; fi
+    done
+    systemctl stop 'lendusb@*.service' || true
     systemctl disable --now portbridge-driver.socket portbridge-import.socket || true
     systemctl stop 'portbridge-driver@*.service' 'portbridge-import@*.service' || true
 fi

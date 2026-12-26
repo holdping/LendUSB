@@ -89,7 +89,7 @@ function Test-InstallerChoice([string]$Tasks, [string]$Expected, [string]$Direct
     if ($content.Contains($unexpected)) { throw 'Installer edition mismatch' }
     if (-not $content.Contains("PB:NOTICES:$noticeHash")) { throw 'Embedded notice mismatch' }
     if ($content.Contains('PB:DOWNLOAD:')) { throw 'Read-only preflight tried to download a package' }
-    foreach ($needle in @('PB:HASH:app','PB:HASH:guard','PB:HASH:firewall','PB:HASH:notices','PB:HASH:mit',
+    foreach ($needle in @('PB:HASH:app','PB:HASH:cli','PB:HASH:guard','PB:HASH:firewall','PB:HASH:notices','PB:HASH:mit',
                           'PB:PATH:OK', 'PB:SHAREPATH:OK', 'PB:DECISIONS:OK', 'PB:RECOVERY:OK', 'PB:PROGRESS:OK', 'PB:PLAN:', "PB:CHECK:OK:$Expected")) {
         if (-not $content.Contains($needle)) { throw "Missing $needle in $log" }
     }

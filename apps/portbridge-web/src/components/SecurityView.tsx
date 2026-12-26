@@ -24,6 +24,7 @@ import {
   resolveSecurityDeviceSubLabel,
   toRiskProbeDevice
 } from "../utils/securityUx";
+import { getServiceExitSummary, type ServiceExitPolicy } from "../utils/serviceUx";
 import { CheckIcon, CopyIcon } from "./Icons";
 import "../styles/security.css";
 
@@ -539,6 +540,8 @@ export interface SecurityViewProps {
   formatHostLabel?: (host: string) => string;
   /** 0.7.0 挂载于「安全管理 → 设置」的中继服务与跨网邀请面板插槽。 */
   relaySettingsSlot?: ReactNode;
+  /** 0.9.0 后台系统服务退出语义，与侧栏及共享页保持一致。 */
+  serviceExitPolicy?: ServiceExitPolicy;
 }
 
 /** 渲染「安全管理」主视图（可信电脑 / 连接记录 / 设置）。 */
@@ -566,7 +569,8 @@ export function SecurityView({
   onToggleAutostart,
   onCopyFingerprint,
   formatHostLabel = (host) => host,
-  relaySettingsSlot
+  relaySettingsSlot,
+  serviceExitPolicy = "desktop"
 }: SecurityViewProps) {
   if (!status) {
     return (
@@ -1139,7 +1143,7 @@ export function SecurityView({
 
           <div className="notice-box notice-info">
             <strong className="notice-title">退出说明</strong>
-            <span>退出会结束加密隧道；暂停不会撤销已有系统绑定，如需恢复连接请重新打开 LendUSB。</span>
+            <span>{getServiceExitSummary(serviceExitPolicy, "security")}</span>
           </div>
         </section>
         </>

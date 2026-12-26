@@ -1,0 +1,51 @@
+# NAS 上的可选前台部署。宿主机负责授权和驱动，容器不能加载模块或直接写设备。
+# 状态目录固定为已授权的普通账户，禁止与同一账户的 systemd 实例并发。
+name: lendusb
+services:
+  agent:
+    image: ubuntu:24.04
+    network_mode: host
+    restart: unless-stopped
+    user: "${LENDUSB_UID:?set non-root UID}:${LENDUSB_GID:?set GID}"
+    command: ["/usr/bin/lendusb", "serve"]
+    environment:
+      HOME: /home/agent
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    volumes:
+      - type: bind
+        source: /usr/bin/lendusb
+        target: /usr/bin/lendusb
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${LENDUSB_STATE:?set absolute path to private state directory}
+        target: /home/agent/.portbridge
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /etc/portbridge/roles
+        target: /etc/portbridge/roles
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/portbridge-driver.sock
+        target: /run/portbridge-driver.sock
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /run/portbridge-import.sock
+        target: /run/portbridge-import.sock
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "/usr/bin/lendusb", "status", "--json"]
+      interval: 30s
+      timeout: 15s
+      retries: 3

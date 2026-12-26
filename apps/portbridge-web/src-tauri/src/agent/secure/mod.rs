@@ -38,6 +38,7 @@ pub mod sdk;
 mod server;
 #[cfg(test)]
 mod tests;
+pub(in crate::agent) mod unattended;
 #[path = "../../../../../../relay/src/wire.rs"]
 mod wire;
 use policy::{Access, State};
@@ -208,15 +209,16 @@ impl Service {
                 _owner: owner,
             });
         }
-        {
-            let _entered = runtime.enter();
-            relay::start(&hub);
-            center::startup(&hub);
-        }
         let mut first = runtime
             .block_on(TcpListener::bind((Ipv4Addr::UNSPECIFIED, PORT)))
             .ok();
         hub.lock().listening = first.is_some();
+        /* 后台实例未取得独占监听前不能启动自动接入或中继任务。 */
+        if first.is_some() || !super::service::serving() {
+            let _entered = runtime.enter();
+            relay::start(&hub);
+            center::startup(&hub);
+        }
         hub.set_guard(guard::isolated());
         let srv = hub.clone();
         runtime.spawn(async move {
@@ -451,3 +453,12 @@ pub(super) fn list(host: Ipv4Addr) -> Result<Vec<Device>> {
 }
 pub(super) use bridge::connect;
 pub(super) use center::{cancel_recovery, poll_automation, recover};
+
+/** 在受管模式也只操作当前桌面用户的自启动项，禁止写服务账户的登录配置。 */
+pub(super) fn desktop_startup(change: Option<bool>) -> Result<Value> {
+    let actual = startup(change)?;
+    if change.is_some_and(|wanted| wanted != actual) {
+        return Err(unavailable());
+    }
+    Ok(json!(actual))
+}

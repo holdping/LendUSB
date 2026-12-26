@@ -17,6 +17,17 @@ trap 'rm -rf -- "$stage"' EXIT
 app=./build/linux/$name
 dpkg-deb -R "$app" "$stage"
 systemd-analyze verify "$stage"/lib/systemd/system/*
+# 无头包使用完全相同的协议二进制、受限驱动代理和来源声明。
+server=lendusb-server_${revision}_${arch}.deb
+(cd build/linux && sha256sum -c "$server.sha256")
+dpkg-deb -x "build/linux/$server" "$stage/headless"
+test ! -e "$stage/headless/usr/bin/portbridge"
+test -f "$stage/headless/lib/systemd/system/lendusb@.service"
+cmp "$stage/headless/usr/bin/lendusb" "$stage/usr/bin/lendusb"
+test "$("$stage/usr/bin/lendusb" version)" = "$version"
+bash packaging/linux/check-bundle.sh "build/linux/$server" "$stage/headless"
+ldd "$stage/headless/usr/bin/lendusb" > "$stage/headless-libs"
+if grep -Ei 'not found|webkit|gtk|libX11' "$stage/headless-libs"; then exit 1; fi
 for s in "$stage"/DEBIAN/{postinst,prerm,postrm}; do sh -n "$s"; done
 test -x "$stage/usr/lib/portbridge/configure"
 test -f "$stage/usr/lib/portbridge/driver.py"

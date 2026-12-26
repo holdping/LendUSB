@@ -282,12 +282,20 @@ export function describeControlError(
       case "DEVICE_GONE":
         actionHint = "设备身份、连接状态或虚拟端口归属已变化。请点击「立即刷新」并重新确认目标设备。";
         break;
+      case "SERVICE_UNAVAILABLE":
+        actionHint = options?.readOnly
+          ? "后台系统服务暂未响应或无权访问（本次仅执行只读查询，未改动任何设备，也不代表规则已删除）。请前往「运行状态」检查服务状态、账户权限和版本。"
+          : "后台系统服务当前未响应或无权访问。请先前往「运行状态」核对服务真实状态、账户权限和版本，不要直接重试写入。";
+        break;
+      case "VERSION_MISMATCH":
+        actionHint = "命令行、桌面与后台服务版本不一致，请更新所有组件并重启服务后再试。";
+        break;
       case "TRANSFER_FAILED":
       case "TRANSPORT_UNAVAILABLE":
         if (options?.readOnly) {
           if (options.source === "local" || reason.message.includes("USB 总线")) {
             actionHint =
-              "未能读取本机 USB 总线（本次仅执行只读枚举，未改动任何设备）。请检查 USB 设备、系统总线与所需组件是否就绪，也可前往「运行状态」运行一键诊断排查；Linux 0.8.0 集成安装包请确认运行环境提供 USB 总线。";
+              "未能读取本机 USB 总线（本次仅执行只读枚举，未改动任何设备）。请检查 USB 设备、系统总线与所需组件是否就绪，也可前往「运行状态」运行一键诊断排查。";
           } else if (options.source === "ports") {
             actionHint =
               "未能读取已接入端口（本次仅执行只读查询，未改动任何设备）。请前往「运行状态」检查驱动与服务后再点击「立即刷新」。";

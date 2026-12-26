@@ -2726,5 +2726,557 @@ const assert = require("node:assert/strict");
     assert.deepEqual(v8NoBusErrors, []);
     await v8NoBusPage.close();
     console.log("PASS v0.8.0 Linux no-USB-bus regression: Agent connected, read-only hint, center keeps healthy sources");
+
+    /* =====================================================================
+     * 0.9.0 后台系统服务与无人值守自动共享受控 IPC 回归
+     * 覆盖：Windows 未安装管理员命令引导、Linux 普通用户命令引导、
+     * 已安装但停止态（可打开页面、不误导规则已删除、启动服务）、
+     * 运行中服务模式（退出不中断提示、确认开启/关闭规则、blocked 禁用、
+     * 重启/停止二次确认）、900×620 / 390×844 / 深色零溢出、旧版 UNSUPPORTED 静默回退。
+     * ===================================================================== */
+    const snapV9 = async (pg, name) => {
+      if (!process.env.PB_SCREENSHOTS) return;
+      await pg.waitForTimeout(220);
+      await pg.screenshot({ path: path.join(process.env.PB_SCREENSHOTS, `qa-v90-${name}.png`), fullPage: true });
+    };
+
+    const v9Page = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v9Errors = [];
+    v9Page.setDefaultTimeout(8500);
+    v9Page.on("pageerror", e => { v9Errors.push(e.message); console.log(e.message); });
+    await v9Page.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v9Page.addInitScript(() => {
+      const ID_RULE = "a".repeat(64);
+      const ID_CAND = "b".repeat(64);
+      const ID_BLOCK = "c".repeat(64);
+      const state = {
+        mode: "uninstalled",
+        running: false,
+        managed: false,
+        autoStart: false,
+        reasonText: "",
+        rules: [
+          { id: ID_RULE, busid: "7-2", vidPid: "1a86:55d3", name: "ESP32-S3 Serial", state: "shared", reason: "" }
+        ],
+        candidates: [
+          { id: ID_CAND, busid: "3-1", vidPid: "045e:028e", name: "Xbox 360 Controller", state: "available", reason: "" },
+          { id: ID_BLOCK, busid: "4-1", vidPid: "0781:5581", name: "SanDisk USB 大容量存储", state: "blocked", reason: "存储设备不支持无人值守自动共享" }
+        ]
+      };
+      window.v9State = state;
+      window.v9Calls = [];
+      /** 每次按当前安装和运行状态生成快照，防止测试用例通过共享数组绕过服务回读。 */
+      const buildSnap = () => {
+        if (state.mode === "uninstalled") {
+          return {
+            supported: true, installed: false, running: false, managed: false, autoStart: false,
+            version: "", reason: "", rules: [], candidates: []
+          };
+        }
+        return {
+          supported: true, installed: true, running: state.running, managed: state.managed,
+          autoStart: state.autoStart, version: "0.9.0",
+          reason: state.running ? "" : state.reasonText,
+          rules: state.running ? state.rules.map(r => ({ ...r })) : [],
+          candidates: state.running ? state.candidates.map(c => ({ ...c })) : []
+        };
+      };
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          if (state.mode === "installed" && !state.running) {
+            throw {
+              code: "SERVICE_UNAVAILABLE",
+              message: state.reasonText || "后台服务已停止",
+              retryable: true,
+              detailId: "v9-stopped"
+            };
+          }
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.9.0",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v9-mock"
+          };
+        }
+        const { command, payload } = args;
+        window.v9Calls.push({ command, payload });
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER": return { favorites: [], sessions: [] };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: null, registered: false, inviteExpiresAtMs: null, computers: [] };
+          case "DIAGNOSE":
+            return [{ id: "network", label: "局域网", state: "ok", detail: "检测到 1 个私网 IPv4 地址。" }];
+          case "SERVICE_STATUS":
+            return buildSnap();
+          case "SERVICE_CONTROL":
+            if (payload.action === "start" || payload.action === "restart") {
+              state.running = true;
+              state.managed = true;
+            } else if (payload.action === "stop") {
+              state.running = false;
+              state.managed = false;
+            }
+            return buildSnap();
+          case "SET_UNATTENDED":
+            if (payload.enabled) {
+              const cand = state.candidates.find(c => c.id === payload.id);
+              if (cand) {
+                state.candidates = state.candidates.filter(c => c.id !== payload.id);
+                state.rules.push({ ...cand, state: "shared", reason: "" });
+              }
+            } else {
+              const rule = state.rules.find(r => r.id === payload.id);
+              if (rule) {
+                state.rules = state.rules.filter(r => r.id !== payload.id);
+                state.candidates.unshift({ ...rule, state: "available", reason: "" });
+              }
+            }
+            return buildSnap();
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "v9" };
+        }
+      }};
+    });
+    await v9Page.goto("http://portbridge.test/");
+    await v9Page.locator(".nav-item").nth(4).click();
+    await v9Page.locator(".pbsv-panel").waitFor();
+
+    /* 1. Windows 未安装引导 */
+    const winInstallText = await v9Page.locator(".pbsv-panel").innerText();
+    assert.match(winInstallText, /\.\\lendusb\.exe service install/);
+    assert.match(winInstallText, /完整退出桌面/);
+    assert.match(winInstallText, /重新配对/);
+    assert.match(winInstallText, /管理员/);
+    assert.match(winInstallText, /下方命令/);
+    assert.doesNotMatch(winInstallText, /上方命令/);
+    await snapV9(v9Page, "win-uninstalled");
+
+    /* 2. 已安装但明确停止态：仍可打开页面、不误导规则已删除，可启动服务并同步 Agent 状态 */
+    await v9Page.evaluate(() => {
+      window.v9State.mode = "installed";
+      window.v9State.running = false;
+      window.v9State.managed = true;
+      window.v9State.autoStart = true;
+      window.v9State.reasonText = "";
+    });
+    await v9Page.getByRole("button", { name: "刷新服务状态" }).click();
+    await v9Page.waitForFunction(() => document.querySelector(".pbsv-panel")?.innerText.includes("已停止"));
+    assert.match(await v9Page.locator(".pbsv-panel").innerText(), /不代表已配置的自动共享规则被删除/);
+    await snapV9(v9Page, "stopped");
+
+    await v9Page.getByRole("button", { name: "启动服务" }).click();
+    await v9Page.waitForFunction(() => document.querySelector(".pbsv-panel")?.innerText.includes("运行中"));
+    await v9Page.waitForFunction(() => document.querySelector(".sidebar-footer")?.innerText.includes("本地 Agent 已连接"));
+    assert.match(await v9Page.locator(".sidebar-footer").innerText(), /服务模式：退出不中断共享/);
+
+    /* 3. 开启自动共享（确认框）、blocked 禁用、关闭自动共享 */
+    const blockBtn = v9Page.locator(".pbsv-row").filter({ hasText: "SanDisk USB 大容量存储" }).getByRole("button", { name: "开启自动共享" });
+    assert.equal(await blockBtn.isDisabled(), true);
+    await v9Page.locator(".pbsv-row").filter({ hasText: "Xbox 360 Controller" }).getByRole("button", { name: "开启自动共享" }).click();
+    await v9Page.locator("dialog[open]").waitFor();
+    assert.match(await v9Page.locator("dialog[open]").innerText(), /不会自动批准新连接/);
+    await v9Page.locator("dialog[open]").getByRole("button", { name: "开启自动共享" }).click();
+    await v9Page.waitForFunction(() => document.querySelector('[aria-label="已配置的自动共享规则"]')?.innerText.includes("Xbox 360 Controller"));
+    await snapV9(v9Page, "running-managed");
+
+    /* 900x620、390x844 与深色主题零横向溢出 */
+    for (const [width, height] of [[900, 620], [390, 844]]) {
+      await v9Page.setViewportSize({ width, height });
+      await v9Page.waitForTimeout(220);
+      assert(await v9Page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await snapV9(v9Page, String(width));
+    }
+    await v9Page.setViewportSize({ width: 1220, height: 760 });
+    await v9Page.locator(".topbar-right button").first().click();
+    await v9Page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    assert.equal(await v9Page.evaluate(() => getComputedStyle(document.documentElement).colorScheme), "dark");
+    await snapV9(v9Page, "dark");
+
+    await v9Page.locator('[aria-label="已配置的自动共享规则"] .pbsv-row').filter({ hasText: "Xbox 360 Controller" }).getByRole("button", { name: "关闭自动共享" }).click();
+    await v9Page.waitForFunction(() => !document.querySelector('[aria-label="已配置的自动共享规则"]')?.innerText.includes("Xbox 360 Controller"));
+
+    /* 4. 重启与停止服务须经明确二次确认 */
+    await v9Page.getByRole("button", { name: "重启服务" }).click();
+    await v9Page.locator("dialog[open]").waitFor();
+    assert.match(await v9Page.locator("dialog[open]").innerText(), /短暂中断当前共享与连接/);
+    await v9Page.locator("dialog[open]").getByRole("button", { name: "重启服务" }).click();
+    await v9Page.waitForFunction(() => document.querySelector(".pbsv-panel")?.innerText.includes("已重启后台系统服务"));
+
+    await v9Page.getByRole("button", { name: "停止服务" }).click();
+    await v9Page.locator("dialog[open]").waitFor();
+    assert.match(await v9Page.locator("dialog[open]").innerText(), /中断当前通过该服务建立的共享与连接/);
+    await v9Page.locator("dialog[open]").getByRole("button", { name: "停止服务" }).click();
+    await v9Page.waitForFunction(() => document.querySelector(".pbsv-panel")?.innerText.includes("已停止后台系统服务"));
+    await v9Page.waitForFunction(() => document.querySelector(".sidebar-footer")?.innerText.includes("未连接 Agent"));
+    assert.deepEqual(v9Errors, []);
+    await v9Page.close();
+
+    /* Linux 未安装普通用户安装指引 */
+    const v9LinuxPage = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v9LinuxErrors = [];
+    v9LinuxPage.setDefaultTimeout(8500);
+    v9LinuxPage.on("pageerror", e => { v9LinuxErrors.push(e.message); console.log(e.message); });
+    await v9LinuxPage.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v9LinuxPage.addInitScript(() => {
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.9.0",
+            arch: "x86_64", osVersion: "24.04", secureAgent: true, sdkOnly: false, roleSetup: true,
+            resident: true, trayActive: true, platform: "LINUX",
+            addresses: ["192.168.88.20"], hostTool: true, clientTool: true,
+            endpoint: "unix:///run/user/1000/lendusb.sock"
+          };
+        }
+        const { command } = args;
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER": return { favorites: [], sessions: [] };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: null, registered: false, inviteExpiresAtMs: null, computers: [] };
+          case "DIAGNOSE":
+            return [{ id: "network", label: "局域网", state: "ok", detail: "检测到 1 个私网 IPv4 地址。" }];
+          case "SERVICE_STATUS":
+            return {
+              supported: true, installed: false, running: false, managed: false, autoStart: false,
+              version: "", reason: "", rules: [], candidates: []
+            };
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "v9l" };
+        }
+      }};
+    });
+    await v9LinuxPage.goto("http://portbridge.test/");
+    await v9LinuxPage.locator(".nav-item").nth(4).click();
+    await v9LinuxPage.locator(".pbsv-panel").waitFor();
+    const linInstallText = await v9LinuxPage.locator(".pbsv-panel").innerText();
+    assert.match(linInstallText, /lendusb service install/);
+    assert.match(linInstallText, /普通用户/);
+    assert.match(linInstallText, /下方命令/);
+    assert.doesNotMatch(linInstallText, /上方命令/);
+    assert.doesNotMatch(linInstallText, /sudo lendusb/);
+    await snapV9(v9LinuxPage, "linux-uninstalled");
+    assert.deepEqual(v9LinuxErrors, []);
+    await v9LinuxPage.close();
+
+    /* Linux 独立前台服务实例（running=true managed=true installed=false autoStart=false）：
+     * 覆盖 shot-ux9-status.png 与 shot-ux9-home.png / shot-ux9-status-down.png 修复要点。 */
+    const v9StandalonePage = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v9StandaloneErrors = [];
+    v9StandalonePage.setDefaultTimeout(8500);
+    v9StandalonePage.on("pageerror", e => { v9StandaloneErrors.push(e.message); console.log(e.message); });
+    await v9StandalonePage.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v9StandalonePage.addInitScript(() => {
+      const ID_RULE = "1".repeat(64);
+      const ID_CAND = "2".repeat(64);
+      const st = {
+        rules: [{ id: ID_RULE, busid: "7-2", vidPid: "1a86:55d3", name: "ESP32-S3 Serial", state: "shared", reason: "" }],
+        candidates: [{ id: ID_CAND, busid: "3-1", vidPid: "045e:028e", name: "Xbox 360 Controller", state: "available", reason: "" }]
+      };
+      /** 独立服务没有开机登记，但仍须提供规则及候选设备。 */
+      const snap = () => ({
+        supported: true, installed: false, running: true, managed: true, autoStart: false,
+        version: "0.9.0", reason: "安全监听或端口隔离尚未就绪。",
+        rules: st.rules.map(r => ({ ...r })),
+        candidates: st.candidates.map(c => ({ ...c }))
+      });
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.9.0",
+            arch: "x86_64", osVersion: "24.04", secureAgent: true, sdkOnly: false, roleSetup: true,
+            resident: true, trayActive: true, platform: "LINUX",
+            addresses: ["192.168.88.20"], hostTool: true, clientTool: true,
+            endpoint: "unix:///run/user/1000/lendusb-standalone-service/control.sock"
+          };
+        }
+        const { command, payload } = args;
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER": return { favorites: [], sessions: [] };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: false, listening: false, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: null, registered: false, inviteExpiresAtMs: null, computers: [] };
+          case "DIAGNOSE":
+            return [{ id: "network", label: "局域网", state: "ok", detail: "检测到 1 个私网 IPv4 地址。" }];
+          case "SERVICE_STATUS": return snap();
+          case "SET_UNATTENDED":
+            if (payload.enabled) {
+              const cand = st.candidates.find(c => c.id === payload.id);
+              if (cand) {
+                st.candidates = st.candidates.filter(c => c.id !== payload.id);
+                st.rules.push({ ...cand, state: "shared", reason: "" });
+              }
+            } else {
+              const rule = st.rules.find(r => r.id === payload.id);
+              if (rule) {
+                st.rules = st.rules.filter(r => r.id !== payload.id);
+                st.candidates.unshift({ ...rule, state: "available", reason: "" });
+              }
+            }
+            return snap();
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "v9s" };
+        }
+      }};
+    });
+    await v9StandalonePage.goto("http://portbridge.test/");
+    await v9StandalonePage.waitForFunction(() => document.querySelector(".sidebar-footer")?.innerText.includes("服务模式：退出不中断共享"));
+    /* 首页共享提示与安全管理设置页退出语义必须与服务状态一致。 */
+    const homeNoticeText = await v9StandalonePage.locator(".quickstart-summary .notice-box").innerText();
+    assert.match(homeNoticeText, /退出桌面不会中断共享/);
+    assert.doesNotMatch(homeNoticeText, /退出会结束加密隧道/);
+
+    await v9StandalonePage.locator(".nav-item").nth(3).click();
+    await v9StandalonePage.getByRole("button", { name: "设置" }).click();
+    await v9StandalonePage.waitForFunction(() => document.querySelector(".pbs-stack")?.innerText.includes("退出说明"));
+    const secExitText = await v9StandalonePage.locator(".pbs-stack").innerText();
+    assert.match(secExitText, /退出桌面不会中断共享/);
+    assert.doesNotMatch(secExitText, /退出会结束加密隧道/);
+
+    await v9StandalonePage.locator(".nav-item").nth(4).click();
+    await v9StandalonePage.locator(".pbsv-panel").waitFor();
+    const standText = await v9StandalonePage.locator(".pbsv-panel").innerText();
+    assert.match(standText, /独立服务运行中/);
+    assert.match(standText, /未注册开机服务/);
+    assert.match(standText, /安全监听或端口隔离尚未就绪/);
+    assert.doesNotMatch(standText, /lendusb service install/);
+    assert.doesNotMatch(standText, /保持桌面模式/);
+    assert.doesNotMatch(standText, /未安装/);
+    assert.equal(await v9StandalonePage.getByRole("button", { name: /启动服务|重启服务|停止服务/ }).count(), 0);
+    await snapV9(v9StandalonePage, "standalone");
+
+    /* 独立前台实例仍可操作规则与候选。 */
+    await v9StandalonePage.locator('[aria-label="可开启自动共享的设备候选"] .pbsv-row').filter({ hasText: "Xbox 360 Controller" }).getByRole("button", { name: "开启自动共享" }).click();
+    await v9StandalonePage.locator("dialog[open]").getByRole("button", { name: "开启自动共享" }).click();
+    await v9StandalonePage.waitForFunction(() => document.querySelector('[aria-label="已配置的自动共享规则"]')?.innerText.includes("Xbox 360 Controller"));
+
+    /* 滚动顶栏使用实底背景，避免透出下方正文。 */
+    const topbarBg = await v9StandalonePage.evaluate(() => {
+      const el = document.querySelector(".topbar");
+      const st = getComputedStyle(el);
+      return { bg: st.backgroundColor, bf: st.backdropFilter || st.webkitBackdropFilter || "none" };
+    });
+    assert.match(topbarBg.bg, /^rgb\(\d+, \d+, \d+\)$/);
+    assert.equal(topbarBg.bf, "none");
+    await v9StandalonePage.evaluate(() => window.scrollTo(0, 600));
+    await snapV9(v9StandalonePage, "standalone-scroll");
+
+    /* 390px 状态页长端点换行零溢出且不被容器裁切。 */
+    await v9StandalonePage.setViewportSize({ width: 390, height: 844 });
+    await v9StandalonePage.waitForTimeout(220);
+    const endpointWrap = await v9StandalonePage.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll(".live-app .policy-row"));
+      const agentRow = rows.find((el) => el.textContent?.includes("本地 Agent"));
+      const val = agentRow?.querySelector("span.mono");
+      const rect = val?.getBoundingClientRect();
+      const rowRect = agentRow?.getBoundingClientRect();
+      return {
+        scrollOk: document.documentElement.scrollWidth <= innerWidth + 1,
+        valRight: rect?.right ?? 0,
+        rowRight: rowRect?.right ?? 0,
+        innerWidth: window.innerWidth,
+        whiteSpace: val ? getComputedStyle(val).whiteSpace : ""
+      };
+    });
+    assert.equal(endpointWrap.scrollOk, true);
+    assert.notEqual(endpointWrap.whiteSpace, "nowrap");
+    assert(endpointWrap.valRight <= endpointWrap.rowRight + 1 && endpointWrap.valRight <= endpointWrap.innerWidth + 1);
+    await snapV9(v9StandalonePage, "standalone-390");
+    assert.deepEqual(v9StandaloneErrors, []);
+    await v9StandalonePage.close();
+
+    /* 冷启动服务不可达（STATUS 报 SERVICE_UNAVAILABLE、status 为空）：
+     * 仍可走本机 SERVICE_STATUS 直达「运行状态」、不误断言「已停止」，并可刷新后启动恢复。 */
+    const v9ColdPage = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v9ColdErrors = [];
+    v9ColdPage.setDefaultTimeout(8500);
+    v9ColdPage.on("pageerror", e => { v9ColdErrors.push(e.message); console.log(e.message); });
+    await v9ColdPage.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v9ColdPage.addInitScript(() => {
+      const st = {
+        running: false,
+        reason: "后台服务未响应。请检查服务、当前账户权限和版本，Windows 请以管理员身份管理。"
+      };
+      window.v9ColdState = st;
+      /** 冷启动时保留服务登记，只有恢复通信后才能读取设备规则。 */
+      const snap = () => ({
+        supported: true, installed: true, running: st.running, managed: true, autoStart: true,
+        version: st.running ? "0.9.0" : "",
+        reason: st.running ? "" : st.reason,
+        rules: st.running ? [{ id: "3".repeat(64), busid: "2-1", vidPid: "1a86:55d3", name: "CH343 Serial", state: "shared", reason: "" }] : [],
+        candidates: []
+      });
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          if (!st.running) {
+            throw {
+              code: "SERVICE_UNAVAILABLE",
+              message: st.reason,
+              retryable: true,
+              detailId: "cold-svc-01"
+            };
+          }
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.9.0",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v9-cold"
+          };
+        }
+        const { command, payload } = args;
+        switch (command) {
+          case "SERVICE_STATUS": return snap();
+          case "SERVICE_CONTROL":
+            if (payload.action === "start") {
+              st.running = true;
+            }
+            return snap();
+          case "DIAGNOSE":
+            return [{ id: "network", label: "局域网", state: "ok", detail: "检测到 1 个私网 IPv4 地址。" }];
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER": return { favorites: [], sessions: [] };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: null, registered: false, inviteExpiresAtMs: null, computers: [] };
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "v9c" };
+        }
+      }};
+    });
+    await v9ColdPage.goto("http://portbridge.test/");
+    await v9ColdPage.locator(".pbsv-panel").waitFor();
+    const coldText = await v9ColdPage.locator(".pbsv-panel").innerText();
+    assert.match(coldText, /未响应/);
+    assert.doesNotMatch(coldText, /已停止/);
+    assert.doesNotMatch(await v9ColdPage.locator(".pbsv-meta-line").innerText(), /退出桌面不中断/);
+    const coldFooter = await v9ColdPage.locator(".sidebar-footer").innerText();
+    assert.match(coldFooter, /未连接 Agent/);
+    assert.doesNotMatch(coldFooter, /退出会结束加密隧道/);
+    assert.doesNotMatch(coldFooter, /退出不中断共享/);
+    await snapV9(v9ColdPage, "coldstart-unavailable");
+
+    /* 权限提示也不得断言已停止。 */
+    await v9ColdPage.evaluate(() => {
+      window.v9ColdState.reason = "当前用户无权限访问后台服务";
+    });
+    await v9ColdPage.getByRole("button", { name: "刷新服务状态" }).click();
+    await v9ColdPage.waitForFunction(() => document.querySelector(".pbsv-panel")?.innerText.includes("权限受限"));
+    assert.doesNotMatch(await v9ColdPage.locator(".pbsv-panel").innerText(), /已停止/);
+
+    /* 点击启动服务后自动重新握手 Agent、清除错误横幅并显示诊断与本机环境详情。 */
+    await v9ColdPage.getByRole("button", { name: "启动服务" }).click();
+    await v9ColdPage.waitForFunction(() => document.querySelector(".pbsv-panel")?.innerText.includes("运行中"));
+    await v9ColdPage.waitForFunction(() => document.querySelector(".sidebar-footer")?.innerText.includes("本地 Agent 已连接"));
+    assert.equal(await v9ColdPage.locator(".error-banner").count(), 0);
+    assert.match(await v9ColdPage.locator(".status-stack").innerText(), /本机环境详情/);
+    await snapV9(v9ColdPage, "coldstart-recovered");
+    assert.deepEqual(v9ColdErrors, []);
+    await v9ColdPage.close();
+
+    /* 旧版 Agent 无 0.9 命令（UNSUPPORTED）静默隐藏无误报 */
+    const v9LegacyPage = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v9LegacyErrors = [];
+    v9LegacyPage.setDefaultTimeout(8500);
+    v9LegacyPage.on("pageerror", e => { v9LegacyErrors.push(e.message); console.log(e.message); });
+    await v9LegacyPage.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v9LegacyPage.addInitScript(() => {
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "0.8.0",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v8-old"
+          };
+        }
+        const { command } = args;
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER": return { favorites: [], sessions: [] };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: null, registered: false, inviteExpiresAtMs: null, computers: [] };
+          case "SERVICE_STATUS":
+            throw { code: "UNSUPPORTED", message: "unknown command SERVICE_STATUS", retryable: false, detailId: "old-v8" };
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "old-v8" };
+        }
+      }};
+    });
+    await v9LegacyPage.goto("http://portbridge.test/");
+    await v9LegacyPage.locator(".nav-item").nth(4).click();
+    await v9LegacyPage.waitForTimeout(250);
+    assert.equal(await v9LegacyPage.locator(".pbsv-panel").count(), 0);
+    assert.equal(await v9LegacyPage.locator(".error-banner").count(), 0);
+    assert.deepEqual(v9LegacyErrors, []);
+    await v9LegacyPage.close();
+    console.log("PASS v0.9.0 background service, install guides, unattended rules, confirmations & legacy fallback");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

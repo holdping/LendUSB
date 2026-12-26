@@ -21,6 +21,7 @@ import { CheckIcon, CloseIcon, CopyIcon, SearchIcon, UsbDeviceGlyph } from "./Ic
 
 import { PeerVersion } from "./ReleaseInfo";
 import { APP_VERSION } from "../services/desktopV3";
+import { getServiceExitSummary, type ServiceExitPolicy } from "../utils/serviceUx";
 
 /** source 仅在响应与最近一次查询地址一致时存在，防止修改地址后误接入。 */
 export interface QuickStartViewProps {
@@ -77,6 +78,8 @@ export interface QuickStartViewProps {
   /** 0.4.1 当前处于等待对方授权流程的设备 ID 与状态 */
   approvalWaitDeviceId?: string;
   approvalWaitStatus?: "waiting" | "resuming" | "cancelling" | null;
+  /** 0.9.0 后台系统服务退出语义，确保各页退出说明一致且未确认运行时不承诺。 */
+  serviceExitPolicy?: ServiceExitPolicy;
 }
 
 /** 渲染共享本机设备与接入远程设备两条主路径的工作区 */
@@ -118,7 +121,8 @@ export function QuickStartView({
   sourceLabel = "",
   isRelaySource = false,
   approvalWaitDeviceId = "",
-  approvalWaitStatus = null
+  approvalWaitStatus = null,
+  serviceExitPolicy = "desktop"
 }: QuickStartViewProps) {
   const activeSourceLabel = sourceLabel || source;
   const local = role === "share";
@@ -720,7 +724,7 @@ export function QuickStartView({
             ? "macOS 当前为 SDK 验证模式：仅支持发现、配对、枚举设备与诊断；不会自动退回明文。"
             : requireSecurity
               ? local
-                ? "默认强制加密与按设备授权。暂停安全共享不会撤销已有系统绑定，退出会结束加密隧道。"
+                ? getServiceExitSummary(serviceExitPolicy, "share")
                 : "默认强制加密与按设备授权，不会自动退回明文；请仅向可信电脑申请配对并核对设备信息。"
               : local
                 ? "仅限可信局域网。原生 USB/IP 未加密，能访问本机 TCP 3240 端口的电脑也可能接入。"

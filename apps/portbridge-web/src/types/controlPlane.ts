@@ -55,6 +55,8 @@ export type ControlErrorCode =
   | "DRIVER_BUSY"
   | "TRANSFER_FAILED"
   | "TRANSPORT_UNAVAILABLE"
+  | "SERVICE_UNAVAILABLE"
+  | "VERSION_MISMATCH"
   | "INTERNAL";
 
 /** 控制面结构化错误对象（UI 展示错误说明与关联 detailId） */

@@ -30,6 +30,7 @@ import {
   PortTelemetryStrip
 } from "./components/DeviceCenterView";
 import { LinuxRoleSetupPanel } from "./components/LinuxRoleSetupPanel";
+import { ServicePanel } from "./components/ServicePanel";
 import {
   MyComputersSection,
   RelayJoinPanel,
@@ -49,6 +50,8 @@ import { useSecurity } from "./services/useSecurity";
 import { useApprovalWait } from "./services/useApprovalWait";
 import { useDeviceCenter } from "./services/useDeviceCenter";
 import { useRelay } from "./services/useRelay";
+import { useServiceStatus } from "./services/useServiceStatus";
+import type { ServiceControlAction, ServiceRuleItem } from "./services/desktopV9";
 import {
   reconnectCandidates,
   recordConnected,
@@ -118,6 +121,12 @@ import {
   type UnifiedDeviceItem,
   type UnifiedScope
 } from "./utils/automationUx";
+import {
+  describeServiceError,
+  getServiceExitPolicy,
+  getServiceExitSummary,
+  isServiceUnavailableError
+} from "./utils/serviceUx";
 
 /** 正式桌面端核心导航页面定义，安全管理仅在 Windows 0.4 及以上版本可见。 */
 const pages = {
@@ -411,6 +420,8 @@ export function App({
   );
   const security = useSecurity(securityEnabled, Boolean(status?.connected));
   const relay = useRelay(securityEnabled, Boolean(status?.connected));
+  const service = useServiceStatus(desktop);
+  const serviceExitPolicy = getServiceExitPolicy(service.snapshot);
   const formatHostLabel = useCallback(
     (host: string) => formatPeerHostLabel(host, relay.computers),
     [relay.computers]
@@ -666,6 +677,13 @@ export function App({
       } catch (err) {
         /* 仅在握手失败时清空会话状态，正常切页不闪烁清空安全轮询与临时配对码。 */
         setStatus(null);
+        if (isServiceUnavailableError(err)) {
+          /* 冷启动服务不可达时仍走本机 SERVICE_STATUS，并直达「运行状态」提供刷新与启动入口。 */
+          void service.refresh();
+          if (next === "status" || next === "share") {
+            setPage("status");
+          }
+        }
         throw err;
       }
       if (!info?.connected || info.protocolVersion !== 1) {
@@ -751,10 +769,13 @@ export function App({
         }
       } else {
         setLastSyncedAt(formatSyncTime(new Date()));
+        if (effectiveNext === "status") {
+          void service.refresh();
+        }
       }
       return "";
     }, next === "connect" ? host : "");
-  }, [perform, updateLocalDevices, updatePorts, security.refresh, relay.refresh, deviceCenter.refresh, waitingApproval]);
+  }, [perform, updateLocalDevices, updatePorts, security.refresh, relay.refresh, service.refresh, deviceCenter.refresh, waitingApproval]);
 
   const initialized = useRef(false);
   useEffect(() => {
@@ -1551,6 +1572,111 @@ export function App({
         return "";
       }
     });
+  }
+
+  /** 刷新后台系统服务快照并在服务状态翻转时同步 Agent 连接态。 */
+  const refreshServiceAndSync = useCallback(async () => {
+    const next = await service.refresh();
+    if (!next) return;
+    const wasConnected = Boolean(statusRef.current?.connected);
+    if ((next.running && !wasConnected) || (next.managed && !next.running && wasConnected)) {
+      try {
+        const refreshed = await getTauriAgentStatus();
+        if (refreshed?.connected && refreshed.protocolVersion === 1) {
+          document.documentElement.classList.toggle("is-tauri-macos", refreshed.platform === "MACOS");
+          setStatus(refreshed);
+          setErrorGuidance(null);
+          setLastSyncedAt(formatSyncTime(new Date()));
+        } else {
+          setStatus((prev) => (prev ? { ...prev, connected: false } : null));
+        }
+      } catch {
+        setStatus((prev) => (prev ? { ...prev, connected: false } : null));
+      }
+    }
+  }, [service.refresh]);
+
+  /** 执行服务控制后立刻重新握手 Agent 状态，确保侧栏绿灯与冷启动页面实时同步。 */
+  const controlServiceAndSync = useCallback(async (action: ServiceControlAction) => {
+    const ok = await service.control(action);
+    if (!ok) return;
+    try {
+      const refreshed = await getTauriAgentStatus();
+      if (refreshed?.connected && refreshed.protocolVersion === 1) {
+        document.documentElement.classList.toggle("is-tauri-macos", refreshed.platform === "MACOS");
+        setStatus(refreshed);
+        if (action !== "stop") {
+          setErrorGuidance(null);
+        }
+        setLastSyncedAt(formatSyncTime(new Date()));
+      } else {
+        setStatus((prev) => (prev ? { ...prev, connected: false } : null));
+      }
+    } catch (err) {
+      setStatus((prev) => (prev ? { ...prev, connected: false } : null));
+      if (action === "start") {
+        setErrorGuidance(describeServiceError(err, "status"));
+      }
+    }
+  }, [service.control]);
+
+  /** 控制后台系统服务：启动直接执行，停止与重启必须经明确风险确认并回读快照。 */
+  function requestServiceControl(action: ServiceControlAction) {
+    if (disabled || service.busy || !service.snapshot?.installed) return;
+    if (action === "start") {
+      void controlServiceAndSync("start");
+      return;
+    }
+    const isRestart = action === "restart";
+    setPending({
+      label: isRestart ? "重启服务" : "停止服务",
+      tone: "danger",
+      meta: [
+        { label: "服务版本", value: service.snapshot.version ? `v${service.snapshot.version}` : "未知", mono: true },
+        { label: "自动共享规则", value: `${service.snapshot.rules.length} 条` },
+        {
+          label: "运行模式",
+          value: service.snapshot.managed ? "服务模式" : "桌面模式"
+        }
+      ],
+      riskHints: [],
+      preservePortsOnFailure: true,
+      warning: isRestart
+        ? "重启后台系统服务会短暂中断当前共享与连接，随后按已配置规则恢复可用设备。确认继续？"
+        : "停止后台系统服务将中断当前通过该服务建立的共享与连接；确认后服务停止期间仍可在「运行状态」页查看或重启。",
+      execute: async () => {
+        await controlServiceAndSync(action);
+        return "";
+      }
+    });
+  }
+
+  /** 开启无人值守自动共享前明确确认（提示可能立即共享，且不会自动批准新连接）。 */
+  function requestEnableUnattended(item: ServiceRuleItem) {
+    if (disabled || service.busy || !service.snapshot?.running || item.state === "blocked") return;
+    setPending({
+      label: "开启自动共享",
+      tone: "primary",
+      meta: [
+        { label: "设备名称", value: item.name },
+        { label: "型号 (VID:PID)", value: item.vidPid || "未知型号", mono: true },
+        { label: "接口编号", value: item.busid || "未知", mono: true }
+      ],
+      riskHints: [],
+      preservePortsOnFailure: true,
+      warning:
+        "开启后可能立即共享该设备，并在设备或服务重启后按规则自动共享。仍需在「安全管理」中按电脑授权，自动共享不会自动批准新连接。",
+      execute: async () => {
+        await service.setUnattended(item.id, true, item.name);
+        return "";
+      }
+    });
+  }
+
+  /** 关闭自动共享规则（仅取消规则，不修改电脑配对与授权）。 */
+  function handleDisableUnattended(item: ServiceRuleItem) {
+    if (disabled || service.busy || !service.snapshot?.running) return;
+    void service.setUnattended(item.id, false, item.name);
   }
 
   /** 二次确认撤销可信电脑；失败与成功统一由 security 状态单点反馈，杜绝吞错伪报成功。 */
@@ -2382,10 +2508,18 @@ export function App({
             <strong>{status?.connected ? "本地 Agent 已连接" : busy ? "正在探测…" : "未连接 Agent"}</strong>
           </div>
           <span className="sidebar-proto">
-            {status?.trayActive ? "关闭窗口后在托盘运行" : status ? `${status.platform} · IPC v${status.protocolVersion}` : "请点击右上角刷新重试"}
+            {status?.trayActive
+              ? "关闭窗口后在托盘运行"
+              : status
+                ? `${status.platform} · IPC v${status.protocolVersion}`
+                : service.snapshot?.managed
+                  ? "可在「运行状态」检查或启动服务"
+                  : "请点击右上角刷新重试"}
           </span>
-          {securityEnabled && (
-            <span className="sidebar-proto">退出会结束加密隧道</span>
+          {(securityEnabled || service.snapshot?.managed) && (
+            <span className="sidebar-proto">
+              {getServiceExitSummary(serviceExitPolicy, "sidebar")}
+            </span>
           )}
         </div>
       </aside>
@@ -2593,6 +2727,7 @@ export function App({
               focusInputRef={focusInputRef}
               staleSync={sync.stale}
               requireSecurity={securityEnabled}
+              serviceExitPolicy={serviceExitPolicy}
               disableStartShare={page === "share" && shareGuardedBlocked}
               disableStartShareReason="当前共享端口隔离未就绪，不能新建本机共享；仍可接入远端设备或撤销现有授权。"
               securityHintSlot={connectSecuritySlot}
@@ -2652,6 +2787,7 @@ export function App({
               onToggleAutostart={(nextEnabled) => void security.setAutostart(nextEnabled)}
               onCopyFingerprint={handleCopyText}
               formatHostLabel={formatHostLabel}
+              serviceExitPolicy={serviceExitPolicy}
               relaySettingsSlot={
                 relay.supported ? (
                   <RelaySettingsPanel
@@ -3021,16 +3157,40 @@ export function App({
             </>
           )}
 
-          {page === "status" && status && (
+          {page === "status" &&
+            (status ||
+              (desktop &&
+                !service.legacyUnsupported &&
+                (service.snapshot || service.loading || service.errorText))) && (
             <div className="status-stack">
-              {diagnosticsSlot ?? (
-                <Diagnostics
-                  disabled={disabled}
-                  canExportReport={deviceCenterEnabled}
-                  refreshToken={diagRefreshToken}
-                />
-              )}
-              {roleSetupEnabled && (
+              {status &&
+                (diagnosticsSlot ?? (
+                  <Diagnostics
+                    disabled={disabled}
+                    canExportReport={deviceCenterEnabled}
+                    refreshToken={diagRefreshToken}
+                  />
+                ))}
+              <ServicePanel
+                platform={status?.platform ?? ""}
+                snapshot={service.snapshot}
+                legacyUnsupported={service.legacyUnsupported}
+                loading={service.loading}
+                busy={service.busy}
+                disabled={disabled}
+                errorText={service.errorText}
+                noticeText={service.noticeText}
+                copiedCommand={Boolean(
+                  copiedValue === ".\\lendusb.exe service install" ||
+                    copiedValue === "lendusb service install"
+                )}
+                onRefresh={() => void refreshServiceAndSync()}
+                onCopyCommand={(cmd) => handleCopyText(cmd)}
+                onRequestControl={requestServiceControl}
+                onRequestEnableRule={requestEnableUnattended}
+                onDisableRule={handleDisableUnattended}
+              />
+              {status && roleSetupEnabled && (
                 <LinuxRoleSetupPanel
                   hostTool={status.hostTool}
                   clientTool={status.clientTool}
@@ -3041,7 +3201,7 @@ export function App({
                   onRequestConfigure={requestConfigureRoles}
                 />
               )}
-              {status.platform === "LINUX" && !roleSetupEnabled && (
+              {status && status.platform === "LINUX" && !roleSetupEnabled && (
                 <section className="surface-section" aria-label="Linux 角色管理说明">
                   <div className="section-head">
                     <h2>Linux 角色状态</h2>
@@ -3049,142 +3209,145 @@ export function App({
                   </div>
                 </section>
               )}
-              {sdkOnlyMode ? (
-                <section className="surface-section readiness-card">
-                  <div className="readiness-head">
-                    <h2>macOS SDK 验证模式</h2>
-                    <span className="status-cell status-neutral">只读验证</span>
-                  </div>
-                  <p className="policy-desc">
-                    当前支持局域网发现、配对授权、枚举已配对主机远程设备与环境诊断。透明挂载、驱动配置与断网自动恢复不在此平台提供。
-                  </p>
-                </section>
-              ) : (
-                <div className="readiness-grid">
+              {status &&
+                (sdkOnlyMode ? (
                   <section className="surface-section readiness-card">
                     <div className="readiness-head">
-                      <h2>作为共享电脑（主机）</h2>
-                      <span className={`status-cell ${status.hostTool ? "status-ok" : "status-warn"}`}>
-                        {status.hostTool ? "工具已就绪" : "待安装工具"}
-                      </span>
+                      <h2>macOS SDK 验证模式</h2>
+                      <span className="status-cell status-neutral">只读验证</span>
                     </div>
                     <p className="policy-desc">
-                      {status.hostTool
-                        ? "已检测到本机共享工具，可前往「共享本机设备」开放 USB 外设。"
-                        : roleSetupEnabled
-                          ? "请在上方「Linux 角色安装与修复」中勾选并配置共享角色。"
-                          : noHost}
+                      当前支持局域网发现、配对授权、枚举已配对主机远程设备与环境诊断。透明挂载、驱动配置与断网自动恢复不在此平台提供。
                     </p>
                   </section>
-
-                  <section className="surface-section readiness-card">
-                    <div className="readiness-head">
-                      <h2>作为接入电脑（客户端）</h2>
-                      <span className={`status-cell ${status.clientTool ? "status-ok" : "status-warn"}`}>
-                        {status.clientTool ? "工具已就绪" : "待安装工具"}
-                      </span>
-                    </div>
-                    <p className="policy-desc">
-                      {status.clientTool
-                        ? "已检测到本机接入工具，可前往「接入远程设备」查找并挂载远端外设。"
-                        : roleSetupEnabled
-                          ? "请在上方「Linux 角色安装与修复」中勾选并配置接入角色。"
-                          : noClient}
-                    </p>
-                  </section>
-                </div>
-              )}
-
-              <section className="surface-section">
-                <div className="section-head">
-                  <h2>本机环境详情</h2>
-                  <p>检测到工具只表示找到了对应程序，驱动加载与权限以实际执行结果为准。</p>
-                </div>
-
-                <div className="policy-list">
-                  <div className="policy-row">
-                    <strong>LendUSB v{appVersion}</strong>
-                    <span>
-                      {status.trayActive
-                        ? securityEnabled
-                          ? "关窗后在托盘运行。右键托盘图标可退出，退出会结束加密隧道（系统共享登记仍保留）。"
-                          : "关窗后在托盘运行。右键托盘图标可退出，已有 USB 连接会保留。"
-                        : "关闭窗口后退出应用。"}
-                    </span>
-                  </div>
-                  <div className="policy-row">
-                    <strong>本地 Agent</strong>
-                    <span className="mono">
-                      {status.platform} · {status.resident ? "会话常驻" : "按需启动"} · IPC v{status.protocolVersion} · {status.endpoint}
-                    </span>
-                  </div>
-
-                  <div className="policy-row policy-row-top">
-                    <strong>局域网地址</strong>
-                    <div className="status-ip-list">
-                      {status.addresses.length ? (
-                        status.addresses.map((ip) => {
-                          const isCopied = copiedValue === ip;
-                          return (
-                            <div className="live-ip-row" key={ip}>
-                              <span className="mono">{ip}</span>
-                              <button
-                                type="button"
-                                className={`btn-copy ${isCopied ? "is-copied" : ""}`}
-                                aria-label={`复制局域网地址 ${ip}`}
-                                onClick={() => handleCopyText(ip)}
-                              >
-                                {isCopied ? <CheckIcon /> : <CopyIcon />}
-                                <span>{isCopied ? "已复制" : "复制"}</span>
-                              </button>
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <span>未检测到私网 IPv4</span>
-                      )}
-                    </div>
-                  </div>
-
-                  {sdkOnlyMode ? (
-                    <div className="policy-row">
-                      <strong>运行模式</strong>
-                      <span className="status-cell status-neutral">
-                        SDK 验证（不启用本机驱动与挂载）
-                      </span>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="policy-row">
-                        <strong>共享工具</strong>
+                ) : (
+                  <div className="readiness-grid">
+                    <section className="surface-section readiness-card">
+                      <div className="readiness-head">
+                        <h2>作为共享电脑（主机）</h2>
                         <span className={`status-cell ${status.hostTool ? "status-ok" : "status-warn"}`}>
-                          {status.hostTool ? "已找到" : "未找到"}
+                          {status.hostTool ? "工具已就绪" : "待安装工具"}
                         </span>
                       </div>
+                      <p className="policy-desc">
+                        {status.hostTool
+                          ? "已检测到本机共享工具，可前往「共享本机设备」开放 USB 外设。"
+                          : roleSetupEnabled
+                            ? "请在上方「Linux 角色安装与修复」中勾选并配置共享角色。"
+                            : noHost}
+                      </p>
+                    </section>
 
-                      <div className="policy-row">
-                        <strong>接入工具</strong>
+                    <section className="surface-section readiness-card">
+                      <div className="readiness-head">
+                        <h2>作为接入电脑（客户端）</h2>
                         <span className={`status-cell ${status.clientTool ? "status-ok" : "status-warn"}`}>
-                          {status.clientTool ? "已找到" : "未找到"}
+                          {status.clientTool ? "工具已就绪" : "待安装工具"}
                         </span>
                       </div>
-                    </>
-                  )}
+                      <p className="policy-desc">
+                        {status.clientTool
+                          ? "已检测到本机接入工具，可前往「接入远程设备」查找并挂载远端外设。"
+                          : roleSetupEnabled
+                            ? "请在上方「Linux 角色安装与修复」中勾选并配置接入角色。"
+                            : noClient}
+                      </p>
+                    </section>
+                  </div>
+                ))}
 
-                  {status.note && (
+              {status && (
+                <section className="surface-section">
+                  <div className="section-head">
+                    <h2>本机环境详情</h2>
+                    <p>检测到工具只表示找到了对应程序，驱动加载与权限以实际执行结果为准。</p>
+                  </div>
+
+                  <div className="policy-list">
                     <div className="policy-row">
-                      <strong>系统备注</strong>
-                      <span>{status.note}</span>
+                      <strong>LendUSB v{appVersion}</strong>
+                      <span>
+                        {status.trayActive
+                          ? securityEnabled || service.snapshot?.managed
+                            ? getServiceExitSummary(serviceExitPolicy, "status_detail")
+                            : "关窗后在托盘运行。右键托盘图标可退出，已有 USB 连接会保留。"
+                          : "关闭窗口后退出应用。"}
+                      </span>
                     </div>
-                  )}
-                </div>
+                    <div className="policy-row">
+                      <strong>本地 Agent</strong>
+                      <span className="mono">
+                        {status.platform} · {status.resident ? "会话常驻" : "按需启动"} · IPC v{status.protocolVersion} · {status.endpoint}
+                      </span>
+                    </div>
 
-                <div className="notice-box notice-warn">
-                  {securityEnabled
-                    ? `默认强制加密与按设备授权。关闭窗口不会停止托盘服务，退出会结束加密隧道；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`
-                    : `仅在可信局域网使用。关闭 LendUSB 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`}
-                </div>
-              </section>
+                    <div className="policy-row policy-row-top">
+                      <strong>局域网地址</strong>
+                      <div className="status-ip-list">
+                        {status.addresses.length ? (
+                          status.addresses.map((ip) => {
+                            const isCopied = copiedValue === ip;
+                            return (
+                              <div className="live-ip-row" key={ip}>
+                                <span className="mono">{ip}</span>
+                                <button
+                                  type="button"
+                                  className={`btn-copy ${isCopied ? "is-copied" : ""}`}
+                                  aria-label={`复制局域网地址 ${ip}`}
+                                  onClick={() => handleCopyText(ip)}
+                                >
+                                  {isCopied ? <CheckIcon /> : <CopyIcon />}
+                                  <span>{isCopied ? "已复制" : "复制"}</span>
+                                </button>
+                              </div>
+                            );
+                          })
+                        ) : (
+                          <span>未检测到私网 IPv4</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {sdkOnlyMode ? (
+                      <div className="policy-row">
+                        <strong>运行模式</strong>
+                        <span className="status-cell status-neutral">
+                          SDK 验证（不启用本机驱动与挂载）
+                        </span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="policy-row">
+                          <strong>共享工具</strong>
+                          <span className={`status-cell ${status.hostTool ? "status-ok" : "status-warn"}`}>
+                            {status.hostTool ? "已找到" : "未找到"}
+                          </span>
+                        </div>
+
+                        <div className="policy-row">
+                          <strong>接入工具</strong>
+                          <span className={`status-cell ${status.clientTool ? "status-ok" : "status-warn"}`}>
+                            {status.clientTool ? "已找到" : "未找到"}
+                          </span>
+                        </div>
+                      </>
+                    )}
+
+                    {status.note && (
+                      <div className="policy-row">
+                        <strong>系统备注</strong>
+                        <span>{status.note}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="notice-box notice-warn">
+                    {securityEnabled || service.snapshot?.managed
+                      ? `${getServiceExitSummary(serviceExitPolicy, "status_notice")}；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`
+                      : `仅在可信局域网使用。关闭 LendUSB 窗口不会自动停止共享或断开已接入的设备；快捷操作支持键盘 1–${visiblePages.length} 切页、Ctrl/Cmd + K 聚焦输入、F5 刷新。`}
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>

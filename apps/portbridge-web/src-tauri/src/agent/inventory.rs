@@ -46,6 +46,9 @@ pub(super) struct Device {
     /** 仅供共享端核对，平台生成的拓扑名不足以识别重新插入的同型号实物。 */
     #[serde(skip)]
     pub identifiable: bool,
+    /** 仅本机自动共享使用，不能充当对端权限或登录凭据。 */
+    #[serde(skip)]
+    pub(super) physical: String,
     client: Option<String>,
     #[serde(skip)]
     pub guid: Option<String>,
@@ -123,6 +126,7 @@ fn device(busid: &str, vid_pid: &str, identity: &[u8], name: &str, state: &'stat
         allowed: matches!(state, "available" | "remote") && valid_product(vid_pid),
         forced: false,
         identifiable: false,
+        physical: String::new(),
         client: None,
         guid: None,
     }
@@ -245,6 +249,9 @@ pub(super) fn local(sys: &impl Backend) -> Result<Vec<Device>> {
             .instance_id
             .rsplit_once('\\')
             .is_some_and(|(_, serial)| !serial.trim().is_empty() && !serial.contains('&'));
+        if d.identifiable && !bus.is_empty() {
+            d.physical = d.id.clone();
+        }
         d.client = item.client;
         d.guid = guid;
         d.forced = item.is_forced;
@@ -310,6 +317,10 @@ fn linux_local() -> Result<Vec<Device>> {
         };
         let mut d = device(&bus, &vid_pid, identity.as_bytes(), &read("product"), state);
         d.identifiable = !serial.trim().is_empty();
+        /* Linux devnum 在重新枚举后变化。只为自动共享另存端口及序列摘要，原有授权独立核对。 */
+        if d.identifiable {
+            d.physical = device(&bus, &vid_pid, serial.as_bytes(), "", state).id;
+        }
         devices.push(d);
     }
     Ok(devices)

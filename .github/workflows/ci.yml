@@ -30,7 +30,7 @@ jobs:
       - name: Check notices and source archives
         run: |
           python3 ci/licenses.py check
-          python3 -B -m unittest ci.test_licenses ci.test_distribution ci.test_offline
+          python3 -B -m unittest ci.test_licenses ci.test_distribution ci.test_offline ci.test_service
           python3 ci/licenses.py export build/NOTICES.txt
           mkdir -p build/windows/cache
           for key in hostSource wslSource autoSource; do
@@ -121,12 +121,15 @@ jobs:
           bash packaging/linux/build.sh
           bash packaging/linux/verify.sh
           apt-get -s --no-install-recommends install ./build/linux/lendusb_*.deb
+          apt-get -s --no-install-recommends install ./build/linux/lendusb-server_*.deb
+          sudo unshare --net bash -ec 'ip link set lo up; exec runuser -u "$1" -- python3 -B packaging/linux/verify-service.py apps/portbridge-web/src-tauri/target/release/lendusb' bash "$(id -un)"
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:
           name: lendusb-${{ matrix.os }}
           path: |
             build/linux/lendusb_*.deb*
+            build/linux/lendusb-server_*.deb*
             build/linux/LendUSB-Setup-*.run*
           if-no-files-found: error
 

@@ -62,6 +62,8 @@ node tests/desktop-live.cjs
 
 ## 代码入口
 
+[0.9 后台系统服务和 CLI](../../docs/api/desktop-0.9.md)共用 Rust Agent。`src/services/desktopV9.ts` 与 `src/components/ServicePanel.tsx` 负责本机服务管理。服务状态独立读取，桌面退出不停止独立服务。下述托盘退出行为只适用于桌面模式。
+
 Windows 0.4.3 的[重新接入](../../docs/api/desktop-0.4.md#主动断开后重新接入)由 `src/services/reconnect.ts` 根据成功接入和主动断开的端口回读生成。快捷项只在本窗口内保留，不能从 `deviceMemory.ts` 还原。刷新页面数据不会主动发起接入。
 
 Windows 0.4.2 的[安全管理](../../docs/api/desktop-0.4.md)由 desktopV4.ts 调用常驻 Agent，按本机返回的截止时间展示倒计时。配对后查找设备不申请授权。双方使用 0.4.1 或更新版本时，desktopAgent.ts 在接入获批后用原申请继续一次。旧版可被发现，无法建立安全连接时不会自动退回原生直连。退出托盘会断开加密隧道。升级共享电脑时请勾选[共享组件](../../docs/integration/windows-secure-install.md)。
