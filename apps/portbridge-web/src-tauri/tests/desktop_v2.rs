@@ -33,6 +33,13 @@ fn local_diagnostics_describe_each_role() {
     for id in ["network", "host", "client", "access"] {
         assert!(checks.iter().any(|c| c["id"] == id));
     }
+    /* SDK 模式必须明确告知用户不提供系统端口，不能把未做的驱动检查报告为正常。 */
+    if cfg!(target_os = "macos") {
+        let client = checks.iter().find(|c| c["id"] == "client").unwrap();
+        assert_eq!(client["state"], "warn");
+        let detail = client["detail"].as_str().unwrap();
+        assert!(detail.contains("SDK") && detail.contains("虚拟 USB 端口"));
+    }
     for c in checks {
         assert!(matches!(c["state"].as_str(), Some("ok" | "warn" | "error")));
         for field in ["label", "detail"] {

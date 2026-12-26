@@ -4,7 +4,7 @@ tags: [LendUSB, Linux, USB-IP, macOS]
 project: LendUSB
 category: api
 created: 2026-12-25
-updated: 2026-12-26
+updated: 2026-12-27
 source_repo: USB-IP
 ---
 
@@ -17,6 +17,7 @@ source_repo: USB-IP
 - `STATUS {}` 延续 0.5 字段，增加 `arch:string`（x86_64、aarch64 等）、`osVersion:string`（数字版本或空串）、`secureAgent:boolean`（支持配对与加密）、`sdkOnly:boolean`（仅 macOS 为 true）、`roleSetup:boolean`（仅安装了 Linux 角色管理组件才为 true）。旧端可缺省。平台沿用 WINDOWS / LINUX / MACOS。hostTool、clientTool 是本机角色可用性，不能替代安全状态。
 - `DISCOVER_HOSTS {}` 的每个 LanHost 增加可选 `platform`、`arch`、`osVersion`，旧报文无架构或系统版本时隐藏缺失信息。未认证的发现应答不能作为信任依据。系统版本只显示数字，不发送主机名。配对状态以 SECURITY_STATUS 返回为准。旧 Linux 0.5 及以前未实现加密互通，提示升级。
 - `CONFIGURE_ROLES {share:boolean,connect:boolean}` 仅限 Linux 主窗口，由用户明确确认系统授权后交给固定路径的角色配置工具。两项至少选一，不接受额外字段。成功返回 true，重新查询 STATUS 和 DIAGNOSE。取消或失败不伪造已启用状态。
+- `DIAGNOSE {}` 保留 `network`、`host`、`client` 和 `access` 四个基础角色项。macOS 的 `client` 以 `warn` 说明仅提供用户态 Rust SDK，不调用虚拟 USB 驱动或报告端口已就绪。
 - Windows 沿用 0.5 管道和能力。Linux 0.6 常驻会话沿用同一 SECURITY_STATUS、配对、审批、端口、恢复、收藏、监控、托盘、登录启动及脱敏导出接口。Linux 虚拟端口 0 合法。macOS 0.6 可发现、配对、枚举已配对主机远程设备和诊断，隐藏透明接入、驱动配置与自动恢复，文案注明 SDK 验证。平台提示不引导使用 root 启动桌面。
 - 原有错误模型不变。无授权为 PERMISSION_DENIED，能力不可用为 UNSUPPORTED，参数错误为 INVALID_ARGUMENT，安全环境异常为 SECURITY_UNAVAILABLE，操作冲突为 DRIVER_BUSY。仅允许在用户主动操作时发起硬件写入或配置角色。断线恢复沿用 [0.5 规则](desktop-0.5.md)。
 - `CONFIGURE_ROLES` 的两个必填布尔值表示保存后的完整配置，取消勾选会移除该角色。界面默认保留已有角色，移除时明确提醒。授权不支持通过网页传递用户、路径、工具参数或主机名。保留设备时系统可拒绝改配。配置成功仍要按实际状态显示。

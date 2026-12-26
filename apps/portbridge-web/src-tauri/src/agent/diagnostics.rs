@@ -208,9 +208,17 @@ pub(super) fn checks(sys: &impl Backend, host: Option<Ipv4Addr>) -> Vec<Value> {
             },
         ));
     }
-    if !cfg!(target_os = "macos") {
-        report.push(summary("client", "接入端口", ports(sys)));
-    }
+    /* 诊断契约要求各平台都返回接入角色。macOS 只说明 SDK 能力，不调用虚拟总线工具。 */
+    report.push(if cfg!(target_os = "macos") {
+        row(
+            "client",
+            "接入方式",
+            "warn",
+            "macOS 仅支持用户态 Rust SDK，不提供系统虚拟 USB 端口。",
+        )
+    } else {
+        summary("client", "接入端口", ports(sys))
+    });
     report.push(if !sys.windows() && elevated() {
         row(
             "access",

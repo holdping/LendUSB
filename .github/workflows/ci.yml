@@ -115,14 +115,22 @@ jobs:
           if LENDUSB_CONNECTIONS=2 bash deploy.sh check; then exit 1; fi
           docker compose build
           docker compose run --rm --no-deps relay keygen | grep -Eq '^[0-9a-f]{64}$'
-      - name: Agent, encrypted sessions and USB SDK
+      # 将桌面验收分开记录。公开的步骤摘要也能区分测试、静态检查及发布构建失败。
+      # 测试保留所有平台的验收断言，单个测试程序失败时继续收集其他程序的结果。
+      - name: Check agent formatting
         working-directory: apps/portbridge-web/src-tauri
         run: |
           rustup component add clippy rustfmt
           cargo fmt --check
-          cargo test --locked --all-targets
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo build --locked --release --features tauri/custom-protocol
+      - name: Test agent, encrypted sessions and USB SDK
+        working-directory: apps/portbridge-web/src-tauri
+        run: cargo test --locked --all-targets --no-fail-fast
+      - name: Lint desktop and CLI
+        working-directory: apps/portbridge-web/src-tauri
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Build desktop with embedded UI
+        working-directory: apps/portbridge-web/src-tauri
+        run: cargo build --locked --release --features tauri/custom-protocol
       # 直接测试无桌面配置，并在打包和解包后分别核对 CLI 动态库。
       # 归档、安装模拟和服务各自记录结果，保留全部原始验证。
       - name: Test Linux CLI without desktop dependencies

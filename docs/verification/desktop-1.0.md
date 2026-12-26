@@ -25,6 +25,12 @@ source_repo: USB-IP
 
 该次运行生成了 `lendusb-ubuntu-24.04` 和 `lendusb-licenses` 两份测试产物。构建产物有保留期限。Windows 工作流运行构建与测试，安装器请按[Windows 打包说明](../integration/windows-installer.md#构建和只读验证)在本机构建。ARM64 在检查 `lendusb-server` 动态依赖时发现 CLI 链接了 WebKit、GTK 和 X11，详见[复现与修复](../troubleshooting/linux-headless-cli.md)。两项 macOS 任务在等待托管运行器时被取消，没有执行测试步骤。
 
+### 修复后复跑
+
+[提交 30e4550 的全矩阵](https://github.com/holdping/LendUSB/actions/runs/51972548327) 中 7 项通过。[ARM64 桌面](https://github.com/holdping/LendUSB/actions/runs/51972548327/job/160690758344)通过独立 CLI 编译、两个 DEB 校验、安装模拟和服务测试，两个 Linux 架构均上传了测试产物。[Apple Silicon 编解码](https://github.com/holdping/LendUSB/actions/runs/51972548327/job/160690532807)通过，[macOS 桌面](https://github.com/holdping/LendUSB/actions/runs/51972548327/job/160690758363)通过架构检查、前端和中继步骤，在 Rust Agent 步骤返回 101。后续结果请按提交 ID 核对。
+
+`tests/desktop_v2.rs` 的 `local_diagnostics_describe_each_role` 要求本机诊断包含四个基础角色。旧实现直接省略 macOS 的 `client` 项，导致断言失败。现在保留该项，以警告说明只支持用户态 SDK，不调用虚拟 USB 工具。复现命令为 `cargo test --locked --test desktop_v2 local_diagnostics_describe_each_role`，在 `apps/portbridge-web/src-tauri` 下执行。
+
 ## 候选包和升级顺序
 
 | 交付物 | 本轮结果 |
