@@ -13,6 +13,8 @@ target/
 __pycache__/
 *.py[cod]
 .venv/
+# 仅忽略本机编辑器设置，保留可共享的工作区文件。
+/.vscode/settings.json
 .env
 .env.*
 !.env.example

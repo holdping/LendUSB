@@ -104,7 +104,7 @@ Get-NetTCPConnection -LocalPort 3240 -State Listen
 
 ## Client B 操作
 
-管理员 PowerShell 使用 `usbip-win2` 的 `usbip.exe`。不同安装包可能把它放在 `C:\Program Files\USBip\usbip.exe` 或其他目录。
+下文使用示例 IP 和 BUSID，运行前请替换为 Host A 的实际地址和设备编号。管理员 PowerShell 使用 `usbip-win2` 的 `usbip.exe`。不同安装包可能把它放在 `C:\Program Files\USBip\usbip.exe` 或其他目录。
 
 ```powershell
 <# 沿用已确认的接入端程序路径，先只读查端口。 #>

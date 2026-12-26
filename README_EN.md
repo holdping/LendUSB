@@ -6,7 +6,7 @@
     Share USB devices on your LAN or through a self-hosted relay.
   </p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.9.0--preview-2563eb?style=flat-square" alt="Version 0.9.0 Preview" />
+    <img src="https://img.shields.io/badge/version-1.0.0--rc.1-2563eb?style=flat-square" alt="Version 1.0.0-rc.1" />
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0f766e?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/desktop-Tauri%202%20%2B%20Rust%20%2B%20React%2019-ea580c?style=flat-square" alt="Desktop Stack" />
     <img src="https://img.shields.io/badge/protocol-Protobuf%20v3%20%2B%20TLS%201.3-7c3aed?style=flat-square" alt="Protocol" />
@@ -35,7 +35,7 @@
 Standard USB/IP exposes attached hardware over plaintext TCP `3240` without peer authentication, per-device authorization, or host port isolation. LendUSB builds on top of native USB/IP drivers with a **resident security agent, explicit pairing & per-device approval workflow, mutual TLS 1.3 tunneling, a userspace Rust USB SDK, and a frozen cross-language Protobuf control plane**—making it safer and more practical to lend serial debuggers, dev boards, gamepads, printers, and other USB peripherals across LAN machines.
 
 > [!NOTE]
-> **LendUSB 0.9.0 preview** adds an optional [background service, CLI and headless package](docs/api/desktop-0.9.md). The desktop remains the default. Select devices for unattended sharing under Runtime Status and configure [automatic connections](docs/api/desktop-0.8.md) separately. Boot, hardware and endurance tests remain [open](docs/verification/desktop-0.9.md).
+> **LendUSB 1.0.0-rc.1 is a local release candidate.** The About panel checks the file digest and publisher signature of stable installers in Downloads separately. This build has no production code signature or embedded production update key. The rehearsal used a disposable test key. See the [verification guide](docs/api/desktop-1.0.md), [test results](docs/verification/desktop-1.0.md) and [optional service setup](docs/api/desktop-0.9.md).
 
 ## Screenshots
 
@@ -142,8 +142,8 @@ flowchart LR
 
 Run the x64 installer as an administrator on both machines. Select Share, Connect, or both. Both editions use the same upgrade and uninstall records.
 
-- **Online standard** `LendUSB-Setup-0.9.0-x64.exe` (also `LendUSB-Setup-x64.exe`) downloads missing components from their publishers.
-- **Offline full** `LendUSB-Setup-0.9.0-x64-Offline.exe` includes both driver installers and the standalone WebView2 x64 installer. This build is for local testing only. Redistribution rights and a clean offline installation still need verification.
+- **Online standard** `LendUSB-Setup-1.0.0-rc.1-x64.exe` (also `LendUSB-Setup-x64.exe`) downloads missing components from their publishers.
+- **Offline full** `LendUSB-Setup-1.0.0-rc.1-x64-Offline.exe` includes both driver installers and the standalone WebView2 x64 installer. This build is for local testing only. Redistribution rights and a clean offline installation still need verification.
 
 - **Host** installs `usbipd-win` and blocks external TCP `3240` traffic.
 - **Client** installs `usbip-win2` virtual USB drivers and required runtimes.
@@ -154,13 +154,13 @@ Run the x64 installer as an administrator on both machines. Select Share, Connec
 
 #### Ubuntu 24.04 (`amd64` / `arm64`)
 
-Download the single-file installer, release active devices, and quit any older tray instance. Run as a regular user (substitute `LendUSB-Setup-0.9.0-2-arm64.run` on ARM64) to install and configure roles with a single system authorization:
+Download the single-file installer, release active devices, and quit any older tray instance. Run as a regular user (substitute `LendUSB-Setup-1.0.0~rc.1-2-arm64.run` on ARM64) to install and configure roles with a single system authorization:
 
 ```bash
-python3 -I ./LendUSB-Setup-0.9.0-2-amd64.run --role both
+python3 -I ./LendUSB-Setup-1.0.0~rc.1-2-amd64.run --role both
 ```
 
-If you install the standalone `.deb` (`lendusb_0.9.0-2_amd64.deb` / `lendusb_0.9.0-2_arm64.deb`) directly, enable host/client roles from Diagnostics afterwards. See [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md) and [Ubuntu One-Click Setup](docs/integration/linux-setup.md) *(Chinese)*.
+If you install the standalone `.deb` (`lendusb_1.0.0~rc.1-2_amd64.deb` / `lendusb_1.0.0~rc.1-2_arm64.deb`) directly, enable host/client roles from Diagnostics afterwards. See [Ubuntu 0.6 Desktop Guide](docs/integration/linux-desktop-0.6.md) and [Ubuntu One-Click Setup](docs/integration/linux-setup.md) *(Chinese)*.
 
 ### 2. Pair & Share in 4 Steps
 
@@ -196,7 +196,8 @@ Guides: [Linux Native USB/IP](docs/integration/linux-usbip.md) · [Windows Host 
 ```bash
 cd apps/portbridge-web/src-tauri
 
-# 1. List shared devices on a paired host
+# Replace the example address with the private IPv4 address of the paired host.
+# 1. List the shared devices on that host
 cargo run --example usb_descriptor -- 192.168.88.21
 
 # 2. Claim device permission and read the 18-byte standard device descriptor

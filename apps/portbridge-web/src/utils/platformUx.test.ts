@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { LanHost } from "../services/desktopV2";
 import { ControlPlaneError } from "../types/controlPlane";
 import {
+  compareSemver,
   describeConfigureRoleError,
   formatHostStatus,
   formatOsVersionDigits,
@@ -14,6 +15,7 @@ import {
   getVisiblePagesForPlatform,
   isDeviceCenterEnabledV6,
   isLegacyPeerForPlatform,
+  isPrereleaseVersion,
   isRoleSetupAvailable,
   isSdkOnlyMode,
   isSecurityEnabledV6
@@ -126,5 +128,50 @@ describe("Linux 角色配置错误映射", () => {
     );
     expect(denied.actionHint).toContain("未修改");
     expect(denied.actionHint).not.toMatch(/使用\s*root\s*启动/);
+  });
+});
+
+describe("1.0.0 跨大版本与候选版语义版本比较", () => {
+  it("正式版 1.0.0 高于 1.0.0-rc.1，正确排序预发布标识与 0.9 跨 1.x 版本", () => {
+    expect(compareSemver("1.0.0", "1.0.0-rc.1")).toBeGreaterThan(0);
+    expect(compareSemver("1.0.0-rc.1", "1.0.0")).toBeLessThan(0);
+    expect(compareSemver("1.0.0-rc.2", "1.0.0-rc.1")).toBeGreaterThan(0);
+    expect(compareSemver("1.0.0-rc.10", "1.0.0-rc.2")).toBeGreaterThan(0);
+    expect(compareSemver("1.0.0-rc.1", "1.0.0-beta.9")).toBeGreaterThan(0);
+    expect(compareSemver("1.0.0-rc.1", "0.9.9")).toBeGreaterThan(0);
+    expect(compareSemver("1.0.0", "0.9.0")).toBeGreaterThan(0);
+    expect(compareSemver("1.0.1", "1.0.0")).toBeGreaterThan(0);
+    expect(compareSemver("v1.0.0-rc.1+build.5", "1.0.0-rc.1")).toBe(0);
+    expect(compareSemver("invalid", "1.0.0")).toBe(0);
+
+    expect(isPrereleaseVersion("1.0.0-rc.1")).toBe(true);
+    expect(isPrereleaseVersion("v1.0.0-beta.2")).toBe(true);
+    expect(isPrereleaseVersion("1.0.0")).toBe(false);
+    expect(isPrereleaseVersion("1.0.0+build.1")).toBe(false);
+    expect(isPrereleaseVersion("")).toBe(false);
+  });
+
+  it("1.0.0-rc.1 与 0.9.0 互通兼容，且仍正确拦截 Linux 0.5 / Windows 0.3", () => {
+    expect(isSecurityEnabledV6({ platform: "WINDOWS", appVersion: "1.0.0-rc.1" })).toBe(true);
+    expect(
+      isDeviceCenterEnabledV6({
+        platform: "LINUX",
+        appVersion: "1.0.0-rc.1",
+        resident: true,
+        secureAgent: true
+      })
+    ).toBe(true);
+    expect(isLegacyPeerForPlatform("1.0.0-rc.1", { appVersion: "0.9.0", platform: "LINUX" }, true)).toBe(false);
+    expect(isLegacyPeerForPlatform("0.9.0", { appVersion: "1.0.0", platform: "WINDOWS" }, true)).toBe(false);
+    expect(isLegacyPeerForPlatform("1.0.0-rc.1", { appVersion: "0.5.0", platform: "LINUX" }, true)).toBe(true);
+    expect(isLegacyPeerForPlatform("1.0.0-rc.1", { appVersion: "0.3.1", platform: "WINDOWS" }, true)).toBe(true);
+
+    const peerStatus = formatHostStatus(
+      { appVersion: "1.0.0", platform: "WINDOWS" },
+      "1.0.0-rc.1",
+      true
+    );
+    expect(peerStatus.incompatible).toBe(false);
+    expect(peerStatus.label).toBe("版本不同");
   });
 });

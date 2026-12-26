@@ -1,5 +1,6 @@
 /** 许可查看器只加载随应用发布的本地资源，未连接 Agent 时也能阅读。 */
 import { useEffect, useRef, useState } from "react";
+import { APP_VERSION } from "../services/desktopV3";
 import { desktopV8 } from "../services/desktopV8";
 import { isTauriEnvironment } from "../services/tauriClient";
 import {
@@ -7,6 +8,7 @@ import {
   describeV8Error,
   type LocalUpdateNotice
 } from "../utils/automationUx";
+import { isPrereleaseVersion } from "../utils/platformUx";
 import { CloseIcon, CopyIcon } from "./Icons";
 import "../styles/about.css";
 import "../styles/automation.css";
@@ -115,6 +117,58 @@ function Notices({ data }: { data: Catalog }) {
   );
 }
 
+/** 仅在预发布候选版本（如 1.0.0-rc.1）时渲染清晰说明，提示正式版发布后可检测到更新。 */
+export function CandidateVersionBanner({ version }: { version: string }) {
+  const clean = version.trim().replace(/^v/i, "");
+  if (!isPrereleaseVersion(clean)) {
+    return null;
+  }
+  return (
+    <div className="notice-box notice-warn pb-candidate-banner" role="note" aria-label="候选版本提示">
+      <strong>候选版本</strong>
+      <span>当前为发布候选版本（v{clean}），正式版发布并放入下载目录后会提示更新。</span>
+    </div>
+  );
+}
+
+/** 渲染本地更新检查结果；严格双门禁：仅 signatureVerified=true 时展示「发布签名已验证」与说明。 */
+export function LocalUpdateNoticeView({
+  notice,
+  showScopeNote = true
+}: {
+  notice: LocalUpdateNotice;
+  showScopeNote?: boolean;
+}) {
+  const titleClass =
+    notice.tone === "danger"
+      ? "pba-update-danger"
+      : notice.tone === "ok"
+        ? "pba-update-ok"
+        : "pba-update-warn";
+  const headingText =
+    notice.tone === "danger"
+      ? `安装包 v${notice.version}（校验未通过，请勿安装）`
+      : notice.hasNewer
+        ? notice.signatureVerified
+          ? `发现较新安装包 v${notice.version}`
+          : `发现较新安装包 v${notice.version}（未验证签名）`
+        : `下载目录安装包 v${notice.version}`;
+
+  return (
+    <div className="pb-update-result" role="status">
+      <div className="pb-update-result-head">
+        <strong className={titleClass}>{headingText}</strong>
+        <span> · {notice.filename}</span>
+      </div>
+      <div>{notice.integrityText}</div>
+      {notice.signatureVerified && notice.notes && (
+        <div className="pb-update-notes">更新说明：{notice.notes}</div>
+      )}
+      {showScopeNote && <div className="pb-update-scope">{notice.scopeNote}</div>}
+    </div>
+  );
+}
+
 /** 原生对话框负责焦点隔离和 Esc 关闭。关闭时卸载筛选状态，下次从项目许可开始。 */
 export function About() {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -125,6 +179,8 @@ export function About() {
   const [updateNotice, setUpdateNotice] = useState<LocalUpdateNotice | null>(null);
   const [updateMessage, setUpdateMessage] = useState("");
   const desktop = isTauriEnvironment();
+  const displayVersion = APP_VERSION || data?.version || "";
+  const isCandidate = isPrereleaseVersion(displayVersion);
   /* 未打开时不保留隐藏的 dialog，以免与共享和接入确认窗口发生冲突。 */
   useEffect(() => {
     if (active) dialog.current?.showModal();
@@ -143,7 +199,7 @@ export function About() {
     }
   }
 
-  /** 只读检查系统下载目录中的安装包与摘要校验结果，不联网下载也不执行安装。 */
+  /** 只读检查系统下载目录中的安装包、摘要与发布签名结果，不联网下载也不执行安装。 */
   async function checkLocalUpdate() {
     if (!desktop || checkingUpdate) return;
     setCheckingUpdate(true);
@@ -152,9 +208,9 @@ export function About() {
     try {
       const result = await desktopV8.checkUpdate();
       if (!result) {
-        setUpdateMessage("未在系统下载目录发现可用的更新安装包。仅作本地只读检查，不联网更新。");
+        setUpdateMessage("未在系统下载目录发现可用的更新安装包。仅作本地只读检查，不联网更新，也不执行安装。");
       } else {
-        setUpdateNotice(buildLocalUpdateNotice(result, data?.version ?? "0.0.0"));
+        setUpdateNotice(buildLocalUpdateNotice(result, displayVersion));
       }
     } catch (reason) {
       const guidance = describeV8Error(reason, "update");
@@ -180,14 +236,18 @@ export function About() {
         onClick={e => { if (e.target === e.currentTarget) e.currentTarget.close(); }}>
         <div className="pb-about-content">
           <div className="pb-about-title">
-            <h2 id="pb-about-title">关于 LendUSB {data && "v" + data.version}</h2>
+            <div className="pb-about-title-group">
+              <h2 id="pb-about-title">关于 LendUSB {displayVersion && "v" + displayVersion}</h2>
+              {isCandidate && <span className="status-cell status-warn">候选版本</span>}
+            </div>
             <button className="btn-icon" type="button" aria-label="关闭关于窗口"
               onClick={() => dialog.current?.close()}><CloseIcon /></button>
           </div>
+          <CandidateVersionBanner version={displayVersion} />
           {desktop && (
             <section className="pba-update-box" aria-label="本地下载目录更新检查">
               <div className="pba-update-head">
-                <span>仅只读检查本机下载目录（不联网下载、不自动安装）</span>
+                <span>仅只读检查本机下载目录（不联网下载、不自动安装，由你手动决定）</span>
                 <button
                   type="button"
                   className="btn btn-secondary pba-btn-compact"
@@ -198,24 +258,7 @@ export function About() {
                 </button>
               </div>
               {updateMessage && <span role="status">{updateMessage}</span>}
-              {updateNotice && (
-                <div role="status">
-                  <strong
-                    className={
-                      updateNotice.tone === "danger"
-                        ? "pba-update-danger"
-                        : updateNotice.tone === "ok"
-                          ? "pba-update-ok"
-                          : "pba-update-warn"
-                    }
-                  >
-                    {updateNotice.hasNewer ? `发现较新安装包 v${updateNotice.version}` : `下载目录安装包 v${updateNotice.version}`}
-                  </strong>
-                  <span> · {updateNotice.filename}</span>
-                  <div>{updateNotice.integrityText}</div>
-                  {updateNotice.notes && <div>说明：{updateNotice.notes}</div>}
-                </div>
-              )}
+              {updateNotice && <LocalUpdateNoticeView notice={updateNotice} showScopeNote={false} />}
             </section>
           )}
           {data ? <Notices data={data} /> :

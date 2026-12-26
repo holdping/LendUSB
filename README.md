@@ -6,7 +6,7 @@
     在局域网中直接连接，或通过自建中继借用异地 USB 设备。
   </p>
   <p>
-    <img src="https://img.shields.io/badge/version-0.9.0--preview-2563eb?style=flat-square" alt="Version 0.9.0 Preview" />
+    <img src="https://img.shields.io/badge/version-1.0.0--rc.1-2563eb?style=flat-square" alt="Version 1.0.0-rc.1" />
     <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0f766e?style=flat-square" alt="Platforms" />
     <img src="https://img.shields.io/badge/desktop-Tauri%202%20%2B%20Rust%20%2B%20React%2019-ea580c?style=flat-square" alt="Desktop Stack" />
     <img src="https://img.shields.io/badge/protocol-Protobuf%20v3%20%2B%20TLS%201.3-7c3aed?style=flat-square" alt="Protocol" />
@@ -35,7 +35,7 @@
 原生 USB/IP 协议默认通过明文 TCP 3240 暴露设备，缺少主机身份校验、设备级授权与端口隔离。LendUSB 在原生 USB/IP 驱动生态之上构建了**常驻安全 Agent、显式设备配对与审批流、TLS 1.3 加密隧道、用户态 Rust USB SDK 以及跨语言冻结控制面协议栈**，让你能够在两台局域网电脑之间更安全、可控地借用调试串口、开发板、手柄、打印机等 USB 设备。
 
 > [!NOTE]
-> **LendUSB 0.9.0 预览版**新增可选的[后台系统服务、命令行与无桌面部署](docs/api/desktop-0.9.md)。在「运行状态」查看服务并选择自动共享的设备。默认沿用桌面模式，[自动接入](docs/api/desktop-0.8.md)和设备授权单独设置。系统开机、硬件拔插及长时间稳定性仍需[实机验收](docs/verification/desktop-0.9.md)。
+> **LendUSB 1.0.0-rc.1 仅供本地验收。** 「关于」页会分别核对本机下载目录内正式版的文件摘要与发布签名。本轮使用临时密钥验证流程，候选包未使用正式代码签名证书，未内置正式发布公钥。参阅[验签说明](docs/api/desktop-1.0.md)、[实测范围](docs/verification/desktop-1.0.md)与[可选后台服务部署](docs/api/desktop-0.9.md)。
 
 ## 界面预览
 
@@ -142,8 +142,8 @@ flowchart LR
 
 在两台 Windows 电脑上以管理员身份运行安装器，按本机用途选择角色。两版沿用相同的升级和卸载记录。
 
-- **在线标准版** `LendUSB-Setup-0.9.0-x64.exe`（同内容入口 `LendUSB-Setup-x64.exe`）按需联网获取原厂组件。
-- **离线完整版** `LendUSB-Setup-0.9.0-x64-Offline.exe` 内置两端驱动安装程序与 WebView2 x64 完整运行时。目前仅供本地验收，授权和断网实装尚待核实。
+- **在线标准版** `LendUSB-Setup-1.0.0-rc.1-x64.exe`（同内容入口 `LendUSB-Setup-x64.exe`）按需联网获取原厂组件。
+- **离线完整版** `LendUSB-Setup-1.0.0-rc.1-x64-Offline.exe` 内置两端驱动安装程序与 WebView2 x64 完整运行时。目前仅供本地验收，授权和断网实装尚待核实。
 
 - 共享端自动安装 `usbipd-win` 并配置外部 TCP `3240` 端口隔离。
 - 接入端自动安装 `usbip-win2` 虚拟 USB 驱动及运行库。
@@ -154,13 +154,13 @@ flowchart LR
 
 #### Ubuntu 24.04（amd64 / arm64）
 
-下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令（arm64 替换为 `LendUSB-Setup-0.9.0-2-arm64.run`），授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
+下载单文件安装器，先释放设备并退出旧版托盘。在下载目录用普通账号运行以下命令（arm64 替换为 `LendUSB-Setup-1.0.0~rc.1-2-arm64.run`），授权一次即可安装并配置共享和接入角色。旧版因缺少 USB/IP 工具而安装失败时也可直接运行。
 
 ```bash
-python3 -I ./LendUSB-Setup-0.9.0-2-amd64.run --role both
+python3 -I ./LendUSB-Setup-1.0.0~rc.1-2-amd64.run --role both
 ```
 
-安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB（`lendusb_0.9.0-2_amd64.deb` / `lendusb_0.9.0-2_arm64.deb`）时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
+安装器已包含 USB/IP 工具。若缺少匹配的内核模块或桌面运行库，需要联网补齐。单独使用 DEB（`lendusb_1.0.0~rc.1-2_amd64.deb` / `lendusb_1.0.0~rc.1-2_arm64.deb`）时请在应用内配置角色。完整步骤参阅 [Ubuntu 桌面联调指南](docs/integration/linux-desktop-0.6.md) 与 [Ubuntu 一键安装与修复](docs/integration/linux-setup.md)。
 
 ### 2. 双机配对与共享（4 步完成）
 
@@ -196,7 +196,8 @@ PYTHONPATH=src python3 -m usb_bridge.linux_usbip_preflight --role client --peer 
 ```bash
 cd apps/portbridge-web/src-tauri
 
-# 1. 列出已配对主机上的共享设备
+# 示例地址请替换为已配对主机的私网地址。
+# 1. 列出该主机的共享设备
 cargo run --example usb_descriptor -- 192.168.88.21
 
 # 2. 申请设备权限并读取 18 字节标准设备描述符

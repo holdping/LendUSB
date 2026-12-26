@@ -39,7 +39,7 @@ flowchart LR
 
 | 文档 | 内容摘要 |
 | --- | --- |
-| [LendUSB 版本计划](architecture/version-roadmap.md) | 0.8.0 智能连接与 UX 实机验收、0.9.0 无人值守与 NAS 部署、后续版本和待排期事项 |
+| [LendUSB 版本计划](architecture/version-roadmap.md) | 1.0.0 正式发布准备、历史验收和延后的嵌入式与远程管理 |
 | [跨平台架构设计](architecture/usb-bridge-design.md) | Host / Client / Relay 角色定义、透明模式与 SDK 双路径、进程与安全边界 |
 | [架构可视化图（HTML）](architecture/usb-bridge-architecture.html) | 交互式组件关系与数据流架构图 |
 | [实施路线与仓库结构](architecture/implementation-roadmap.md) | 阶段里程碑规划与多语言模块组织 |
@@ -78,6 +78,7 @@ flowchart LR
 | `0.6.0` | [跨平台桌面接口](api/desktop-0.6.md) | PB-LAN3 发现、平台/架构识别、Linux `CONFIGURE_ROLES` 与 macOS SDK 模式 |
 | `0.7.0` | [远程电脑与自建中继](api/desktop-0.7.md) | 远程邀请、连接路径、设备授权与中继部署 |
 | `0.8.0` | [设备自动接入与诊断](api/desktop-0.8.md) | 收藏触发条件、取消尝试、路径选择、中继测试与本地更新检查 |
+| `1.0.0` | [更新校验与签名](api/desktop-1.0.md) | 候选版升级、发布签名、完整性校验和离线检查 |
 | `0.9.0` | [后台服务与命令行](api/desktop-0.9.md) | 服务管理、自动共享、无桌面部署和退出码 |
 
 ### 控制面协议与底层适配器
@@ -113,6 +114,7 @@ flowchart LR
 
 | 文档 | 内容摘要 |
 | --- | --- |
+| [LendUSB 1.0 发布候选验收](verification/desktop-1.0.md) | RC 升级、安装器、跨版本直连与中继、签名演练及待验证项 |
 | [LendUSB 0.9.0 候选包验收](verification/desktop-0.9.md) | 无桌面实例、系统服务边界、隔离容器和真实窗口复测 |
 | [LendUSB 0.8.0 候选包验收](verification/desktop-0.8.md) | 自动接入、Windows Agent、Ubuntu 实际窗口、故障回归和待验收范围 |
 | [LendUSB 0.6.0 桌面验收记录](verification/desktop-0.6.md) | Windows/Ubuntu 模拟互通、包校验摘要、复现命令与实机放行清单 |

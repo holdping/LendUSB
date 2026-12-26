@@ -39,3 +39,19 @@ fn service_status_without_desktop() {
     assert!(reply["data"]["rules"].is_array());
     assert!(reply["data"]["candidates"].is_array());
 }
+
+/** 发布检查通过独立命令核对构建时公钥，不能从进程启动环境临时替换。 */
+#[test]
+fn reports_compiled_update_key() {
+    let out = Command::new(env!("CARGO_BIN_EXE_lendusb"))
+        .env("LENDUSB_UPDATE_PUBLIC_KEY", "not-a-key")
+        .args(["update-key", "--json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let reply: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        reply["data"],
+        serde_json::json!(option_env!("LENDUSB_UPDATE_PUBLIC_KEY"))
+    );
+}

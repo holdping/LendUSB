@@ -167,7 +167,11 @@ def main():
     if args.action == "inputs":
         inputs()
         return
-    if not re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", args.version or ""):
+    # 候选版保留完整文件名，验收检查与正式分发分开。
+    # 分发记录不能用于让候选包冒充正式版。
+    if args.action == "distribution" and "-rc." in (args.version or ""):
+        parser.error("候选包仅供本地验收")
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:\.\d+|-rc\.[1-9]\d*)?", args.version or ""):
         parser.error("需要本次应用版本")
     if args.action == "distribution" and (not args.evidence or not args.evidence.is_file()):
         parser.error("缺少商发记录，仅供本地验收")

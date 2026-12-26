@@ -1,5 +1,6 @@
 /**
  * 使用生产静态资源和受控的 IPC 响应复现双机交互，禁止访问真实网络和写入硬件。
+ * 私网地址、设备标识和审批数据均为测试样本，生成文档截图时也不读现场数据。
  * 从仓库根目录运行，需安装 Playwright 与 Chromium。
  */
 const { chromium } = require("playwright");
@@ -2515,14 +2516,18 @@ const assert = require("node:assert/strict");
     assert.match(relayMetricsText, /未测/);
     await snapV8("relay-test");
 
-    /* 关于页本地更新检查（摘要校验非签名，不承诺联网更新） */
+    /* 关于页本地更新检查（旧端缺省 signature 视同未验证，隐藏未验签说明，不承诺联网更新） */
     await v8Page.getByRole("button", { name: "关于 LendUSB" }).click();
     await v8Page.getByRole("button", { name: "检查本地更新" }).click();
     await v8Page.waitForFunction(() => document.querySelector(".pba-update-box")?.innerText.includes("0.8.1"));
     const updateText = await v8Page.locator(".pba-update-box").innerText();
     assert.match(updateText, /LendUSB-0\.8\.1-setup\.exe/);
-    assert.match(updateText, /非发布签名/);
+    assert.match(updateText, /未找到发布签名/);
+    assert.match(updateText, /未验证签名/);
+    assert.doesNotMatch(updateText, /发布签名已验证/);
+    assert.doesNotMatch(updateText, /优化热插拔与中继重连提示/);
     assert.match(updateText, /不联网下载/);
+    assert.match(updateText, /不自动安装/);
     await snapV8("about-update");
     await v8Page.keyboard.press("Escape");
 
@@ -3278,5 +3283,196 @@ const assert = require("node:assert/strict");
     assert.deepEqual(v9LegacyErrors, []);
     await v9LegacyPage.close();
     console.log("PASS v0.9.0 background service, install guides, unattended rules, confirmations & legacy fallback");
+
+    /* =====================================================================
+     * 1.0.0-rc.1 关于 / 本地更新检查与发布签名双门禁受控 IPC 回归
+     * 验证候选版本清晰标识、1.0.0 稳定版高于 1.0.0-rc.1、仅 verified=true && signature=valid
+     * 显示「发布签名已验证」与说明，其余状态/旧端缺省均不可误读为可信。
+     * ===================================================================== */
+    const v10ShotDir = process.env.PB_V10_SCREENSHOTS || process.env.PB_SCREENSHOTS;
+    const snapV10 = async (pg, name) => {
+      if (!v10ShotDir) return;
+      await pg.waitForTimeout(220);
+      await pg.screenshot({ path: path.join(v10ShotDir, `qa-v10-${name}.png`), fullPage: true });
+    };
+    const v10Page = await browser.newPage({ viewport: { width: 1220, height: 760 } });
+    const v10Errors = [];
+    v10Page.setDefaultTimeout(8500);
+    v10Page.on("pageerror", e => { v10Errors.push(e.message); console.log(e.message); });
+    await v10Page.route("**/*", route => {
+      const { hostname, pathname } = new URL(route.request().url());
+      if (hostname !== "portbridge.test" || !/^\/(?:assets\/[\w.-]+)?$/.test(pathname)) return route.abort();
+      return route.fulfill({ path: path.join(__dirname, "../dist", pathname === "/" ? "index.html" : pathname) });
+    });
+    await v10Page.addInitScript(() => {
+      window.v10Update = null;
+      window.v10UpdateCalls = [];
+      window.__TAURI_INTERNALS__ = { invoke: async (cmd, args) => {
+        if (cmd === "agent_ipc_status") {
+          return {
+            connected: true, protocolVersion: 1, appVersion: "1.0.0-rc.1",
+            arch: "x86_64", osVersion: "11", secureAgent: true, sdkOnly: false, roleSetup: false,
+            resident: true, trayActive: true, platform: "WINDOWS",
+            addresses: ["192.168.88.10"], hostTool: true, clientTool: true,
+            endpoint: "pipe://lendusb-v10-mock"
+          };
+        }
+        const { command, payload } = args;
+        switch (command) {
+          case "DEVICE_LIST": return [];
+          case "PORT_LIST": return [];
+          case "RECOVERY_LIST": return [];
+          case "DISCOVER_HOSTS": return [];
+          case "DEVICE_CENTER": return { favorites: [], sessions: [] };
+          case "SECURITY_STATUS":
+            return {
+              fingerprint: "0".repeat(64), guarded: true, listening: true, paused: false, autostart: false,
+              peers: [], pairing: [], pairingExpiresAtMs: {}, codeHost: null, codeExpiresAtMs: null,
+              pending: [], active: [], events: []
+            };
+          case "RELAY_STATUS":
+            return { endpoint: null, registered: false, inviteExpiresAtMs: null, computers: [] };
+          case "SERVICE_STATUS":
+            return {
+              supported: true, installed: false, running: false, managed: false, autoStart: false,
+              version: "", reason: "", rules: [], candidates: []
+            };
+          case "CHECK_UPDATE":
+            window.v10UpdateCalls.push(payload);
+            return window.v10Update;
+          default:
+            throw { code: "UNSUPPORTED", message: "unexpected " + command, retryable: false, detailId: "v10" };
+        }
+      }};
+    });
+    await v10Page.goto("http://portbridge.test/");
+    await v10Page.getByRole("button", { name: "关于 LendUSB" }).click();
+    await v10Page.locator(".pb-about[open]").waitFor();
+    const aboutHeadText = await v10Page.locator(".pb-about-title").innerText();
+    assert.match(aboutHeadText, /v1\.0\.0-rc\.1/);
+    assert.match(aboutHeadText, /候选版本/);
+    assert.match(await v10Page.locator(".pb-candidate-banner").innerText(), /发布候选版本/);
+
+    const runUpdateCase = async (mockValue) => {
+      await v10Page.evaluate((val) => { window.v10Update = val; }, mockValue);
+      await v10Page.getByRole("button", { name: "检查本地更新" }).click();
+      await v10Page.waitForTimeout(180);
+      return await v10Page.locator(".pba-update-box").innerText();
+    };
+
+    /* 1. verified=true && signature="valid" 且 1.0.0 > 1.0.0-rc.1 */
+    const validText = await runUpdateCase({
+      version: "1.0.0",
+      filename: "LendUSB-1.0.0-setup.exe",
+      verified: true,
+      signature: "valid",
+      notes: "首个正式版稳定发布"
+    });
+    assert.match(validText, /发现较新安装包 v1\.0\.0/);
+    assert.match(validText, /发布签名已验证/);
+    assert.match(validText, /首个正式版稳定发布/);
+    assert.match(validText, /不联网下载/);
+    assert.match(validText, /不自动安装/);
+    assert.match(validText, /手动决定/);
+    await snapV10(v10Page, "about-valid");
+
+    /* 900x620、390x844 与深色主题零横向溢出 */
+    await v10Page.setViewportSize({ width: 900, height: 620 });
+    await v10Page.waitForTimeout(150);
+    assert(await v10Page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await v10Page.setViewportSize({ width: 390, height: 844 });
+    await v10Page.waitForTimeout(200);
+    assert(await v10Page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await snapV10(v10Page, "about-390");
+    await v10Page.setViewportSize({ width: 1220, height: 760 });
+    await v10Page.evaluate(() => { document.documentElement.dataset.theme = "dark"; });
+    await snapV10(v10Page, "about-dark");
+    await v10Page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+
+    /* 2. signature="invalid" 绝不显示已验证或说明，警示勿安装 */
+    const invalidText = await runUpdateCase({
+      version: "1.0.0",
+      filename: "LendUSB-1.0.0-setup.exe",
+      verified: true,
+      signature: "invalid",
+      notes: "篡改说明禁止展示"
+    });
+    assert.match(invalidText, /校验未通过，请勿安装/);
+    assert.doesNotMatch(invalidText, /已验证/);
+    assert.doesNotMatch(invalidText, /篡改说明禁止展示/);
+    await snapV10(v10Page, "about-invalid");
+
+    /* 3. signature="missing" */
+    const missingText = await runUpdateCase({
+      version: "1.0.0",
+      filename: "LendUSB-1.0.0-setup.exe",
+      verified: true,
+      signature: "missing",
+      notes: "缺失签名禁止展示"
+    });
+    assert.match(missingText, /未找到发布签名/);
+    assert.match(missingText, /未验证签名/);
+    assert.doesNotMatch(missingText, /已验证/);
+    assert.doesNotMatch(missingText, /缺失签名禁止展示/);
+    await snapV10(v10Page, "about-missing");
+
+    /* 4. signature="unconfigured" */
+    const uncfgText = await runUpdateCase({
+      version: "1.0.0",
+      filename: "LendUSB-1.0.0-setup.exe",
+      verified: true,
+      signature: "unconfigured",
+      notes: "未配公钥禁止展示"
+    });
+    assert.match(uncfgText, /未配置发布公钥/);
+    assert.doesNotMatch(uncfgText, /已验证/);
+    assert.doesNotMatch(uncfgText, /未配公钥禁止展示/);
+
+    /* 5. 旧端缺省 signature 字段 */
+    const legacyFieldText = await runUpdateCase({
+      version: "1.0.0",
+      filename: "LendUSB-1.0.0-setup.exe",
+      verified: true,
+      notes: "旧端缺省禁止展示"
+    });
+    assert.match(legacyFieldText, /未找到发布签名/);
+    assert.doesNotMatch(legacyFieldText, /已验证/);
+    assert.doesNotMatch(legacyFieldText, /旧端缺省禁止展示/);
+
+    /* 6. verified=false 即使 signature="valid" 也视为校验失败 */
+    const badDigestText = await runUpdateCase({
+      version: "1.0.0",
+      filename: "LendUSB-1.0.0-setup.exe",
+      verified: false,
+      signature: "valid",
+      notes: "摘要失败禁止展示"
+    });
+    assert.match(badDigestText, /校验未通过/);
+    assert.match(badDigestText, /请勿安装/);
+    assert.doesNotMatch(badDigestText, /已验证/);
+    assert.doesNotMatch(badDigestText, /摘要失败禁止展示/);
+
+    /* 7. 同版 1.0.0-rc.1 不提示发现较新安装包，但双通仍显示已验证 */
+    const sameRcText = await runUpdateCase({
+      version: "1.0.0-rc.1",
+      filename: "LendUSB-1.0.0-rc.1-setup.exe",
+      verified: true,
+      signature: "valid",
+      notes: "当前候选包说明"
+    });
+    assert.doesNotMatch(sameRcText, /发现较新安装包/);
+    assert.match(sameRcText, /发布签名已验证/);
+    assert.match(sameRcText, /当前候选包说明/);
+
+    /* 8. 无安装包返回 null */
+    const nullText = await runUpdateCase(null);
+    assert.match(nullText, /未在系统下载目录发现可用的更新安装包/);
+    assert.match(nullText, /不联网更新/);
+
+    const calls = await v10Page.evaluate(() => window.v10UpdateCalls);
+    assert(calls.every((p) => p && Object.keys(p).length === 0));
+    assert.deepEqual(v10Errors, []);
+    await v10Page.close();
+    console.log("PASS v1.0.0-rc.1 about candidate label, semver RC<stable, signature dual-gate & offline hints");
   } finally { await browser.close(); }
 })().catch(e=>{console.error(e);process.exitCode=1});

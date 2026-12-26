@@ -191,7 +191,7 @@ class WindowsUsbIpClientParsingTests(unittest.TestCase):
     """验证 usbip-win2 Client 的远程设备和虚拟端口输出解析。"""
 
     def test_parse_remote_devices(self) -> None:
-        """Client 列表应提取 BUSID、VID/PID 和描述。"""
+        """用虚构实例号验证 Client 只提取 BUSID、VID/PID 和描述，不收集设备序列号。"""
         output = """Exportable USB devices
 ======================
  - 192.168.88.21

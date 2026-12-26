@@ -429,7 +429,11 @@ mod tests {
             .map(|s| u16::from_be_bytes([s[0], s[1]]).to_string())
             .collect::<Vec<_>>()
             .join(".");
-        assert_eq!(encoded, env!("CARGO_PKG_VERSION"));
+        assert_eq!(encoded, crate::agent::WIRE_VERSION);
+        assert_eq!(
+            encoded,
+            env!("CARGO_PKG_VERSION").split('-').next().unwrap()
+        );
         query[23] = 1;
         assert!(reply(&query).is_none());
     }

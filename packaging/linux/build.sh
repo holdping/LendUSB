@@ -7,8 +7,9 @@ cd "$(dirname "$0")/../.."
 src=apps/portbridge-web/src-tauri
 bin=${1:-${CARGO_TARGET_DIR:-$src/target}/release/portbridge}
 version=$(python3 -c 'import json; print(json.load(open("apps/portbridge-web/package.json"))["version"])')
-# 保留 dpkg 包名以覆盖旧版。仅递增打包修订号，桌面与协议版本不变。
-revision="$version-2"
+# Debian 使用波浪号将候选版排在同号正式版之前，避免升级时被识别为降级。
+# 应用版本和本机服务握手仍保留完整的语义版本。
+revision="${version/-rc./~rc.}-2"
 arch=$(dpkg --print-architecture)
 case "$arch" in
   amd64) machine='Advanced Micro Devices X86-64' ;;
@@ -88,8 +89,9 @@ chmod 0755 "$setup"
 # 安装器与本地更新检查使用相同的说明文件，禁止携带上一版说明。
 notes=packaging/desktop-notes.txt
 [[ "$(head -n 1 "$notes")" == "LendUSB $version "* && $(wc -c < "$notes") -le 8192 ]]
-cp "$notes" "$setup.notes.txt"
+# 三种 Linux 交付物各自携带版本说明，签名同时绑定文件和说明。
 for path in "$file" "$setup" "$server"; do
+    cp "$notes" "$path.notes.txt"
     name=$(basename "$path")
     (cd build/linux && sha256sum "$name" > "$name.sha256")
 done

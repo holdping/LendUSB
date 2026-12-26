@@ -30,12 +30,16 @@ export interface RelayTestResult {
   latencyMs: number;
 }
 
-/** CHECK_UPDATE 返回的本机下载目录安装包信息（verified 为摘要校验，非发布签名）。 */
+/** CHECK_UPDATE 返回的发布签名校验状态枚举（缺省按 missing 未验证处理）。 */
+export type UpdateSignatureStatus = "valid" | "invalid" | "missing" | "unconfigured";
+
+/** CHECK_UPDATE 返回的本机下载目录安装包信息（verified 仅表示 SHA-256 摘要匹配）。 */
 export interface LocalUpdateInfo {
   version: string;
   filename: string;
   verified: boolean;
   notes: string;
+  signature?: UpdateSignatureStatus;
 }
 
 const KEY_HEX_PATTERN = /^[0-9a-f]{64}$/;

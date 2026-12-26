@@ -87,7 +87,12 @@ if (-not $UseExistingApp) {
 Assert-X64App $app
 Assert-X64App $cli
 $version = (Get-Item -LiteralPath $app).VersionInfo.FileVersion.Trim()
-if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') { throw "Invalid version: $version" }
+<# 安装提示和包名保留候选标识，PE 的数值版本单独生成。 #>
+if ($version -notmatch '^\d+\.\d+\.\d+(\.\d+|-rc\.[1-9]\d*)?$') { throw "Invalid version: $version" }
+$numericVersion = ($version -split '-rc\.')[0]
+if ($version -ne (Get-Content -LiteralPath (Join-Path $web 'package.json') -Encoding UTF8 -Raw | ConvertFrom-Json).version) {
+    throw 'Desktop manifest version mismatch'
+}
 <# 在下载或执行原厂工具前验证发行边界。仅允许使用锁定地址，不接受镜像覆盖。 #>
 Push-Location $root
 try {
@@ -150,7 +155,7 @@ Assert-Package $iscc ([pscustomobject]@{
   版本和摘要直接取自本次发布文件与锁定清单，避免多个脚本维护不同常量。
   标准版只传固定下载地址。离线版只传三个已验签的文件路径，永不回退下载。
 #>
-$defines = @('/Qp',"/O$output","/DAppVersion=$version","/DAppFile=$app",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
+$defines = @('/Qp',"/O$output","/DAppVersion=$version","/DAppNumericVersion=$numericVersion","/DAppFile=$app",("/DAppHash=" + (Get-FileHash -LiteralPath $app).Hash))
 <# 安装前同时校验 CLI 版本和嵌入文件摘要。 #>
 if ((& $cli --version) -ne $version -or $LASTEXITCODE -ne 0) { throw 'CLI version mismatch' }
 $defines += @("/DCliFile=$cli",("/DCliHash=" + (Get-FileHash -LiteralPath $cli).Hash))

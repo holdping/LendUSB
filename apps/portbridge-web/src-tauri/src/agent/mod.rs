@@ -37,6 +37,14 @@ pub(crate) use transport::{call, serve};
 pub(crate) fn client_available() -> bool {
     Native::tool(false).is_some()
 }
+/** 发现应答和旧版加密探测只接受三段数字，桌面、服务及 CLI 保留完整候选版本。 */
+const WIRE_VERSION: &str = concat!(
+    env!("CARGO_PKG_VERSION_MAJOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_MINOR"),
+    ".",
+    env!("CARGO_PKG_VERSION_PATCH")
+);
 type Result<T> = std::result::Result<T, IpcErrorPayload>;
 
 /** 仅允许这些本地动作。额外字段和网页指定的程序名、原始参数一律拒绝。 */

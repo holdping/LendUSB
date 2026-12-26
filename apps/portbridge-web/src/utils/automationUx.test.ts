@@ -193,21 +193,129 @@ describe("消息通知、中继流量聚合与本地更新检查", () => {
     expect(summarizeRelayTraffic([base]).usbP95Us).toBeNull();
   });
 
-  it("本地更新检查诚实说明摘要校验而非发布签名，且不承诺联网更新", () => {
-    const verified = buildLocalUpdateNotice(
+  it("本地更新检查严格区分摘要与发布签名：仅摘要通过且签名 valid 才已验证并保留说明", () => {
+    /* 1. 1.0.0 正式版高于 1.0.0-rc.1，且双通才显示「发布签名已验证」与说明 */
+    const valid = buildLocalUpdateNotice(
+      {
+        version: "1.0.0",
+        filename: "LendUSB-1.0.0-setup.exe",
+        verified: true,
+        signature: "valid",
+        notes: "1.0 正式版发布"
+      },
+      "1.0.0-rc.1"
+    );
+    expect(valid.hasNewer).toBe(true);
+    expect(valid.signature).toBe("valid");
+    expect(valid.signatureVerified).toBe(true);
+    expect(valid.tone).toBe("ok");
+    expect(valid.integrityText).toContain("发布签名已验证");
+    expect(valid.notes).toBe("1.0 正式版发布");
+    expect(valid.scopeNote).toContain("不联网");
+    expect(valid.scopeNote).toContain("手动决定");
+
+    /* 2. 同版候选包（1.0.0-rc.1）不视为较新更新，但双通仍如实标明已验证 */
+    const sameRc = buildLocalUpdateNotice(
+      {
+        version: "1.0.0-rc.1",
+        filename: "LendUSB-1.0.0-rc.1-setup.exe",
+        verified: true,
+        signature: "valid",
+        notes: "当前候选说明"
+      },
+      "1.0.0-rc.1"
+    );
+    expect(sameRc.hasNewer).toBe(false);
+    expect(sameRc.signatureVerified).toBe(true);
+    expect(sameRc.integrityText).toContain("发布签名已验证");
+    expect(sameRc.notes).toBe("当前候选说明");
+
+    /* 3. 旧端缺少 signature 字段时按未验证处理，不得误读为已验证，也不得输出说明 */
+    const legacyNoSig = buildLocalUpdateNotice(
       { version: "0.8.1", filename: "LendUSB-0.8.1-setup.exe", verified: true, notes: "修复热插拔" },
       "0.8.0"
     );
-    expect(verified.integrityText).toContain("非发布签名");
-    expect(verified.integrityText).toContain("摘要");
-    expect(verified.hasNewer).toBe(true);
+    expect(legacyNoSig.hasNewer).toBe(true);
+    expect(legacyNoSig.signature).toBe("missing");
+    expect(legacyNoSig.signatureVerified).toBe(false);
+    expect(legacyNoSig.tone).toBe("warn");
+    expect(legacyNoSig.integrityText).toContain("未找到发布签名");
+    expect(legacyNoSig.integrityText).not.toContain("已验证");
+    expect(legacyNoSig.notes).toBe("");
+
+    /* 4. 显式 missing 或未配置公钥 unconfigured 均视为未验证且隐藏说明 */
+    const missing = buildLocalUpdateNotice(
+      {
+        version: "1.0.0",
+        filename: "LendUSB-1.0.0-setup.exe",
+        verified: true,
+        signature: "missing",
+        notes: "不应展示的说明"
+      },
+      "1.0.0-rc.1"
+    );
+    expect(missing.signatureVerified).toBe(false);
+    expect(missing.tone).toBe("warn");
+    expect(missing.integrityText).not.toContain("已验证");
+    expect(missing.notes).toBe("");
+
+    const unconfigured = buildLocalUpdateNotice(
+      {
+        version: "1.0.0",
+        filename: "LendUSB-1.0.0-setup.exe",
+        verified: true,
+        signature: "unconfigured",
+        notes: "不应展示的说明"
+      },
+      "1.0.0-rc.1"
+    );
+    expect(unconfigured.signatureVerified).toBe(false);
+    expect(unconfigured.tone).toBe("warn");
+    expect(unconfigured.integrityText).toContain("未配置发布公钥");
+    expect(unconfigured.integrityText).not.toContain("已验证");
+    expect(unconfigured.notes).toBe("");
+
+    /* 5. 签名 invalid 或摘要失败一律红色警示「勿安装」，隐藏说明 */
+    const invalidSig = buildLocalUpdateNotice(
+      {
+        version: "1.0.0",
+        filename: "LendUSB-1.0.0-setup.exe",
+        verified: true,
+        signature: "invalid",
+        notes: "篡改说明"
+      },
+      "1.0.0-rc.1"
+    );
+    expect(invalidSig.signatureVerified).toBe(false);
+    expect(invalidSig.tone).toBe("danger");
+    expect(invalidSig.integrityText).toContain("校验失败");
+    expect(invalidSig.integrityText).toContain("勿安装");
+    expect(invalidSig.integrityText).not.toContain("已验证");
+    expect(invalidSig.notes).toBe("");
+
+    const badDigestWithValidFlag = buildLocalUpdateNotice(
+      {
+        version: "1.0.0",
+        filename: "LendUSB-1.0.0-setup.exe",
+        verified: false,
+        signature: "valid",
+        notes: "摘要失败不应展示"
+      },
+      "1.0.0-rc.1"
+    );
+    expect(badDigestWithValidFlag.signatureVerified).toBe(false);
+    expect(badDigestWithValidFlag.tone).toBe("danger");
+    expect(badDigestWithValidFlag.integrityText).toContain("未通过");
+    expect(badDigestWithValidFlag.integrityText).not.toContain("已验证");
+    expect(badDigestWithValidFlag.notes).toBe("");
 
     const tampered = buildLocalUpdateNotice(
-      { version: "0.8.1", filename: "LendUSB-0.8.1-setup.exe", verified: false, notes: "" },
+      { version: "0.8.1", filename: "LendUSB-0.8.1-setup.exe", verified: false, notes: "不应展示" },
       "0.8.0"
     );
     expect(tampered.integrityText).toContain("未通过");
     expect(tampered.tone).toBe("danger");
+    expect(tampered.notes).toBe("");
   });
 
   it("映射 0.8 错误码并给出可操作引导", () => {

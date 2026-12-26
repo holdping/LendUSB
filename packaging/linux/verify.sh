@@ -5,7 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 python3 -B -m unittest discover -s packaging/linux
 version=$(python3 -c 'import json; print(json.load(open("apps/portbridge-web/package.json"))["version"])')
-revision="$version-2"
+# 独立核对从旧版到候选、再到同号正式版的实际 dpkg 排序。
+# 检查不能依赖文件名字典序。
+revision="${version/-rc./~rc.}-2"
+if [[ $version == *-rc.* ]]; then
+    dpkg --compare-versions "$revision" gt 0.9.0-2
+    dpkg --compare-versions "$revision" lt "${version%-rc.*}-2"
+fi
 arch=$(dpkg --print-architecture)
 name=lendusb_${revision}_${arch}.deb
 setup=LendUSB-Setup-${revision}-${arch}.run
@@ -20,6 +26,8 @@ systemd-analyze verify "$stage"/lib/systemd/system/*
 # 无头包使用完全相同的协议二进制、受限驱动代理和来源声明。
 server=lendusb-server_${revision}_${arch}.deb
 (cd build/linux && sha256sum -c "$server.sha256")
+cmp packaging/desktop-notes.txt "build/linux/$name.notes.txt"
+cmp packaging/desktop-notes.txt "build/linux/$server.notes.txt"
 dpkg-deb -x "build/linux/$server" "$stage/headless"
 test ! -e "$stage/headless/usr/bin/portbridge"
 test -f "$stage/headless/lib/systemd/system/lendusb@.service"

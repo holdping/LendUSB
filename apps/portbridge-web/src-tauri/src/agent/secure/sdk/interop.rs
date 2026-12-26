@@ -110,7 +110,10 @@ async fn client(port: u16) {
             .await
             .unwrap();
         assert_eq!(info["path"], "relay");
-        assert_eq!(info["appVersion"], env!("CARGO_PKG_VERSION"));
+        /* 跨版本测试由发起方显式提供对端版本，单版本回归仍逐字核对本版本的线上字段。 */
+        let expected = std::env::var("LENDUSB_TEST_PEER_VERSION")
+            .unwrap_or_else(|_| crate::agent::WIRE_VERSION.to_owned());
+        assert_eq!(info["appVersion"], expected);
         ip
     } else {
         network::pair(&hub, IP, Some("123456".into()))

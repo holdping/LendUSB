@@ -62,6 +62,8 @@ node tests/desktop-live.cjs
 
 ## 代码入口
 
+[1.0 更新检查](../../docs/api/desktop-1.0.md)延续本机下载目录的只读流程。Rust 核对安装包、发布公钥和说明签名。界面只在摘要匹配且发布签名有效时显示更新说明。开发候选版默认不包含正式公钥。
+
 [0.9 后台系统服务和 CLI](../../docs/api/desktop-0.9.md)共用 Rust Agent。`src/services/desktopV9.ts` 与 `src/components/ServicePanel.tsx` 负责本机服务管理。服务状态独立读取，桌面退出不停止独立服务。下述托盘退出行为只适用于桌面模式。
 
 Windows 0.4.3 的[重新接入](../../docs/api/desktop-0.4.md#主动断开后重新接入)由 `src/services/reconnect.ts` 根据成功接入和主动断开的端口回读生成。快捷项只在本窗口内保留，不能从 `deviceMemory.ts` 还原。刷新页面数据不会主动发起接入。

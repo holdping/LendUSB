@@ -135,7 +135,7 @@ lendusb unattended on 7-2
 lendusb security
 ```
 
-请用本机实际 BUSID。批准指定电脑和设备后，在接入端执行 `lendusb connect 192.168.88.21 7-2`，通过 `lendusb ports` 核对真实端口号。先在接入端断开，再到主机执行 `lendusb unshare 7-2`。卸载前执行 `sudo systemctl disable --now "lendusb@$(id -u).service"`，再卸载 `lendusb-server`。个人身份目录保留。
+请将示例地址和 BUSID 替换为共享主机的私网地址及设备编号。批准指定电脑和设备后，在接入端执行 `lendusb connect 192.168.88.21 7-2`，通过 `lendusb ports` 核对真实端口号。先在接入端断开，再到主机执行 `lendusb unshare 7-2`。卸载前执行 `sudo systemctl disable --now "lendusb@$(id -u).service"`，再卸载 `lendusb-server`。个人身份目录保留。
 
 ### 可选的 Linux Compose 实例
 

@@ -3,7 +3,7 @@
 
 [package]
 name = "portbridge"
-version = "0.9.0"
+version = "1.0.0-rc.1"
 default-run = "portbridge"
 description = "LendUSB 跨平台加密 USB 共享桌面应用"
 license = "MIT"

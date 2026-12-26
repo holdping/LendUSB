@@ -19,6 +19,14 @@ export interface HostStatusInfo {
   detail: string;
 }
 
+/** 完整解析后的 SemVer 2.0.0 版本信息（不含构建元数据优先级）。 */
+interface ParsedFullSemver {
+  major: number;
+  minor: number;
+  patch: number;
+  prerelease: string[];
+}
+
 /** 解析语义化版本号前缀为 [major, minor, patch]；无效返回 null。 */
 export function parsePlatformSemver(raw?: string | null): [number, number, number] | null {
   if (typeof raw !== "string") return null;
@@ -26,6 +34,68 @@ export function parsePlatformSemver(raw?: string | null): [number, number, numbe
   const match = clean.match(/^(\d+)\.(\d+)(?:\.(\d+))?/);
   if (!match) return null;
   return [Number(match[1]), Number(match[2]), Number(match[3] ?? "0")];
+}
+
+/** 严格解析完整 SemVer 2.0.0（支持预发布标签并忽略 +build 构建元数据）。 */
+function parseFullSemver(raw?: string | null): ParsedFullSemver | null {
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().replace(/^v/i, "");
+  const match = clean.match(/^(\d+)\.(\d+)(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/);
+  if (!match) return null;
+  const prerelease = match[4] ? match[4].split(".") : [];
+  if (prerelease.some((part) => !part)) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3] ?? "0"),
+    prerelease
+  };
+}
+
+/** 判断版本字符串是否包含预发布候选标签（如 1.0.0-rc.1）。 */
+export function isPrereleaseVersion(raw?: string | null): boolean {
+  const parsed = parseFullSemver(raw);
+  return Boolean(parsed && parsed.prerelease.length > 0);
+}
+
+/**
+ * 按 SemVer 2.0.0 规则比较两个版本号：a > b 返回正数，a < b 返回负数，相等或无法解析返回 0。
+ * 正式版（无预发布标签）严格高于同核心版本的候选版（如 1.0.0 > 1.0.0-rc.1）。
+ */
+export function compareSemver(a: string, b: string): number {
+  const pa = parseFullSemver(a);
+  const pb = parseFullSemver(b);
+  if (!pa || !pb) return 0;
+
+  if (pa.major !== pb.major) return pa.major - pb.major;
+  if (pa.minor !== pb.minor) return pa.minor - pb.minor;
+  if (pa.patch !== pb.patch) return pa.patch - pb.patch;
+
+  const preA = pa.prerelease;
+  const preB = pb.prerelease;
+  if (preA.length === 0 && preB.length === 0) return 0;
+  if (preA.length === 0) return 1;
+  if (preB.length === 0) return -1;
+
+  const len = Math.max(preA.length, preB.length);
+  for (let i = 0; i < len; i += 1) {
+    const segA = preA[i];
+    const segB = preB[i];
+    if (segA === undefined) return -1;
+    if (segB === undefined) return 1;
+    if (segA === segB) continue;
+
+    const numA = /^\d+$/.test(segA);
+    const numB = /^\d+$/.test(segB);
+    if (numA && numB) {
+      return Number(segA) - Number(segB);
+    }
+    if (numA !== numB) {
+      return numA ? -1 : 1;
+    }
+    return segA < segB ? -1 : 1;
+  }
+  return 0;
 }
 
 /** 判断版本号是否 >= 指定 [major, minor]。 */

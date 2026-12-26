@@ -22,6 +22,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # 签名工具只在构建端使用。测试在内存中生成一次性密钥，不需要发布证书。
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Test release verification with ephemeral keys
+        run: |
+          python -m pip install --only-binary=:all: "cryptography>=44,<50"
+          python -B -m unittest ci.test_release
       - name: Resolve locked dependencies
         run: |
           npm ci --prefix apps/portbridge-web --ignore-scripts
@@ -84,6 +92,7 @@ jobs:
         run: |
           npm ci
           npm test
+          npm run typecheck
           npm run build
       # 中继不需要桌面依赖或 USB 驱动。验证固定协议与容器构建边界。
       - name: Relay handshake and limits

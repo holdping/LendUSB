@@ -670,7 +670,7 @@ pub(super) async fn incoming(
                 }
                 return Ok(Setup::Control(Reply::Info(
                     crate::contract_platform_name(),
-                    env!("CARGO_PKG_VERSION").into(),
+                    crate::agent::WIRE_VERSION.into(),
                 )));
             }
             Query::List => {

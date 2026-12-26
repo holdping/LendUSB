@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use std::{io::Read, net::Ipv4Addr};
 
 const HELP: &str = "lendusb [--json] <command>
-  status | devices [HOST] | ports | discover | doctor [HOST] | logs
+  update-key | status | devices [HOST] | ports | discover | doctor [HOST] | logs
   share BUSID | unshare BUSID | connect HOST BUSID | disconnect PORT
   service status|install|remove|start|stop|restart | serve (Linux)
   unattended list | unattended on BUSID | unattended off RULE_ID
@@ -80,6 +80,8 @@ fn execute(args: &[&str]) -> Result<Value> {
     match args {
         [] | ["help" | "--help" | "-h"] => Ok(json!(HELP)),
         ["version" | "--version"] => Ok(json!(env!("CARGO_PKG_VERSION"))),
+        /* 仅输出编译期的公开验证材料，始终不从用户环境读取签名私钥。 */
+        ["update-key"] => Ok(json!(crate::update::PUBLISHER)),
         #[cfg(unix)]
         ["serve"] => service::serve(),
         ["service", action] => service::control(action),

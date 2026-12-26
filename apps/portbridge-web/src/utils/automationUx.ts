@@ -8,12 +8,13 @@ import type { Computer } from "../services/desktopV7";
 import {
   hasFavoriteAutomationFields,
   type FavoriteAutomationState,
-  type LocalUpdateInfo
+  type LocalUpdateInfo,
+  type UpdateSignatureStatus
 } from "../services/desktopV8";
 import { ControlPlaneError } from "../types/controlPlane";
 import { describeControlError, getDeviceStatusPresentation, type ErrorGuidance } from "./liveUx";
+import { compareSemver } from "./platformUx";
 import { formatPeerHostLabel, isRelayRefHost } from "./relayUx";
-import { parseSemver } from "./securityUx";
 
 /** 统一设备中心筛选范围枚举。 */
 export type UnifiedScope = "all" | "local" | "remote" | "favorite" | "connected";
@@ -112,6 +113,8 @@ export interface LocalUpdateNotice {
   hasNewer: boolean;
   version: string;
   filename: string;
+  signature: UpdateSignatureStatus;
+  signatureVerified: boolean;
   integrityText: string;
   tone: "ok" | "warn" | "danger";
   scopeNote: string;
@@ -601,42 +604,102 @@ export function summarizeRelayTraffic(
   };
 }
 
-/** 比较两个语义化版本号，a > b 返回正数，无法解析返回 0。 */
-function compareSemver(a: string, b: string): number {
-  const pa = parseSemver(a);
-  const pb = parseSemver(b);
-  if (!pa || !pb) return 0;
-  for (let i = 0; i < 3; i += 1) {
-    if (pa[i] !== pb[i]) return pa[i] - pb[i];
+/** 将未知或缺失的签名字段归一化为 UpdateSignatureStatus（缺省视同 missing，绝不当作 valid）。 */
+function normalizeUpdateSignature(raw?: string): UpdateSignatureStatus {
+  if (raw === "valid" || raw === "invalid" || raw === "missing" || raw === "unconfigured") {
+    return raw;
   }
-  return 0;
+  return "missing";
 }
 
-/** 构造下载目录本地更新检查的诚实展示文案（明确摘要非签名、不联网更新）。 */
+/**
+ * 构造下载目录本地更新检查的诚实展示摘要：
+ * - verified 仅代表同名 SHA-256 摘要匹配；
+ * - 只有 verified === true 且 signature === "valid" 才显示「发布签名已验证」并保留说明 notes；
+ * - invalid / missing / unconfigured / 缺省 / 摘要失败均视为未验证并清空说明，避免误导安装。
+ */
 export function buildLocalUpdateNotice(
   info: LocalUpdateInfo,
   currentVersion: string
 ): LocalUpdateNotice {
   const hasNewer = compareSemver(info.version, currentVersion) > 0;
-  if (!info.verified) {
+  const signature = normalizeUpdateSignature(info.signature);
+  const scopeNote = "仅只读检查本机下载目录，不联网下载，不自动安装，由你手动决定是否处理。";
+
+  if (signature === "invalid") {
     return {
       hasNewer,
       version: info.version,
       filename: info.filename,
-      integrityText: "摘要校验未通过，请勿直接安装，请核对下载来源。",
+      signature,
+      signatureVerified: false,
+      integrityText: info.verified
+        ? "摘要匹配，但发布签名校验失败，请勿安装。"
+        : "摘要校验未通过，且发布签名校验失败，请勿安装。",
       tone: "danger",
-      scopeNote: "仅只读检查本机下载目录，不联网下载，不自动执行安装包。",
+      scopeNote,
+      notes: ""
+    };
+  }
+
+  if (!info.verified) {
+    const reasonText =
+      signature === "valid"
+        ? "摘要校验未通过（与发布签名状态不一致），请勿安装。"
+        : signature === "unconfigured"
+          ? "摘要校验未通过，且当前构建未配置发布公钥，请勿安装。"
+          : "摘要校验未通过，且缺少发布签名，请勿安装。";
+    return {
+      hasNewer,
+      version: info.version,
+      filename: info.filename,
+      signature,
+      signatureVerified: false,
+      integrityText: reasonText,
+      tone: "danger",
+      scopeNote,
+      notes: ""
+    };
+  }
+
+  if (signature === "valid") {
+    return {
+      hasNewer,
+      version: info.version,
+      filename: info.filename,
+      signature,
+      signatureVerified: true,
+      integrityText: "摘要匹配，发布签名已验证。",
+      tone: hasNewer ? "ok" : "warn",
+      scopeNote,
       notes: info.notes
     };
   }
+
+  if (signature === "unconfigured") {
+    return {
+      hasNewer,
+      version: info.version,
+      filename: info.filename,
+      signature,
+      signatureVerified: false,
+      integrityText: "摘要匹配，但当前构建未配置发布公钥，无法确认发布者（未验证签名，请勿仅凭摘要安装）。",
+      tone: "warn",
+      scopeNote,
+      notes: ""
+    };
+  }
+
   return {
     hasNewer,
     version: info.version,
     filename: info.filename,
-    integrityText: "安装包摘要校验通过（非发布签名，安装前请确认来源可信）。",
-    tone: hasNewer ? "ok" : "warn",
-    scopeNote: "仅只读检查本机下载目录，不联网下载，不自动执行安装包。",
-    notes: info.notes
+    signature,
+    signatureVerified: false,
+    integrityText: "摘要匹配，但未找到发布签名（未验证签名，安装前请自行核对来源）。",
+    tone: "warn",
+    scopeNote,
+    notes: ""
   };
 }
 
